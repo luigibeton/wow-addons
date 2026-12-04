@@ -24,7 +24,7 @@ jobs:
           cache-dependency-path: Companion/app/go.sum
       - name: Go tests
         working-directory: Companion/app
-        run: go test ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./...
+        run: go test ./... && GOOS=windows go vet ./... # macOS: built with cgo in build-mac
       - uses: actions/setup-node@v4
         with:
           node-version: 20
