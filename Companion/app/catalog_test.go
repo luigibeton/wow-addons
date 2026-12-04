@@ -1,0 +1,327 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func sha(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
+
+// withCatalog adds addons.json for the given addons (zip already in f.files).
+func withCatalog(f *fakeRelease, addons map[string]string) {
+	var c Catalog
+	c.Release = f.tag
+	for name, ver := range addons {
+		z := f.files[name+".zip"]
+		c.Addons = append(c.Addons, CatalogAddon{Name: name, Title: name, Notes: name + " notes", NotesDE: name + " Notizen",
+			Version: ver, Changelog: "# " + name + " " + ver, File: name + ".zip", SHA256: sha(z), Size: int64(len(z))})
+	}
+	b, _ := json.Marshal(c)
+	f.files["addons.json"] = b
+}
+
+func release(t *testing.T, files map[string][]byte, versions map[string]string) (*fakeRelease, *httptest.Server) {
+	f := &fakeRelease{tag: "v0.7.0", hits: map[string]int{}, files: files, sums: map[string]string{}}
+	withCatalog(f, versions)
+	return f, f.server(t)
+}
+
+func load(t *testing.T, u *Updater) *Catalog {
+	t.Helper()
+	r, err := u.Latest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := u.Catalog(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func states(c *Catalog, wow string) string {
+	var out []string
+	for _, s := range c.Status(wow) {
+		out = append(out, s.Name+"="+s.State)
+	}
+	return strings.Join(out, " ")
+}
+
+func TestCatalogInstallUpdateRemove(t *testing.T) {
+	wow, addons := mkWoW(t)
+	os.MkdirAll(filepath.Join(addons, "Questie"), 0o755)
+	os.WriteFile(filepath.Join(addons, "Questie", "x.lua"), []byte("keep"), 0o644)
+	os.MkdirAll(filepath.Join(addons, "QuestbondData"), 0o755)
+	os.WriteFile(filepath.Join(addons, "QuestbondData", "Data.lua"), []byte("data"), 0o644)
+
+	f, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.6.0")}, map[string]string{"Questbond": "0.6.0"})
+	u := NewUpdater(ts.URL+"/latest", wow, "")
+	c := load(t, u)
+	if got := states(c, wow); got != "Questbond=missing" {
+		t.Fatal(got)
+	}
+	// First start installs everything.
+	done, err := u.AutoUpdate(c, true)
+	if err != nil || len(done) != 1 || done[0] != "Questbond 0.6.0" {
+		t.Fatalf("%v %v", done, err)
+	}
+	if got := states(c, wow); got != "Questbond=current" {
+		t.Fatal(got)
+	}
+	if read(filepath.Join(addons, "Questie", "x.lua")) != "keep" || read(filepath.Join(addons, "QuestbondData", "Data.lua")) != "data" {
+		t.Fatal("touched a foreign folder")
+	}
+	if e, _ := os.ReadDir(filepath.Join(wow, "Interface", ".questbond-update")); len(e) != 0 {
+		t.Fatalf("temp left over: %v", e)
+	}
+	// Nothing new: no download.
+	before := f.hits["/dl/Questbond.zip"]
+	if done, _ := u.AutoUpdate(load(t, u), false); len(done) != 0 || f.hits["/dl/Questbond.zip"] != before {
+		t.Fatal("downloaded again")
+	}
+	// New version + a second addon: Questbond updated (stale file gone), TankList not
+	// installed by an auto-update after the first start.
+	os.WriteFile(filepath.Join(addons, "Questbond", "Old.lua"), []byte("old"), 0o644)
+	f.files["Questbond.zip"] = addonZip("Questbond", "0.7.0")
+	f.files["TankList.zip"] = addonZip("TankList", "1.1.0")
+	withCatalog(f, map[string]string{"Questbond": "0.7.0", "TankList": "1.1.0"})
+	c = load(t, u)
+	if got := states(c, wow); !strings.Contains(got, "Questbond=update") || !strings.Contains(got, "TankList=missing") {
+		t.Fatal(got)
+	}
+	done, err = u.AutoUpdate(c, false)
+	if err != nil || len(done) != 1 || done[0] != "Questbond 0.7.0" {
+		t.Fatalf("%v %v", done, err)
+	}
+	if _, err := os.Stat(filepath.Join(addons, "Questbond", "Old.lua")); err == nil {
+		t.Fatal("old file kept")
+	}
+	// Explicit install, then remove: stays removed.
+	if v, err := u.Install(c, "TankList"); err != nil || v != "1.1.0" {
+		t.Fatalf("%v %v", v, err)
+	}
+	if err := u.Remove(c, "TankList"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(addons, "TankList")); err == nil {
+		t.Fatal("not removed")
+	}
+	if done, _ := u.AutoUpdate(c, false); len(done) != 0 {
+		t.Fatal("removed addon came back")
+	}
+	if err := u.Remove(c, "Questie"); err == nil {
+		t.Fatal("removed a folder outside the catalog")
+	}
+}
+
+func TestCatalogLeavesDevAndNewer(t *testing.T) {
+	wow, addons := mkWoW(t)
+	_, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0"), "TankList.zip": addonZip("TankList", "1.1.0")},
+		map[string]string{"Questbond": "0.7.0", "TankList": "1.1.0"})
+	os.MkdirAll(filepath.Join(addons, "Questbond", ".git"), 0o755)
+	os.WriteFile(filepath.Join(addons, "Questbond", "Questbond.toc"), []byte("## Version: 0.1.0\n"), 0o644)
+	os.MkdirAll(filepath.Join(addons, "TankList"), 0o755)
+	os.WriteFile(filepath.Join(addons, "TankList", "TankList.toc"), []byte("## Version: 1.2.0\n"), 0o644)
+	u := NewUpdater(ts.URL+"/latest", wow, "")
+	c := load(t, u)
+	if got := states(c, wow); !strings.Contains(got, "Questbond=dev") || !strings.Contains(got, "TankList=newer") {
+		t.Fatal(got)
+	}
+	if done, _ := u.AutoUpdate(c, true); len(done) != 0 {
+		t.Fatalf("touched: %v", done)
+	}
+	if _, err := u.Install(c, "Questbond"); err == nil {
+		t.Fatal("installed over a dev checkout")
+	}
+	if err := u.Remove(c, "Questbond"); err == nil {
+		t.Fatal("removed a dev checkout")
+	}
+	if !strings.Contains(read(filepath.Join(addons, "Questbond", "Questbond.toc")), "0.1.0") {
+		t.Fatal("dev checkout changed")
+	}
+}
+
+func TestCatalogRefuses(t *testing.T) {
+	wow, addons := mkWoW(t)
+	// Catalog and SHA256SUMS disagree.
+	f, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0")}, map[string]string{"Questbond": "0.7.0"})
+	u := NewUpdater(ts.URL+"/latest", wow, "")
+	f.sums["Questbond.zip"] = strings.Repeat("1", 64)
+	if r, _ := u.Latest(); r != nil {
+		if _, err := u.Catalog(r); err == nil {
+			t.Fatal("accepted a catalog that does not match SHA256SUMS")
+		}
+	}
+	delete(f.sums, "Questbond.zip")
+	// Name that would leave AddOns.
+	f.files["addons.json"] = []byte(`{"addons":[{"name":"../evil","file":"Questbond.zip","sha256":"` + sha(f.files["Questbond.zip"]) + `"}]}`)
+	if r, _ := u.Latest(); r != nil {
+		if _, err := u.Catalog(r); err == nil {
+			t.Fatal("accepted ../evil")
+		}
+	}
+	// Zip reaching into another folder.
+	f.files["Questbond.zip"] = mkzip(map[string]string{"Questbond/Questbond.toc": "## Version: 0.7.0\n", "Questie/evil.lua": "x"})
+	withCatalog(f, map[string]string{"Questbond": "0.7.0"})
+	c := load(t, u)
+	if _, err := u.Install(c, "Questbond"); err == nil {
+		t.Fatal("installed a zip with a foreign folder")
+	}
+	for _, d := range []string{"Questie", "Questbond"} {
+		if _, err := os.Stat(filepath.Join(addons, d)); err == nil {
+			t.Fatal("wrote " + d)
+		}
+	}
+}
+
+func TestCatalogWithoutAddonsJSON(t *testing.T) {
+	wow, _ := mkWoW(t)
+	f := &fakeRelease{tag: "v0.6.0", hits: map[string]int{}, files: map[string][]byte{
+		"Questbond.zip": addonZip("Questbond", "0.6.0"), "TankList.zip": addonZip("TankList", "1.1.0")}}
+	ts := f.server(t)
+	u := NewUpdater(ts.URL+"/latest", wow, "")
+	c := load(t, u)
+	if got := states(c, wow); !strings.Contains(got, "Questbond=missing") || c.Find("TankList").Version != "1.1.0" {
+		t.Fatal(got)
+	}
+	if done, err := u.AutoUpdate(c, true); err != nil || len(done) != 2 {
+		t.Fatalf("%v %v", done, err)
+	}
+}
+
+// ---- launcher API ----
+
+type fakeHost struct {
+	cfg   Config
+	auto  bool
+	syncs int
+}
+
+func (h *fakeHost) Config() Config           { return h.cfg }
+func (h *fakeHost) Update(f func(c *Config)) { f(&h.cfg) }
+func (h *fakeHost) Sync() SyncStatus {
+	return SyncStatus{Own: []string{"Luigi Beton"}, Friends: []string{"Schoten Oliver"}}
+}
+func (h *fakeHost) SyncNow()                   { h.syncs++ }
+func (h *fakeHost) PickWoW()                   {}
+func (h *fakeHost) ChangeCode()                {}
+func (h *fakeHost) CopyCode() error            { return nil }
+func (h *fakeHost) SetAutostart(on bool) error { h.auto = on; return nil }
+func (h *fakeHost) Autostart() bool            { return h.auto }
+func (h *fakeHost) OpenLog()                   {}
+func (h *fakeHost) Restart()                   {}
+func (h *fakeHost) Notify(string)              {}
+
+func TestLauncherAPI(t *testing.T) {
+	wow, addons := mkWoW(t)
+	_, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0"), "TankList.zip": addonZip("TankList", "1.1.0")},
+		map[string]string{"Questbond": "0.7.0", "TankList": "1.1.0"})
+	off := false
+	h := &fakeHost{cfg: Config{WoW: wow, Code: "GS-ABCD-EFGH-IJKL", AutoUpdate: &off, AddonsInit: true}}
+	l := NewLauncher(h, ts.URL+"/latest", "", func(string) {})
+	l.Check() // AddonsInit + auto-update off: nothing installed
+	srv := httptest.NewServer(l.Handler())
+	defer srv.Close()
+	port := strings.TrimPrefix(srv.URL, "http://127.0.0.1:")
+
+	do := func(method, path, tok, host, body string) (*http.Response, string) {
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		if tok != "" {
+			req.Header.Set("X-Token", tok)
+		}
+		if host != "" {
+			req.Host = host
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := make([]byte, 1<<20)
+		n, _ := resp.Body.Read(b)
+		resp.Body.Close()
+		return resp, string(b[:n])
+	}
+	if r, _ := do("GET", "/api/state", "", "", ""); r.StatusCode != 403 {
+		t.Fatal("state without token")
+	}
+	if r, _ := do("GET", "/api/state", l.token, "evil.example:"+port, ""); r.StatusCode != 403 {
+		t.Fatal("foreign Host accepted (DNS rebinding)")
+	}
+	if r, _ := do("GET", "/?t=wrong", "", "", ""); r.StatusCode != 403 {
+		t.Fatal("page without token")
+	}
+	if r, body := do("GET", "/?t="+l.token, "", "", ""); r.StatusCode != 200 || !strings.Contains(body, "Questbond Launcher") {
+		t.Fatal("page")
+	}
+	r, body := do("GET", "/api/state", l.token, "", "")
+	var st launcherState
+	if r.StatusCode != 200 || json.Unmarshal([]byte(body), &st) != nil {
+		t.Fatal(body)
+	}
+	if st.Release != "v0.7.0" || len(st.Addons) != 2 || st.Addons[0].State != StMissing || st.Code != "GS-ABCD••••••••••" || st.AutoUpdate {
+		t.Fatalf("%+v", st)
+	}
+	if r, _ := do("POST", "/api/action", l.token, "", `{"action":"install","name":"Questie"}`); r.StatusCode != 400 {
+		t.Fatal("install outside the catalog accepted")
+	}
+	if r, _ := do("POST", "/api/action", l.token, "", `{"action":"install","name":"TankList"}`); r.StatusCode != 204 {
+		t.Fatal("install")
+	}
+	waitFor(t, func() bool {
+		_, err := os.Stat(filepath.Join(addons, "TankList", "TankList.toc"))
+		return err == nil && l.State().Busy == ""
+	})
+	if s := l.State(); !s.News || !strings.HasPrefix(s.Notice, "installed:TankList 1.1.0") {
+		t.Fatalf("%+v", s)
+	}
+	do("POST", "/api/action", l.token, "", `{"action":"auto-update","on":true}`)
+	do("POST", "/api/action", l.token, "", `{"action":"autostart","on":true}`)
+	do("POST", "/api/action", l.token, "", `{"action":"sync"}`)
+	if !h.cfg.autoUpdate() || !h.auto || h.syncs != 1 {
+		t.Fatal("settings")
+	}
+	if r, _ := do("POST", "/api/action", l.token, "", `{"action":"restart"}`); r.StatusCode != 400 {
+		t.Fatal("restart without an app update")
+	}
+	do("POST", "/api/action", l.token, "", `{"action":"remove","name":"TankList"}`)
+	waitFor(t, func() bool {
+		_, err := os.Stat(filepath.Join(addons, "TankList"))
+		return os.IsNotExist(err) && l.State().Busy == ""
+	})
+}
+
+func TestLauncherFirstStartInstallsAll(t *testing.T) {
+	wow, addons := mkWoW(t)
+	_, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0"), "TankList.zip": addonZip("TankList", "1.1.0")},
+		map[string]string{"Questbond": "0.7.0", "TankList": "1.1.0"})
+	off := false
+	h := &fakeHost{cfg: Config{WoW: wow, AutoUpdate: &off}} // even with auto-update off
+	l := NewLauncher(h, ts.URL+"/latest", "", func(string) {})
+	if done := l.Check(); len(done) != 2 || !h.cfg.AddonsInit {
+		t.Fatalf("%v %+v", done, h.cfg)
+	}
+	for _, a := range []string{"Questbond", "TankList"} {
+		if _, err := os.Stat(filepath.Join(addons, a, a+".toc")); err != nil {
+			t.Fatal(a)
+		}
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	for i := 0; i < 200; i++ {
+		if ok() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("timeout")
+}

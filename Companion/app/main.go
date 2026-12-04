@@ -1,4 +1,4 @@
-// Questbond Companion (default: icon in the notification area / menu bar;
+// Questbond Launcher (default: icon in the notification area / menu bar;
 // -console: console window with a status line; -once: one sync for scripts and tests):
 // lets friends see each other's Questbond progress even if
 // they are never online at the same time. Runs next to WoW (Forever), uploads your own
@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const Version = "0.6.0"
+const Version = "0.7.0"
 
 // DefaultServer is the deployed Cloudflare Worker (gruppenstand-sync).
 var DefaultServer = "https://gruppenstand-sync.baeblade.workers.dev"
@@ -30,7 +30,14 @@ type Config struct {
 	WoW    string `json:"wow"`
 	// Autostart: nil = not decided yet (tray mode turns it on at the first start).
 	Autostart *bool `json:"autostart,omitempty"`
+	// AutoUpdate: update installed addons by themselves (nil = on).
+	AutoUpdate *bool `json:"autoUpdate,omitempty"`
+	// AddonsInit: the very first start installed every catalog addon; from then on an addon
+	// the user removed stays removed.
+	AddonsInit bool `json:"addonsInit,omitempty"`
 }
+
+func (c Config) autoUpdate() bool { return c.AutoUpdate == nil || *c.AutoUpdate }
 
 func configPath(flagPath string) string {
 	if flagPath != "" {
@@ -121,12 +128,14 @@ func main() {
 		console  = flag.Bool("console", false, "im Konsolenfenster statt im Infobereich laufen")
 		update   = flag.Bool("update", false, "mit -once: Addons aus dem neuesten Release installieren/aktualisieren")
 		relAPI   = flag.String("release-api", DefaultReleaseAPI, "GitHub-API-URL des neuesten Release")
+		serve    = flag.String("serve", "", "nur die Launcher-Seite auf dieser Adresse (z. B. 127.0.0.1:8765), ohne Infobereich")
+		token    = flag.String("token", "", "mit -serve: fester Zugangsschlüssel (Tests, Screenshots)")
 	)
 	flag.Parse()
 	interactive := !*once
-	tray := !*once && !*console && !*showCode
+	tray := !*once && !*console && !*showCode && *serve == ""
 	if !tray {
-		fmt.Printf("Questbond Companion %s\n", Version)
+		fmt.Printf("Questbond Launcher %s\n", Version)
 	}
 
 	path := configPath(*cfgFlag)
@@ -147,6 +156,10 @@ func main() {
 	}
 	if *wowFlag != "" {
 		cfg.WoW, dirty = NormalizeWoWDir(*wowFlag), true
+	}
+	if *serve != "" {
+		serveMain(path, cfg, *serve, *relAPI, *token)
+		return
 	}
 	if tray {
 		trayMain(path, cfg, *every, *relAPI) // asks for missing code / folder itself, saves the config
@@ -213,13 +226,17 @@ func main() {
 	if *once {
 		e.Log = func(s string) { fmt.Println(s) }
 		if *update {
-			u := NewUpdater(*relAPI, cfg.WoW, filepath.Join(filepath.Dir(path), "installed.json"), "")
+			u := NewUpdater(*relAPI, cfg.WoW, "")
 			u.Log = e.Log
 			r, err := u.Latest()
 			if err != nil {
 				fail(false, err)
 			}
-			done, err := u.UpdateAddons(r)
+			c, err := u.Catalog(r)
+			if err != nil {
+				fail(false, err)
+			}
+			done, err := u.AutoUpdate(c, true)
 			fmt.Printf("Release %s, installiert: %v\n", r.Tag, done)
 			if err != nil {
 				fail(false, err)

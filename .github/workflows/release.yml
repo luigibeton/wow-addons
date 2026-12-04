@@ -1,7 +1,9 @@
 # Questbond release: tests on every push / PR. A tag vX.Y.Z (= const Version in
-# Companion/app/main.go) builds the GitHub release the Questbond Companion installs from:
-# Questbond.zip, TankList.zip, Questbond.exe, Questbond-mac.zip, ANLEITUNG.txt and SHA256SUMS.
-# The app reads the newest release (api.github.com/repos/luigibeton/wow-addons/releases/latest).
+# Companion/app/main.go) builds the GitHub release the Questbond Launcher installs from:
+# addons.json (catalog), Questbond.zip, TankList.zip, QuestbondLauncher.exe,
+# QuestbondLauncher-mac.zip, ANLEITUNG.txt, SHA256SUMS; plus Questbond.exe / Questbond-mac.zip
+# (same binaries, the names launcher 0.6.0 looks for when it updates itself).
+# Fixed download link: https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe
 name: Release
 
 on:
@@ -62,12 +64,48 @@ jobs:
         with:
           go-version-file: Companion/app/go.mod
           cache-dependency-path: Companion/app/go.sum
-      - name: Build Questbond.exe (GUI, no console; icon from rsrc_windows_amd64.syso)
+      - name: Build QuestbondLauncher.exe (GUI, no console, no cgo; icon from rsrc_windows_amd64.syso)
         working-directory: Companion/app
         env: { GOOS: windows, GOARCH: amd64, CGO_ENABLED: '0' }
-        run: go build -trimpath -ldflags "-H=windowsgui -s -w" -o "$RUNNER_TEMP/out/Questbond.exe" .
+        run: go build -trimpath -ldflags "-H=windowsgui -s -w" -o "$RUNNER_TEMP/out/QuestbondLauncher.exe" .
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: '${{ runner.temp }}/out/Questbond.exe', if-no-files-found: error }
+        with: { name: windows, path: '${{ runner.temp }}/out/QuestbondLauncher.exe', if-no-files-found: error }
+
+  # Windows smoke test: the exe starts, installs the addons of the current release into a
+  # fake WoW folder and serves the launcher page; Edge (same engine as WebView2) takes
+  # screenshots in German and English.
+  screenshot-windows:
+    needs: build-windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: windows, path: bin }
+      - name: Run the launcher and take screenshots
+        shell: pwsh
+        run: |
+          $wow = "$env:RUNNER_TEMP\wow\_forever_"
+          New-Item -ItemType Directory -Force "$wow\Interface\AddOns", "$wow\WTF" | Out-Null
+          $cfg = "$env:RUNNER_TEMP\cfg\config.json"
+          $exe = "$PWD\bin\QuestbondLauncher.exe"
+          $p = Start-Process $exe -ArgumentList "-config `"$cfg`" -wow `"$wow`" -code GS-TEST-TEST-TEST -serve 127.0.0.1:8765 -token shot" -PassThru
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep 1
+            try { $s = Invoke-RestMethod -Headers @{ 'X-Token' = 'shot' } http://127.0.0.1:8765/api/state; if ($s.release -and -not $s.busy) { break } } catch {}
+          }
+          $s | ConvertTo-Json -Depth 5
+          if (-not $s.release) { throw "launcher did not load the catalog" }
+          Get-ChildItem "$wow\Interface\AddOns"
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          New-Item -ItemType Directory -Force shots | Out-Null
+          foreach ($l in 'de-DE', 'en-US') {
+            & $edge --headless=new --disable-gpu --lang=$l --hide-scrollbars --window-size=940,1180 --virtual-time-budget=4000 `
+              --user-data-dir="$env:RUNNER_TEMP\edge-$l" --screenshot="$PWD\shots\launcher-$l.png" "http://127.0.0.1:8765/?t=shot"
+            Start-Sleep 3
+          }
+          Stop-Process $p.Id
+          Get-ChildItem shots
+      - uses: actions/upload-artifact@v4
+        with: { name: screenshots, path: shots/*.png, if-no-files-found: error }
 
   build-mac:
     needs: [test, check-version]
@@ -86,11 +124,14 @@ jobs:
           for a in arm64 amd64; do
             CGO_ENABLED=1 GOOS=darwin GOARCH=$a go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/hb-$a" .
           done
-          lipo -create -output "$RUNNER_TEMP/out/Questbond-mac" "$RUNNER_TEMP/hb-arm64" "$RUNNER_TEMP/hb-amd64"
-          lipo -info "$RUNNER_TEMP/out/Questbond-mac"
-          cd "$RUNNER_TEMP/out" && zip -9 Questbond-mac.zip Questbond-mac && rm Questbond-mac
+          cd "$RUNNER_TEMP"
+          lipo -create -output out/QuestbondLauncher-mac hb-arm64 hb-amd64
+          lipo -info out/QuestbondLauncher-mac
+          cp out/QuestbondLauncher-mac out/Questbond-mac # name of launcher 0.6.0
+          cd out && zip -9 QuestbondLauncher-mac.zip QuestbondLauncher-mac && zip -9 Questbond-mac.zip Questbond-mac
+          rm QuestbondLauncher-mac Questbond-mac
       - uses: actions/upload-artifact@v4
-        with: { name: mac, path: '${{ runner.temp }}/out/Questbond-mac.zip', if-no-files-found: error }
+        with: { name: mac, path: '${{ runner.temp }}/out/*.zip', if-no-files-found: error }
 
   package-addons:
     needs: test
@@ -109,28 +150,37 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-windows, build-mac, package-addons]
+    needs: [build-windows, build-mac, package-addons, screenshot-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: dist, merge-multiple: true }
+        with: { name: windows, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: mac, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: addons, path: dist }
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ver="${GITHUB_REF_NAME#v}"
           cp Companion/ANLEITUNG.txt dist/ANLEITUNG.txt
-          (cd dist && sha256sum Questbond.zip TankList.zip Questbond.exe Questbond-mac.zip ANLEITUNG.txt > SHA256SUMS && cat SHA256SUMS)
+          cp dist/QuestbondLauncher.exe dist/Questbond.exe # name of launcher 0.6.0
+          python3 -I Companion/tools/catalog.py "$GITHUB_REF_NAME" dist Questbond TankList > dist/addons.json
+          cat dist/addons.json
+          (cd dist && sha256sum addons.json Questbond.zip TankList.zip QuestbondLauncher.exe Questbond.exe \
+            QuestbondLauncher-mac.zip Questbond-mac.zip ANLEITUNG.txt > SHA256SUMS && cat SHA256SUMS)
           qb=$(awk -F: '/^## Version:/ { gsub(/[ \t\r]/, "", $2); print $2; exit }' Questbond/Questbond.toc)
           tl=$(awk -F: '/^## Version:/ { gsub(/[ \t\r]/, "", $2); print $2; exit }' TankList/TankList.toc)
           cat > notes.md <<NOTES
-          Questbond $ver: addons Questbond $qb and TankList $tl for WoW Forever, plus the Questbond Companion app.
+          Questbond Launcher $ver with the addons Questbond $qb and TankList $tl for WoW Forever.
 
-          - Windows: \`Questbond.exe\` (unsigned: "More info" → "Run anyway"). It installs and updates the addons by itself.
-          - macOS: \`Questbond-mac.zip\` (Apple Silicon + Intel; unsigned: right-click → Open).
+          - Windows: \`QuestbondLauncher.exe\` (nothing to unpack; unsigned: "More info" → "Run anyway"). It installs and updates the addons and itself.
+          - macOS: \`QuestbondLauncher-mac.zip\` (Apple Silicon + Intel; unsigned: right-click → Open).
+          - \`Questbond.exe\`, \`Questbond-mac.zip\`: the same app under its old name (self-update of 0.6.0).
           - Addons by hand: \`Questbond.zip\`, \`TankList.zip\` into \`_forever_/Interface/AddOns\`.
           - Anleitung / instructions: \`ANLEITUNG.txt\`. Checksums: \`SHA256SUMS\`.
           NOTES

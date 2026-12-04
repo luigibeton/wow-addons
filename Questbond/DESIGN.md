@@ -477,43 +477,57 @@ Eigene Charaktere und Tracker-Position hängen ebenfalls an der Datei; die Freun
 kommen ohnehin wieder. Wegen des neuen Präfixes sprechen 0.5 und 0.6 im Spiel nicht miteinander
 per Whisper; über die App schon. Alte Ordner müssen gelöscht werden, sonst laufen beide Addons.
 
-## 10. Die App als Launcher (App 0.6.0)
-Owner 04.12.: „Das ist eigentlich nur für Freunde, können wir nicht einen eigenen Launcher machen
-ohne das Rumgetue?“ Statt CurseForge installiert die App die Addons selbst. Datei `update.go`.
+## 10. Questbond Launcher (App 0.6.0 ohne Fenster, 0.7.0 mit Fenster)
+Owner 04.12.: zuerst „eigener Launcher ohne das Rumgetue“ statt CurseForge, dann „ein Launcher wie
+CurseForge, der unsere Plugins installiert, sich auch selbst updaten kann“. Name **Questbond
+Launcher**, Datei `QuestbondLauncher.exe`, fester Link
+`https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe`.
 
-- **Quelle:** `https://api.github.com/repos/luigibeton/wow-addons/releases/latest` (öffentlich,
-  ohne Token; 60 Abfragen/Stunde je IP, die App braucht 2). Ein Tag `vX.Y.Z` baut das Release
-  (`release.yml`): `Questbond.zip`, `TankList.zip` (Ordner an der Zip-Wurzel, ohne tests, README,
-  DESIGN), `Questbond.exe`, `Questbond-mac.zip`, `ANLEITUNG.txt`, `SHA256SUMS`. Tag-Version =
-  `const Version` der App; die Addons behalten ihre TOC-Version.
-- **Wann:** beim Start (vor dem ersten Abgleich, also installiert der erste Start beide Addons),
-  alle 30 Minuten, nach Wechsel des WoW-Ordners oder Gruppencodes und über den Menüpunkt „Addons
-  jetzt aktualisieren“. Nach einer Installation zeigt das Menü „Neue Version installiert, /reload im
-  Spiel“ und eine Mitteilung (ein ganz neues Addon lädt WoW erst nach einem Neustart).
-- **Addons:** nur `Questbond` und `TankList` (`ManagedAddons`). Neu geladen wird, wenn der Ordner
-  fehlt oder die Prüfsumme der Release-Zip von der zuletzt installierten abweicht (Stand in
-  `installed.json` neben der Konfiguration, je AddOns-Ordner). Jede Datei muss zu `SHA256SUMS`
-  passen. Die Zip darf nur Einträge unter `<Addon>/` haben (kein `..`, kein absoluter Pfad, kein
-  Symlink) und muss `<Addon>/<Addon>.toc` enthalten. Nie angefasst: andere Ordner (auch
-  `QuestbondData`, das schreibt der Abgleich), ein Ordner mit `.git` (Entwickler), ein Symlink, und
-  ein Addon mit höherer TOC-Version als im Release (kein Downgrade).
-- **Atomar:** entpacken nach `Interface/.questbond-update/<Addon>-…`, dann alten Ordner dorthin
-  umbenennen, neuen nach `AddOns` umbenennen; scheitert der zweite Schritt, kommt der alte zurück.
-  Der Temp-Ordner wird immer gelöscht. Liegt eine Datei gesperrt (Windows), bleibt alles wie es war.
-- **Selbst-Update:** Ist das Release neuer als `Version`, lädt die App ihre Datei
-  (`Questbond.exe` bzw. die Binary aus `Questbond-mac.zip`), prüft sie gegen `SHA256SUMS` und legt
-  sie als `<exe>.new` (+ `.sha256`, `.ver`) neben sich. Beim nächsten Start (nach der
-  Einzelinstanz-Sperre) prüft sie die Prüfsumme erneut, benennt sich in `<exe>.old` um, die neue in
-  `<exe>`, gibt die Sperre frei, startet die neue und beendet sich; `.old` löscht der nächste Start.
-  Falsche Prüfsumme: `.new` wird verworfen. Liegt die exe in einem schreibgeschützten Ordner, steht
-  das im Protokoll.
-- **Grenzen, ehrlich:** `SHA256SUMS` kommt aus demselben Release; sie schützt vor kaputten
-  Downloads, nicht vor jemandem, der das GitHub-Konto übernimmt (die exe ist unsigniert). Alte
-  Apps (GruppenStand, Hearthbound 0.4.0) haben keinen Updater: die Freunde brauchen einmal die neue
-  exe. Ohne laufende App gibt es keine Updates.
-- **Tests:** `update_test.go` mit nachgebautem GitHub-Release (httptest): Erstinstallation, keine
-  doppelten Downloads, Update entfernt alte Dateien, Neuinstallation nach Löschen, falsche
-  Prüfsumme, Zip mit fremdem Ordner, `.git`-Ordner, neuere installierte Version, Versionsvergleich,
-  Selbst-Update (laden, nicht doppelt, tauschen, manipulierte `.new` verwerfen).
-- **CurseForge:** Workflow und `.pkgmeta` entfernt, keine Projekt-IDs in den TOCs. Vorher war
-  schon `tanklist-v1.1.0` hochgeladen (Projekt 1852182); was damit passiert, entscheidet der Owner.
+**GUI-Wahl** (Recherche 04.12.): Ziel war ein Windows-Build ohne cgo (Cross-Build auf Linux wie bisher).
+- `jchv/go-webview2`: WebView2 (Edge) aus reinem Go, lädt `WebView2Loader.dll` eingebettet über
+  go-winloader, kein C-Compiler; dieselbe Bindung nutzt Wails intern auf Windows. WebView2 ist auf
+  Windows 10/11 vorinstalliert. **Gewählt.**
+- Wails v2: braucht eigenes Build-Werkzeug, hat keine Tray-API (Issue wailsapp/wails#4990), Tray
+  daneben nur mit Umwegen; v3 noch Alpha.
+- `lxn/walk`: nativ ohne cgo, aber seit Jahren unverändert (Fork xackery/wlk nennt es aufgegeben),
+  nur Windows.
+Aufbau: Die Oberfläche ist eine eingebettete Seite (`ui/index.html`) mit JSON-API auf
+`127.0.0.1:<zufälliger Port>` (`launcher.go`). Windows zeigt sie im WebView2-Fenster auf einem
+eigenen OS-Thread neben dem Tray (`window_windows.go`); ohne WebView2-Laufzeit und auf macOS im
+Standardbrowser. Schutz: zufälliger Token in der Seiten-URL und im Header `X-Token`, Host muss
+`127.0.0.1` sein (gegen DNS-Rebinding), CSP nur `self`. Klick aufs Tray-Symbol oder „Launcher öffnen“
+öffnet das Fenster, Schließen lässt die App weiterlaufen. Deutsch/Englisch nach Systemsprache,
+hell/dunkel nach System.
+
+- **Katalog:** `addons.json` im Release (`Companion/tools/catalog.py` aus TOC und CHANGELOG):
+  Name (= Ordner), Titel, Notes/Notes-deDE, Version, Changelog (erster Abschnitt), Datei, SHA-256,
+  Größe. Gilt nur, wenn die Prüfsummen zu `SHA256SUMS` passen; Namen nur `[A-Za-z0-9_.-]`, nie
+  `QuestbondData`. Release ohne Katalog (v0.6.0): Katalog aus `Questbond.zip`/`TankList.zip`.
+- **Status je Addon** (Katalog-Version gegen TOC-Version im Ordner): nicht installiert, aktuell,
+  Update verfügbar, neuer als Release (kein Downgrade), Entwicklerordner (`.git` oder Verknüpfung,
+  wird nie angefasst). Knöpfe Installieren, Aktualisieren, Entfernen, oben „Alle aktualisieren“ und
+  „Nach Updates suchen“.
+- **Wann automatisch:** beim Start, alle 30 Minuten, nach Wechsel von WoW-Ordner/Gruppencode. Der
+  allererste Start installiert alle Katalog-Addons (auch bei abgeschaltetem Auto-Update) und öffnet
+  das Fenster; danach aktualisiert die Option „Addons automatisch aktualisieren“ (Standard an) nur
+  installierte Addons, ein entferntes bleibt entfernt (`AddonsInit` in der Konfiguration).
+- **Atomar:** entpacken nach `Interface/.questbond-update/<Addon>-…`, alten Ordner dorthin, neuen
+  nach `AddOns`; scheitert der zweite Schritt, kommt der alte zurück. Entfernen: erst wegbenennen,
+  dann löschen. Gesperrte Dateien (Windows): Fehlermeldung, nichts halb.
+- **Selbst-Update:** Release neuer als `Version`: Datei der Plattform laden, gegen `SHA256SUMS`
+  prüfen, als `<exe>.new` (+ `.sha256`, `.ver`) ablegen. Das Fenster zeigt „Launcher x.y.z ist
+  geladen – Jetzt neu starten“; beim Start (nach der Einzelinstanz-Sperre) Prüfsumme erneut prüfen,
+  `<exe>` → `<exe>.old`, `.new` → `<exe>`, Sperre freigeben, neu starten; `.old` löscht der nächste
+  Start. 0.6.0 sucht `Questbond.exe`/`Questbond-mac.zip`: das Release legt dieselben Binaries
+  zusätzlich unter diesen Namen ab, so aktualisiert sich 0.6.0 auf den Launcher.
+- **Grenzen, ehrlich:** `SHA256SUMS` stammt aus demselben Release und schützt vor kaputten
+  Downloads, nicht vor einem übernommenen GitHub-Konto (exe unsigniert). Apps vor 0.6.0 haben keinen
+  Updater. Auf macOS gibt es kein eigenes Fenster (Browser). GitHub erlaubt ohne Token 60 Abfragen je
+  Stunde und IP; der Launcher braucht 2 plus Klicks.
+- **Tests:** `catalog_test.go` (Katalog, Status, Installieren/Aktualisieren/Entfernen, entferntes
+  bleibt weg, Entwicklerordner, kein Downgrade, Prüfsummen, fremde Pfade, Katalog ohne
+  `addons.json`, API: Token, Host, Aktionen, erster Start), `update_test.go` (Selbst-Update),
+  Workflow-Job `screenshot-windows`: echte exe auf Windows, installiert aus dem aktuellen Release in
+  einen Test-Ordner, Edge macht Bilder der Seite (Artefakt `screenshots`).
+- **CurseForge:** Workflow und `.pkgmeta` entfernt, keine Projekt-IDs in den TOCs. Vorher war schon
+  `tanklist-v1.1.0` hochgeladen (Projekt 1852182); was damit passiert, entscheidet der Owner.

@@ -88,106 +88,6 @@ func mkWoW(t *testing.T) (wow, addons string) {
 
 func read(p string) string { b, _ := os.ReadFile(p); return string(b) }
 
-func TestUpdateAddons(t *testing.T) {
-	wow, addons := mkWoW(t)
-	// Foreign addon and our data folder are never touched.
-	os.MkdirAll(filepath.Join(addons, "Questie"), 0o755)
-	os.WriteFile(filepath.Join(addons, "Questie", "x.lua"), []byte("keep"), 0o644)
-	os.MkdirAll(filepath.Join(addons, "QuestbondData"), 0o755)
-	os.WriteFile(filepath.Join(addons, "QuestbondData", "Data.lua"), []byte("data"), 0o644)
-
-	f := &fakeRelease{tag: "v0.6.0", hits: map[string]int{}, files: map[string][]byte{
-		"Questbond.zip": addonZip("Questbond", "0.6.0"),
-		"TankList.zip":  addonZip("TankList", "1.1.0"),
-	}}
-	ts := f.server(t)
-	state := filepath.Join(t.TempDir(), "installed.json")
-	u := NewUpdater(ts.URL+"/latest", wow, state, "")
-	r, err := u.Latest()
-	if err != nil {
-		t.Fatal(err)
-	}
-	done, err := u.UpdateAddons(r)
-	if err != nil || len(done) != 2 {
-		t.Fatalf("first install: %v %v", done, err)
-	}
-	if !strings.Contains(read(filepath.Join(addons, "Questbond", "Questbond.toc")), "0.6.0") ||
-		!strings.Contains(read(filepath.Join(addons, "TankList", "Main.lua")), "1.1.0") {
-		t.Fatal("not installed")
-	}
-	if read(filepath.Join(addons, "Questie", "x.lua")) != "keep" || read(filepath.Join(addons, "QuestbondData", "Data.lua")) != "data" {
-		t.Fatal("touched a foreign folder")
-	}
-	if e, _ := os.ReadDir(filepath.Join(wow, "Interface", ".questbond-update")); len(e) != 0 {
-		t.Fatalf("temp left over: %v", e)
-	}
-
-	// Same release again: nothing downloaded.
-	before := f.hits["/dl/Questbond.zip"]
-	r, _ = u.Latest()
-	if done, err := u.UpdateAddons(r); err != nil || len(done) != 0 || f.hits["/dl/Questbond.zip"] != before {
-		t.Fatalf("reinstalled: %v %v", done, err)
-	}
-
-	// New Questbond: replaced, a stale file of the old version disappears.
-	os.WriteFile(filepath.Join(addons, "Questbond", "Old.lua"), []byte("old"), 0o644)
-	f.files["Questbond.zip"] = addonZip("Questbond", "0.6.1")
-	r, _ = u.Latest()
-	done, err = u.UpdateAddons(r)
-	if err != nil || len(done) != 1 || done[0] != "Questbond 0.6.1" {
-		t.Fatalf("update: %v %v", done, err)
-	}
-	if _, err := os.Stat(filepath.Join(addons, "Questbond", "Old.lua")); err == nil {
-		t.Fatal("old file kept")
-	}
-
-	// Deleted by the user: installed again.
-	os.RemoveAll(filepath.Join(addons, "TankList"))
-	r, _ = u.Latest()
-	if done, _ := u.UpdateAddons(r); len(done) != 1 || done[0] != "TankList 1.1.0" {
-		t.Fatalf("reinstall: %v", done)
-	}
-}
-
-func TestUpdateAddonsRefuses(t *testing.T) {
-	wow, addons := mkWoW(t)
-	f := &fakeRelease{tag: "v0.6.0", hits: map[string]int{}, files: map[string][]byte{
-		"Questbond.zip": addonZip("Questbond", "0.6.0"),
-		"TankList.zip":  mkzip(map[string]string{"TankList/TankList.toc": "## Version: 1.1.0\n", "Questie/evil.lua": "x"}),
-	}, sums: map[string]string{}}
-	ts := f.server(t)
-	u := NewUpdater(ts.URL+"/latest", wow, filepath.Join(t.TempDir(), "s.json"), "")
-
-	// Wrong checksum: nothing written.
-	f.sums["Questbond.zip"] = strings.Repeat("0", 64)
-	r, _ := u.Latest()
-	if done, err := u.UpdateAddons(r); err == nil || len(done) != 0 {
-		t.Fatalf("accepted: %v %v", done, err)
-	}
-	if _, err := os.Stat(filepath.Join(addons, "Questbond")); err == nil {
-		t.Fatal("installed despite bad checksum")
-	}
-	// Zip reaching into another folder: refused.
-	if _, err := os.Stat(filepath.Join(addons, "Questie")); err == nil {
-		t.Fatal("wrote into a foreign folder")
-	}
-	// Developer checkout (.git) and a newer installed version are left alone.
-	delete(f.sums, "Questbond.zip")
-	os.MkdirAll(filepath.Join(addons, "Questbond", ".git"), 0o755)
-	os.WriteFile(filepath.Join(addons, "Questbond", "Questbond.toc"), []byte("## Version: 9.9.9\n"), 0o644)
-	f.files["TankList.zip"] = addonZip("TankList", "1.1.0")
-	os.MkdirAll(filepath.Join(addons, "TankList"), 0o755)
-	os.WriteFile(filepath.Join(addons, "TankList", "TankList.toc"), []byte("## Version: 1.2.0\n"), 0o644)
-	r, _ = u.Latest()
-	if done, err := u.UpdateAddons(r); err != nil || len(done) != 0 {
-		t.Fatalf("touched dev/newer: %v %v", done, err)
-	}
-	if !strings.Contains(read(filepath.Join(addons, "Questbond", "Questbond.toc")), "9.9.9") ||
-		!strings.Contains(read(filepath.Join(addons, "TankList", "TankList.toc")), "1.2.0") {
-		t.Fatal("overwritten")
-	}
-}
-
 func TestNewerVersion(t *testing.T) {
 	for _, c := range []struct {
 		a, b string
@@ -213,7 +113,7 @@ func TestSelfUpdate(t *testing.T) {
 	ts := f.server(t)
 	exe := filepath.Join(t.TempDir(), "Questbond.exe")
 	os.WriteFile(exe, []byte("OLD"), 0o755)
-	u := NewUpdater(ts.URL+"/latest", "", "", exe)
+	u := NewUpdater(ts.URL+"/latest", "", exe)
 	r, err := u.Latest()
 	if err != nil {
 		t.Fatal(err)

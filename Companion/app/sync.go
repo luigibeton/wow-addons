@@ -54,7 +54,7 @@ func (e *Engine) do(method, path string, body any, out any) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "Questbond-Companion/"+Version)
+	req.Header.Set("User-Agent", "Questbond-Launcher/"+Version)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

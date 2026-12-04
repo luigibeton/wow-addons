@@ -1,31 +1,33 @@
-Questbond (Addons Questbond + TankList, App Questbond Companion 0.6.0)
+Questbond Launcher 0.7.0 (Addons Questbond und TankList für WoW Forever)
+Download: https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe
 
 DEUTSCH
-1. Questbond.exe irgendwohin legen (z. B. D:\Questbond) und doppelklicken. Warnt Windows
-   („Unbekannter Herausgeber“): „Weitere Informationen“ → „Trotzdem ausführen“.
+1. QuestbondLauncher.exe irgendwohin legen (z. B. D:\Questbond) und doppelklicken. Nichts zu entpacken.
+   Warnt Windows („Unbekannter Herausgeber“): „Weitere Informationen“ → „Trotzdem ausführen“.
 2. Gruppencode eingeben (wer die Gruppe anlegt: „Neuen erzeugen“, Code nur an Freunde schicken).
-   Findet die App WoW nicht, wählst du einmal den Ordner _forever_ aus.
-3. Die App installiert die Addons Questbond und TankList selbst und hält sie aktuell (beim Start und
-   alle 30 Minuten; Rechtsklick aufs Symbol → „Addons jetzt aktualisieren“). WoW danach neu starten,
-   bei späteren Updates reicht /reload.
-4. Sie läuft als Symbol (goldenes „!“) im Infobereich, startet mit Windows und gleicht eure
-   Quest-Stände ab. Neue App-Versionen holt sie selbst (aktiv nach dem nächsten Start).
+   Findet der Launcher WoW nicht, wählst du einmal den Ordner _forever_ aus.
+3. Das Launcher-Fenster öffnet sich und installiert Questbond und TankList. WoW danach neu starten.
+   Im Fenster: Installieren, Aktualisieren, Entfernen, „Alle aktualisieren“, WoW-Ordner ändern,
+   Gruppencode und Abgleich. Der Launcher aktualisiert sich auch selbst („Jetzt neu starten“).
+4. Fenster zu: er läuft weiter als Symbol (goldenes „!“) im Infobereich, startet mit Windows,
+   gleicht eure Quest-Stände ab und hält die Addons aktuell. Klick aufs Symbol öffnet das Fenster.
 5. Im Spiel jeden Freund eintragen: /qb add Vorname Nachname (z. B. /qb add Luigi Beton).
 
 Wer Hearthbound oder GruppenStand hatte: alte Ordner Hearthbound, HearthboundData, GruppenStand,
 GruppenStandData in Interface\AddOns löschen und die alte App beenden. Gruppencode und Gruppenliste
-übernimmt Questbond.exe beim ersten Start (vor dem ersten Login mit Questbond starten).
+übernimmt der Launcher beim ersten Start (vor dem ersten Login mit Questbond starten).
 
 ENGLISH
-1. Put Questbond.exe anywhere and double-click it ("More info" → "Run anyway" if Windows warns).
+1. Put QuestbondLauncher.exe anywhere and double-click it (nothing to unpack; "More info" → "Run anyway").
 2. Enter the group code (or "Neuen erzeugen" to create one; share it with friends only). Pick your
-   _forever_ folder if the app cannot find WoW.
-3. The app installs Questbond and TankList itself and keeps them up to date (at start, every 30 minutes,
-   or right-click the icon → "Addons jetzt aktualisieren"). Restart WoW once; later updates need /reload.
-4. It runs as an icon (gold "!") in the notification area, starts with Windows and syncs your quest
-   progress. It downloads new app versions itself (active after the next start).
+   _forever_ folder if the launcher cannot find WoW.
+3. The launcher window opens and installs Questbond and TankList. Restart WoW once. The window can
+   install, update and remove addons, change the WoW folder and the group code; the launcher also
+   updates itself ("Restart now").
+4. Closing the window keeps it running as an icon (gold "!") in the notification area: it starts with
+   Windows, syncs your quest progress and keeps the addons up to date. Click the icon to open the window.
 5. In game, add each friend: /qb add First Surname.
 
 If you had Hearthbound or GruppenStand: delete the old folders Hearthbound, HearthboundData,
-GruppenStand, GruppenStandData in Interface\AddOns and quit the old app. Questbond.exe takes over the
+GruppenStand, GruppenStandData in Interface\AddOns and quit the old app. The launcher takes over the
 group code and your group list at its first start (start it before your first login with Questbond).

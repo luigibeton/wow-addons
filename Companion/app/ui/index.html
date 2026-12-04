@@ -1,0 +1,266 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Questbond Launcher</title>
+<style>
+:root {
+  --bg: #f4f2ee; --panel: #ffffff; --line: #e4e0d8; --text: #1f1d1a; --muted: #6f6a61;
+  --accent: #b07d1f; --accent-ink: #ffffff; --ok: #2f7d4f; --warn: #b3611d; --bad: #b3372d;
+  --chip: #efebe3; --shadow: 0 1px 2px rgba(0,0,0,.05);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17181b; --panel: #212226; --line: #303237; --text: #ecebe8; --muted: #9b988f;
+    --accent: #d9a23c; --accent-ink: #1b1305; --ok: #5cb880; --warn: #e3954d; --bad: #e0675c;
+    --chip: #2b2d32; --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; }
+header { display: flex; align-items: center; gap: 12px; padding: 16px 24px;
+  background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+.logo { width: 34px; height: 34px; border-radius: 9px; background: var(--accent); color: var(--accent-ink);
+  display: grid; place-items: center; font-weight: 800; font-size: 20px; flex: none; }
+h1 { font-size: 17px; margin: 0; font-weight: 650; }
+.sub { color: var(--muted); font-size: 12.5px; }
+.spacer { flex: 1; }
+main { padding: 18px 24px 28px; max-width: 920px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+section > h2 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+  margin: 0; padding: 14px 18px 0; font-weight: 600; }
+.row { display: flex; align-items: center; gap: 12px; padding: 12px 18px; }
+.row + .row { border-top: 1px solid var(--line); }
+.path { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+button { font: inherit; font-weight: 550; border-radius: 8px; padding: 6px 14px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text); white-space: nowrap; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+button.danger { color: var(--bad); }
+button:disabled { opacity: .45; cursor: default; }
+.addon { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 16px 18px; }
+.addon + .addon { border-top: 1px solid var(--line); }
+.addon .name { font-weight: 650; font-size: 15px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.addon .notes { color: var(--muted); }
+.addon .ver { color: var(--muted); font-size: 12.5px; }
+.addon .actions { grid-row: 1 / span 3; grid-column: 2; display: flex; gap: 8px; align-items: center; }
+.chip { font-size: 11.5px; font-weight: 600; border-radius: 999px; padding: 2px 9px; background: var(--chip); color: var(--muted); }
+.chip.ok { color: var(--ok); } .chip.update { color: var(--warn); } .chip.missing { color: var(--muted); }
+details { grid-column: 1 / -1; margin-top: 4px; }
+summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+pre { white-space: pre-wrap; font: 12.5px/1.5 inherit; margin: 6px 0 0; color: var(--text); }
+.banner { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 10px;
+  background: var(--chip); border: 1px solid var(--line); }
+.banner.err { color: var(--bad); }
+.grid2 { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 8px 14px; padding: 12px 18px 16px; }
+.grid2 .k { color: var(--muted); }
+.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .03em; }
+label.switch { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
+.muted { color: var(--muted); }
+.spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent);
+  border-radius: 50%; animation: r .8s linear infinite; vertical-align: -2px; }
+@keyframes r { to { transform: rotate(360deg); } }
+.empty { padding: 18px; color: var(--muted); }
+@media (max-width: 620px) {
+  header, main { padding-left: 16px; padding-right: 16px; }
+  .addon { grid-template-columns: 1fr; } .addon .actions { grid-row: auto; grid-column: 1; }
+  .grid2 { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">!</div>
+  <div>
+    <h1>Questbond Launcher</h1>
+    <div class="sub" id="sub"></div>
+  </div>
+  <div class="spacer"></div>
+  <button id="check"></button>
+  <button class="primary" id="updateAll"></button>
+</header>
+<main>
+  <div id="banners"></div>
+
+  <section>
+    <h2 data-t="wowTitle"></h2>
+    <div class="row">
+      <div class="path" id="wow"></div>
+      <button id="pickWoW"></button>
+    </div>
+  </section>
+
+  <section>
+    <h2 data-t="addonsTitle"></h2>
+    <div id="addons"></div>
+  </section>
+
+  <section>
+    <h2 data-t="groupTitle"></h2>
+    <div class="grid2">
+      <div class="k" data-t="code"></div>
+      <div><span class="code" id="code"></span>&nbsp; <button id="copyCode"></button> <button id="changeCode"></button></div>
+      <div class="k" data-t="lastUp"></div><div id="lastUp"></div>
+      <div class="k" data-t="lastSync"></div><div id="lastSync"></div>
+      <div class="k" data-t="own"></div><div id="own"></div>
+      <div class="k" data-t="friends"></div><div id="friends"></div>
+      <div></div><div><button id="syncNow"></button> <button id="openLog"></button></div>
+    </div>
+  </section>
+
+  <section>
+    <h2 data-t="settingsTitle"></h2>
+    <div class="row"><label class="switch"><input type="checkbox" id="autoUpdate"><span data-t="autoUpdate"></span></label></div>
+    <div class="row"><label class="switch"><input type="checkbox" id="autostart"><span data-t="autostart"></span></label></div>
+  </section>
+</main>
+<script>
+"use strict";
+const T = {
+  de: {
+    check: "Nach Updates suchen", updateAll: "Alle aktualisieren", pickWoW: "Ändern …",
+    wowTitle: "WoW-Forever-Ordner", addonsTitle: "Addons", groupTitle: "Questbond-Gruppe", settingsTitle: "Einstellungen",
+    install: "Installieren", update: "Aktualisieren", remove: "Entfernen", changelog: "Änderungen",
+    st_missing: "Nicht installiert", st_current: "Aktuell", st_update: "Update verfügbar", st_newer: "Neuer als Release", st_dev: "Entwicklerordner",
+    installed: "installiert", available: "verfügbar", none: "–",
+    code: "Gruppencode", lastUp: "Zuletzt hochgeladen", lastSync: "Zuletzt geholt", own: "Eigene Charaktere", friends: "Freunde",
+    copyCode: "Kopieren", changeCode: "Ändern …", syncNow: "Jetzt abgleichen", openLog: "Protokoll",
+    autoUpdate: "Addons automatisch aktualisieren", autostart: "Beim Anmelden starten",
+    noWoW: "Kein WoW-Ordner gewählt", checked: "Release {0}, geprüft {1}", checking: "Suche nach Updates …",
+    n_installed: "Installiert: {0}. Im Spiel /reload, neue Addons brauchen einen WoW-Neustart.",
+    n_removed: "{0} entfernt.", n_uptodate: "Alles aktuell.", n_error: "Fehler: {0}",
+    appReady: "Launcher {0} ist geladen.", restart: "Jetzt neu starten", news: "Neue Version installiert, /reload im Spiel",
+    catErr: "Release nicht erreichbar: {0}", ok: "OK", copied: "Kopiert", noCat: "Noch kein Katalog geladen.",
+    dev: "Wird nie verändert (.git oder Verknüpfung)."
+  },
+  en: {
+    check: "Check for updates", updateAll: "Update all", pickWoW: "Change …",
+    wowTitle: "WoW Forever folder", addonsTitle: "Addons", groupTitle: "Questbond group", settingsTitle: "Settings",
+    install: "Install", update: "Update", remove: "Remove", changelog: "Changes",
+    st_missing: "Not installed", st_current: "Up to date", st_update: "Update available", st_newer: "Newer than release", st_dev: "Developer folder",
+    installed: "installed", available: "available", none: "–",
+    code: "Group code", lastUp: "Last upload", lastSync: "Last fetch", own: "Own characters", friends: "Friends",
+    copyCode: "Copy", changeCode: "Change …", syncNow: "Sync now", openLog: "Log",
+    autoUpdate: "Update addons automatically", autostart: "Start at login",
+    noWoW: "No WoW folder selected", checked: "Release {0}, checked {1}", checking: "Checking for updates …",
+    n_installed: "Installed: {0}. Type /reload in game; new addons need a WoW restart.",
+    n_removed: "{0} removed.", n_uptodate: "Everything is up to date.", n_error: "Error: {0}",
+    appReady: "Launcher {0} has been downloaded.", restart: "Restart now", news: "New version installed, /reload in game",
+    catErr: "Release not reachable: {0}", ok: "OK", copied: "Copied", noCat: "No catalog loaded yet.",
+    dev: "Never changed (.git or link)."
+  }
+};
+const lang = (navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
+document.documentElement.lang = lang;
+const t = (k, ...a) => (T[lang][k] || k).replace(/\{(\d)\}/g, (_, i) => a[i] ?? "");
+const $ = id => document.getElementById(id);
+const token = new URLSearchParams(location.search).get("t") || "";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
+for (const id of ["check", "updateAll", "pickWoW", "copyCode", "changeCode", "syncNow", "openLog"]) $(id).textContent = t(id);
+
+function when(ts) {
+  if (!ts || ts.startsWith("0001")) return t("none");
+  const d = new Date(ts), now = new Date();
+  const time = d.toLocaleTimeString(lang, {hour: "2-digit", minute: "2-digit"});
+  return d.toDateString() === now.toDateString() ? time : d.toLocaleDateString(lang, {day: "2-digit", month: "2-digit"}) + " " + time;
+}
+
+async function act(action, name, on) {
+  const r = await fetch("/api/action", {method: "POST", headers: {"X-Token": token, "Content-Type": "application/json"},
+    body: JSON.stringify({action, name: name || "", on: !!on})});
+  if (!r.ok) alert(await r.text());
+  setTimeout(refresh, 150);
+  return r.ok;
+}
+
+$("check").onclick = () => act("check");
+$("updateAll").onclick = () => act("update-all");
+$("pickWoW").onclick = () => act("pick-wow");
+$("changeCode").onclick = () => act("change-code");
+$("syncNow").onclick = () => act("sync");
+$("openLog").onclick = () => act("open-log");
+$("copyCode").onclick = async () => { if (await act("copy-code")) { $("copyCode").textContent = t("copied"); setTimeout(() => $("copyCode").textContent = t("copyCode"), 1500); } };
+$("autoUpdate").onchange = e => act("auto-update", "", e.target.checked);
+$("autostart").onchange = e => act("autostart", "", e.target.checked);
+
+function notice(n) {
+  if (!n) return "";
+  const i = n.indexOf(":"), k = n.slice(0, i), v = n.slice(i + 1);
+  const text = k === "installed" ? t("n_installed", v) : k === "removed" ? t("n_removed", v)
+    : k === "uptodate" ? t("n_uptodate") : t("n_error", v);
+  return `<div class="banner ${k === "error" ? "err" : ""}"><span class="spacer">${esc(text)}</span><button data-dismiss>${t("ok")}</button></div>`;
+}
+
+function render(s) {
+  const busy = !!s.busy;
+  $("sub").textContent = "v" + s.version + " · " + (busy && s.busy === "*" ? t("checking")
+    : s.release ? t("checked", s.release, when(s.checked)) : "");
+  $("wow").textContent = s.wowOk ? s.wow : t("noWoW");
+  $("wow").title = s.wow || "";
+  $("check").disabled = busy;
+  $("updateAll").disabled = busy || !s.addons.some(a => a.state === "update");
+
+  let b = "";
+  if (s.appReady) b += `<div class="banner"><span class="spacer">${esc(t("appReady", s.appReady))}</span><button class="primary" data-restart>${t("restart")}</button></div>`;
+  if (s.catErr) b += `<div class="banner err">${esc(t("catErr", s.catErr))}</div>`;
+  b += notice(s.notice);
+  if (s.news && !s.notice) b += `<div class="banner">${esc(t("news"))}</div>`;
+  $("banners").innerHTML = b ? `<div style="display:grid;gap:8px">${b}</div>` : "";
+
+  $("addons").innerHTML = s.addons.length ? s.addons.map(a => {
+    const notes = lang === "de" && a.notes_de ? a.notes_de : a.notes;
+    const chip = {missing: "missing", current: "ok", update: "update", newer: "ok", dev: "missing"}[a.state];
+    const mine = busy && (s.busy === a.name || s.busy === "*");
+    let btns = "";
+    if (a.state === "missing") btns = `<button class="primary" data-op="install" data-name="${esc(a.name)}">${t("install")}</button>`;
+    if (a.state === "update") btns = `<button class="primary" data-op="update" data-name="${esc(a.name)}">${t("update")}</button>`;
+    if (a.state !== "missing" && a.state !== "dev") btns += `<button class="danger" data-op="remove" data-name="${esc(a.name)}">${t("remove")}</button>`;
+    if (mine) btns = `<span class="spin"></span>`;
+    const ver = (a.installed ? `${t("installed")} ${esc(a.installed)} · ` : "") + `${t("available")} ${esc(a.version)}`;
+    return `<div class="addon">
+      <div class="name">${esc(a.title)} <span class="chip ${chip}">${t("st_" + a.state)}</span></div>
+      <div class="actions">${btns}</div>
+      <div class="notes">${esc(notes || "")}${a.state === "dev" ? " " + esc(t("dev")) : ""}</div>
+      <div class="ver">${ver}</div>
+      ${a.changelog ? `<details><summary>${t("changelog")}</summary><pre>${esc(a.changelog)}</pre></details>` : ""}
+    </div>`;
+  }).join("") : `<div class="empty">${busy ? `<span class="spin"></span> ${t("checking")}` : t("noCat")}</div>`;
+  for (const btn of document.querySelectorAll("button[data-op]")) btn.disabled = busy || !s.wowOk;
+
+  $("code").textContent = s.code || t("none");
+  $("lastUp").textContent = when(s.sync.lastUp);
+  $("lastSync").textContent = when(s.sync.lastSync);
+  $("own").textContent = (s.sync.own || []).join(", ") || t("none");
+  $("friends").textContent = (s.sync.friends || []).join(", ") || t("none");
+  if (s.sync.err) $("lastSync").innerHTML += ` <span style="color:var(--bad)">· ${esc(s.sync.err)}</span>`;
+  if (document.activeElement !== $("autoUpdate")) $("autoUpdate").checked = s.autoUpdate;
+  if (document.activeElement !== $("autostart")) $("autostart").checked = s.autostart;
+}
+
+document.addEventListener("click", e => {
+  const op = e.target.closest("button[data-op]");
+  if (op) return act(op.dataset.op, op.dataset.name);
+  if (e.target.closest("button[data-dismiss]")) return act("dismiss");
+  if (e.target.closest("button[data-restart]")) return act("restart");
+});
+
+let last = "";
+async function refresh() {
+  try {
+    const r = await fetch("/api/state", {headers: {"X-Token": token}});
+    if (!r.ok) return;
+    const txt = await r.text();
+    if (txt !== last) { last = txt; render(JSON.parse(txt)); }
+  } catch (e) { /* app closed */ }
+}
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>

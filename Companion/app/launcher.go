@@ -1,0 +1,350 @@
+package main
+
+// Launcher window backend: a small HTTP server on 127.0.0.1 (random port) serves the page
+// ui/index.html and a JSON API. The window (window_windows.go: WebView2; elsewhere the
+// default browser) just shows that page. Every request needs the random token and a
+// 127.0.0.1 Host header, so other web pages on this computer cannot use the API.
+
+import (
+	"crypto/rand"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed ui
+var uiFiles embed.FS
+
+// SyncStatus: what the tray shows about the Questbond sync, for the window.
+type SyncStatus struct {
+	LastUp   time.Time `json:"lastUp"`
+	LastSync time.Time `json:"lastSync"`
+	Own      []string  `json:"own"`
+	Friends  []string  `json:"friends"`
+	Err      string    `json:"err"`
+}
+
+// Host is what the launcher needs from the tray (tests use a fake).
+type Host interface {
+	Config() Config
+	Update(func(c *Config))
+	Sync() SyncStatus
+	SyncNow()
+	PickWoW() // dialog; saves and reloads
+	ChangeCode()
+	CopyCode() error
+	SetAutostart(on bool) error
+	Autostart() bool
+	OpenLog()
+	Restart()
+	Notify(msg string)
+}
+
+type Launcher struct {
+	host Host
+	api  string
+	exe  string
+	log  func(string)
+
+	op sync.Mutex // one addon operation at a time
+
+	mu       sync.Mutex
+	cat      *Catalog
+	catErr   string
+	checked  time.Time
+	busy     string // addon being installed/removed, or "*" for all / check
+	notice   string // last result line
+	news     bool   // something was installed since the start: /reload in game
+	appReady string // downloaded app version, active after a restart
+
+	token string
+	url   string
+}
+
+func NewLauncher(host Host, api, exe string, log func(string)) *Launcher {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return &Launcher{host: host, api: api, exe: exe, log: log, token: hex.EncodeToString(b)}
+}
+
+func (l *Launcher) updater() *Updater {
+	u := NewUpdater(l.api, l.host.Config().WoW, l.exe)
+	u.Log = l.log
+	return u
+}
+
+func (l *Launcher) set(f func()) {
+	l.mu.Lock()
+	f()
+	l.mu.Unlock()
+}
+
+// Check reads the newest release, updates addons if allowed and fetches a newer app.
+// Called at start, every 30 minutes and from the window. Returns what was installed.
+func (l *Launcher) Check() []string {
+	l.op.Lock()
+	defer l.op.Unlock()
+	l.set(func() { l.busy = "*" })
+	defer l.set(func() { l.busy = "" })
+	u := l.updater()
+	r, err := u.Latest()
+	var c *Catalog
+	if err == nil {
+		c, err = u.Catalog(r)
+	}
+	if err != nil {
+		l.log("Update-Prüfung: " + err.Error())
+		l.set(func() { l.catErr, l.checked = err.Error(), time.Now() })
+		return nil
+	}
+	l.set(func() { l.cat, l.catErr, l.checked = c, "", time.Now() })
+	var done []string
+	cfg := l.host.Config()
+	if IsWoWDir(cfg.WoW) && (cfg.autoUpdate() || !cfg.AddonsInit) {
+		done, err = u.AutoUpdate(c, !cfg.AddonsInit)
+		if !cfg.AddonsInit && err == nil {
+			l.host.Update(func(c *Config) { c.AddonsInit = true })
+		}
+		l.installed(done, err)
+	}
+	if v, err := u.DownloadApp(r); err != nil {
+		l.log("App-Update: " + err.Error())
+	} else if v != "" {
+		l.set(func() { l.appReady = v })
+	} else if NewerVersion(r.Version(), Version) {
+		if _, err := os.Stat(pendingPath(l.exe)); err == nil {
+			l.set(func() { l.appReady = r.Version() })
+		}
+	}
+	return done
+}
+
+func (l *Launcher) installed(done []string, err error) {
+	l.set(func() {
+		if len(done) > 0 {
+			l.news = true
+			l.notice = "installed:" + strings.Join(done, ", ")
+		}
+		if err != nil {
+			l.notice = "error:" + err.Error()
+		}
+	})
+	if len(done) > 0 {
+		l.host.Notify("Installiert / installed: " + strings.Join(done, ", ") + ". /reload")
+	}
+}
+
+// addonOp installs, updates or removes one addon ("" + "update-all" = every update).
+func (l *Launcher) addonOp(action, name string) {
+	l.op.Lock()
+	defer l.op.Unlock()
+	l.mu.Lock()
+	c := l.cat
+	l.busy = name
+	if action == "update-all" {
+		l.busy = "*"
+	}
+	l.mu.Unlock()
+	defer l.set(func() { l.busy = "" })
+	if c == nil {
+		l.set(func() { l.notice = "error:Katalog nicht geladen / catalog not loaded" })
+		return
+	}
+	u := l.updater()
+	switch action {
+	case "install", "update":
+		v, err := u.Install(c, name)
+		if err != nil {
+			l.installed(nil, err)
+		} else {
+			l.installed([]string{name + " " + v}, nil)
+		}
+	case "update-all":
+		done, err := u.AutoUpdate(c, false)
+		l.installed(done, err)
+		if len(done) == 0 && err == nil {
+			l.set(func() { l.notice = "uptodate:" })
+		}
+	case "remove":
+		if err := u.Remove(c, name); err != nil {
+			l.set(func() { l.notice = "error:" + err.Error() })
+		} else {
+			l.set(func() { l.notice = "removed:" + name })
+		}
+	}
+}
+
+type launcherState struct {
+	Version    string        `json:"version"`
+	WoW        string        `json:"wow"`
+	WoWOk      bool          `json:"wowOk"`
+	Release    string        `json:"release"`
+	Checked    time.Time     `json:"checked"`
+	CatErr     string        `json:"catErr"`
+	Busy       string        `json:"busy"`
+	Notice     string        `json:"notice"`
+	News       bool          `json:"news"`
+	AppReady   string        `json:"appReady"`
+	AutoUpdate bool          `json:"autoUpdate"`
+	Autostart  bool          `json:"autostart"`
+	Code       string        `json:"code"` // masked
+	Sync       SyncStatus    `json:"sync"`
+	Addons     []AddonStatus `json:"addons"`
+}
+
+func maskCode(code string) string {
+	if len(code) <= 7 {
+		return code
+	}
+	return code[:7] + strings.Repeat("•", len(code)-7)
+}
+
+func (l *Launcher) State() launcherState {
+	cfg := l.host.Config()
+	l.mu.Lock()
+	s := launcherState{Version: Version, WoW: cfg.WoW, WoWOk: IsWoWDir(cfg.WoW), Checked: l.checked,
+		CatErr: l.catErr, Busy: l.busy, Notice: l.notice, News: l.news, AppReady: l.appReady,
+		AutoUpdate: cfg.autoUpdate(), Code: maskCode(cfg.Code)}
+	c := l.cat
+	l.mu.Unlock()
+	s.Autostart = l.host.Autostart()
+	s.Sync = l.host.Sync()
+	s.Addons = []AddonStatus{}
+	if c != nil {
+		s.Release = c.Release
+		if s.WoWOk {
+			s.Addons = c.Status(cfg.WoW)
+		} else {
+			for _, a := range c.Addons {
+				s.Addons = append(s.Addons, AddonStatus{CatalogAddon: a, State: StMissing})
+			}
+		}
+	}
+	return s
+}
+
+// Handler: GET / (page, ?t=token), GET /api/state, POST /api/action {action, name, on}.
+func (l *Launcher) Handler() http.Handler {
+	sub, _ := fs.Sub(uiFiles, "ui")
+	files := http.FileServer(http.FS(sub))
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(l.State())
+	})
+	mux.HandleFunc("/api/action", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Action string `json:"action"`
+			Name   string `json:"name"`
+			On     bool   `json:"on"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := l.action(req.Action, req.Name, req.On); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.Handle("/", files)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, _ := net.SplitHostPort(r.Host)
+		if host != "127.0.0.1" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		tok := r.Header.Get("X-Token")
+		if strings.HasPrefix(r.URL.Path, "/api/") && tok != l.token {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if r.URL.Path == "/" && r.URL.Query().Get("t") != l.token {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'")
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (l *Launcher) action(action, name string, on bool) error {
+	switch action {
+	case "install", "update", "remove":
+		if l.catalog().Find(name) == nil {
+			return fmt.Errorf("unbekanntes Addon %q", name)
+		}
+		go l.addonOp(action, name)
+	case "update-all":
+		go l.addonOp(action, "")
+	case "check":
+		go l.Check()
+	case "sync":
+		l.host.SyncNow()
+	case "pick-wow":
+		go l.host.PickWoW()
+	case "change-code":
+		go l.host.ChangeCode()
+	case "copy-code":
+		return l.host.CopyCode()
+	case "auto-update":
+		l.host.Update(func(c *Config) { c.AutoUpdate = &on })
+	case "autostart":
+		return l.host.SetAutostart(on)
+	case "open-log":
+		l.host.OpenLog()
+	case "restart":
+		if l.appReadyVersion() == "" {
+			return errors.New("kein App-Update bereit")
+		}
+		go l.host.Restart()
+	case "dismiss":
+		l.set(func() { l.notice = "" })
+	default:
+		return fmt.Errorf("unbekannte Aktion %q", action)
+	}
+	return nil
+}
+
+func (l *Launcher) catalog() *Catalog {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.cat
+}
+
+func (l *Launcher) appReadyVersion() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.appReady
+}
+
+// Serve listens on 127.0.0.1 (random port, or addr) and returns the page URL.
+func (l *Launcher) Serve(addr string) (string, error) {
+	if addr == "" {
+		addr = "127.0.0.1:0"
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return "", err
+	}
+	go func() { _ = http.Serve(ln, l.Handler()) }()
+	l.url = fmt.Sprintf("http://%s/?t=%s", ln.Addr().String(), l.token)
+	return l.url, nil
+}
+
+func (l *Launcher) URL() string { return l.url }

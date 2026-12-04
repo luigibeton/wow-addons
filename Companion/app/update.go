@@ -1,14 +1,9 @@
 package main
 
-// Launcher part: installs and updates the addons Questbond and TankList from the newest
-// GitHub release of luigibeton/wow-addons (public, no token), and downloads a new version of
-// the app itself, which is swapped in at the next start. Every download is checked against
-// SHA256SUMS of the same release.
-//
-// Rules: only the folders named in ManagedAddons are ever written; a folder with .git in it
-// (a developer checkout) or a symlink is never touched; an installed addon with a higher
-// TOC version is never downgraded. Installing is atomic: unpack into
-// Interface/.questbond-update/<tmp>, then two renames (old out, new in, rollback on error).
+// Release access for the launcher: reads the newest GitHub release of luigibeton/wow-addons
+// (public, no token), downloads assets checked against SHA256SUMS of the same release, and
+// handles the app's self-update (<exe>.new, swapped in at the next start). The addon catalog
+// and installing/removing addons are in catalog.go.
 
 import (
 	"archive/zip"
@@ -33,7 +28,7 @@ import (
 
 const DefaultReleaseAPI = "https://api.github.com/repos/luigibeton/wow-addons/releases/latest"
 
-// ManagedAddons are the only folders in Interface/AddOns the app installs or replaces.
+// ManagedAddons: the addons of a release without addons.json (v0.6.0).
 var ManagedAddons = []string{"Questbond", "TankList"}
 
 const maxDownload = 64 << 20
@@ -62,20 +57,19 @@ func (r *Release) asset(name string) *Asset {
 func (r *Release) Version() string { return strings.TrimPrefix(r.Tag, "v") }
 
 type Updater struct {
-	API       string
-	HTTP      *http.Client
-	WoW       string
-	StatePath string // installed.json: which release file is installed where
-	Exe       string // path of the running app (self-update); "" = no self-update
-	Log       func(string)
+	API  string
+	HTTP *http.Client
+	WoW  string
+	Exe  string // path of the running app (self-update); "" = no self-update
+	Log  func(string)
 }
 
-func NewUpdater(api, wow, statePath, exe string) *Updater {
+func NewUpdater(api, wow, exe string) *Updater {
 	if api == "" {
 		api = DefaultReleaseAPI
 	}
 	return &Updater{API: api, HTTP: &http.Client{Timeout: 60 * time.Second}, WoW: wow,
-		StatePath: statePath, Exe: exe, Log: func(string) {}}
+		Exe: exe, Log: func(string) {}}
 }
 
 func (u *Updater) get(url string, limit int64) ([]byte, error) {
@@ -83,7 +77,7 @@ func (u *Updater) get(url string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Questbond-Companion/"+Version)
+	req.Header.Set("User-Agent", "Questbond-Launcher/"+Version)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, err := u.HTTP.Do(req)
 	if err != nil {
@@ -160,32 +154,8 @@ func (u *Updater) download(r *Release, name string) ([]byte, string, error) {
 }
 
 // ----------------------------------------------------------------------------------------
-// Addons
+// Addons (catalog, status and install/remove: catalog.go)
 // ----------------------------------------------------------------------------------------
-
-type updateState struct {
-	Addons map[string]string `json:"addons"` // "<AddOns dir>|<addon>" -> sha256 of the installed zip
-}
-
-func (u *Updater) loadState() updateState {
-	var s updateState
-	if b, err := os.ReadFile(u.StatePath); err == nil {
-		_ = json.Unmarshal(b, &s)
-	}
-	if s.Addons == nil {
-		s.Addons = map[string]string{}
-	}
-	return s
-}
-
-func (u *Updater) saveState(s updateState) {
-	if u.StatePath == "" {
-		return
-	}
-	_ = os.MkdirAll(filepath.Dir(u.StatePath), 0o700)
-	b, _ := json.MarshalIndent(s, "", "  ")
-	_ = os.WriteFile(u.StatePath, b, 0o600)
-}
 
 var tocVersionRe = regexp.MustCompile(`(?m)^##\s*Version:\s*(\S+)`)
 
@@ -212,82 +182,6 @@ func NewerVersion(a, b string) bool {
 		}
 	}
 	return false
-}
-
-// UpdateAddons installs missing addons and replaces outdated ones. Returns "Name Version"
-// of every addon it installed.
-func (u *Updater) UpdateAddons(r *Release) ([]string, error) {
-	addons := findFolder(findFolder(u.WoW, "Interface"), "AddOns")
-	if !IsWoWDir(u.WoW) {
-		return nil, errors.New("WoW-Ordner unbekannt")
-	}
-	if err := os.MkdirAll(addons, 0o755); err != nil {
-		return nil, err
-	}
-	st := u.loadState()
-	var done []string
-	var firstErr error
-	for _, name := range ManagedAddons {
-		v, err := u.updateAddon(r, addons, name, &st)
-		if err != nil {
-			u.Log(fmt.Sprintf("%s: %v", name, err))
-			if firstErr == nil {
-				firstErr = fmt.Errorf("%s: %w", name, err)
-			}
-		} else if v != "" {
-			done = append(done, name+" "+v)
-		}
-	}
-	u.saveState(st)
-	return done, firstErr
-}
-
-func (u *Updater) updateAddon(r *Release, addons, name string, st *updateState) (string, error) {
-	zipName := name + ".zip"
-	if r.asset(zipName) == nil {
-		return "", nil // this release does not carry the addon
-	}
-	key := addons + "|" + name
-	dir := findFolder(addons, name)
-	fi, err := os.Lstat(dir)
-	exists := err == nil
-	if exists {
-		if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
-			return "", nil // not ours (symlink to a checkout, or a file)
-		}
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			return "", nil // developer checkout
-		}
-		if st.Addons[key] == r.sums[zipName] {
-			return "", nil // this release file is installed already
-		}
-	}
-	b, sum, err := u.download(r, zipName)
-	if err != nil {
-		return "", err
-	}
-	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
-	if err != nil {
-		return "", err
-	}
-	newVer, err := checkAddonZip(zr, name)
-	if err != nil {
-		return "", err
-	}
-	if exists {
-		old, _ := os.ReadFile(filepath.Join(dir, name+".toc"))
-		if have := tocVersion(old); have != "" && NewerVersion(have, newVer) {
-			u.Log(fmt.Sprintf("%s %s ist neuer als %s im Release, bleibt", name, have, newVer))
-			st.Addons[key] = sum
-			return "", nil
-		}
-	}
-	if err := installAddon(zr, u.WoW, addons, name, dir, exists); err != nil {
-		return "", err
-	}
-	st.Addons[key] = sum
-	u.Log(fmt.Sprintf("%s %s installiert", name, newVer))
-	return newVer, nil
 }
 
 // checkAddonZip: every entry lies inside <name>/, no absolute paths, no "..", and
@@ -380,9 +274,9 @@ func installAddon(zr *zip.Reader, wow, addons, name, dir string, exists bool) er
 func appAsset() (asset, inner string) {
 	switch runtime.GOOS {
 	case "windows":
-		return "Questbond.exe", ""
+		return "QuestbondLauncher.exe", ""
 	case "darwin":
-		return "Questbond-mac.zip", "Questbond-mac"
+		return "QuestbondLauncher-mac.zip", "QuestbondLauncher-mac"
 	}
 	return "", ""
 }

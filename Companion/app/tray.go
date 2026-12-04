@@ -19,7 +19,7 @@ import (
 	"github.com/ncruces/zenity"
 )
 
-const dlgTitle = "Questbond Companion"
+const dlgTitle = "Questbond Launcher"
 
 // askCode shows the code dialog. Returns the normalized code, or ok=false on cancel.
 func askCode() (string, bool) {
@@ -76,22 +76,23 @@ func askWoW(explain bool) (string, bool) {
 }
 
 type tray struct {
-	path    string
-	logPath string
-	log     *RotatingLog
-	every   time.Duration
-	lastSum string
-	api     string // GitHub release API (addon and app updates)
+	path     string
+	logPath  string
+	log      *RotatingLog
+	every    time.Duration
+	lastSum  string
+	launcher *Launcher
 
-	mu  sync.Mutex
-	cfg Config
+	mu     sync.Mutex
+	cfg    Config
+	status SyncStatus
 
 	syncNow chan struct{}
 	updNow  chan struct{}
 	reload  chan struct{}
 	dialog  atomic.Bool
 
-	mUp, mFetch, mFriends, mErr, mNews, mApp         *systray.MenuItem
+	mOpen, mUp, mFetch, mFriends, mErr, mNews, mApp  *systray.MenuItem
 	mSync, mUpd, mCopy, mCode, mWoW, mLog, mAuto, mQ *systray.MenuItem
 }
 
@@ -156,8 +157,13 @@ func trayMain(path string, cfg Config, every time.Duration, api string) {
 	}
 	lg.Printf("WoW: %s", cfg.WoW)
 
-	t := &tray{path: path, logPath: logPath, log: lg, every: every, cfg: cfg, api: api,
+	t := &tray{path: path, logPath: logPath, log: lg, every: every, cfg: cfg,
 		syncNow: make(chan struct{}, 1), updNow: make(chan struct{}, 1), reload: make(chan struct{}, 1)}
+	exe, _ := os.Executable()
+	t.launcher = NewLauncher(t, api, exe, func(s string) { lg.Printf("%s", s) })
+	if _, err := t.launcher.Serve(""); err != nil {
+		lg.Printf("Fenster-Server: %v", err)
+	}
 	systray.Run(t.onReady, func() { lg.Printf("beendet") })
 }
 
@@ -177,9 +183,104 @@ func (t *tray) update(f func(c *Config)) {
 	}
 }
 
+// ---- Host (what the launcher window can do) ----
+
+func (t *tray) Config() Config           { return t.config() }
+func (t *tray) Update(f func(c *Config)) { t.update(f) }
+func (t *tray) Autostart() bool          { return AutostartEnabled() }
+func (t *tray) OpenLog()                 { _ = OpenFile(t.logPath) }
+func (t *tray) Notify(msg string)        { _ = zenity.Notify(msg, zenity.Title(dlgTitle)) }
+
+func (t *tray) Sync() SyncStatus {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.status
+}
+
+func (t *tray) SyncNow() {
+	select {
+	case t.syncNow <- struct{}{}:
+	default:
+	}
+}
+
+func (t *tray) PickWoW() {
+	t.withDialogWait(func() {
+		p, ok := askWoW(false)
+		if !ok {
+			return
+		}
+		t.update(func(c *Config) { c.WoW = p })
+		t.log.Printf("WoW-Ordner: %s", p)
+		t.reload <- struct{}{}
+	})
+}
+
+func (t *tray) ChangeCode() {
+	t.withDialogWait(func() {
+		code, ok := askCode()
+		if !ok || code == t.config().Code {
+			return
+		}
+		t.update(func(c *Config) { c.Code = code })
+		t.log.Printf("Gruppencode geändert")
+		t.reload <- struct{}{}
+	})
+}
+
+func (t *tray) CopyCode() error {
+	err := CopyToClipboard(t.config().Code)
+	if err != nil {
+		t.log.Printf("Zwischenablage: %v", err)
+	}
+	return err
+}
+
+func (t *tray) SetAutostart(on bool) error {
+	exe, _ := os.Executable()
+	if err := SetAutostart(on, exe); err != nil {
+		t.log.Printf("Autostart: %v", err)
+		return err
+	}
+	if t.mAuto != nil {
+		if on {
+			t.mAuto.Check()
+		} else {
+			t.mAuto.Uncheck()
+		}
+	}
+	t.update(func(c *Config) { c.Autostart = &on })
+	t.log.Printf("Autostart: %v", on)
+	return nil
+}
+
+// Restart starts the app again (the new version waiting as <exe>.new is swapped in then).
+func (t *tray) Restart() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	t.log.Printf("Neustart für das App-Update")
+	ReleaseInstance()
+	if err := exec.Command(exe).Start(); err != nil {
+		t.log.Printf("Neustart fehlgeschlagen: %v", err)
+		return
+	}
+	systray.Quit()
+}
+
+func (t *tray) openWindow() {
+	if u := t.launcher.URL(); u != "" {
+		OpenWindow(u, filepath.Dir(t.path))
+	}
+}
+
 func (t *tray) onReady() {
 	systray.SetIcon(TrayIcon())
-	systray.SetTooltip("Questbond Companion")
+	systray.SetTooltip(dlgTitle)
+	systray.SetOnTapped(t.openWindow) // click on the icon opens the window
+	t.mOpen = systray.AddMenuItem("Launcher öffnen", "")
+	systray.AddSeparator()
 	t.mUp = systray.AddMenuItem("Zuletzt hochgeladen: –", "")
 	t.mFetch = systray.AddMenuItem("Zuletzt geholt: –", "")
 	t.mFriends = systray.AddMenuItem("Freunde: –", "")
@@ -205,74 +306,44 @@ func (t *tray) onReady() {
 	t.mQ = systray.AddMenuItem("Beenden", "")
 	go t.clicks()
 	go t.loop()
+	if !t.config().AddonsInit {
+		t.openWindow() // first start: show what gets installed
+	}
 }
 
-// withDialog runs f in its own goroutine, at most one dialog at a time.
-func (t *tray) withDialog(f func()) {
+// withDialogWait runs f unless another dialog is open (at most one dialog at a time).
+func (t *tray) withDialogWait(f func()) {
 	if !t.dialog.CompareAndSwap(false, true) {
 		return
 	}
-	go func() {
-		defer t.dialog.Store(false)
-		f()
-	}()
+	defer t.dialog.Store(false)
+	f()
 }
 
 func (t *tray) clicks() {
 	for {
 		select {
+		case <-t.mOpen.ClickedCh:
+			t.openWindow()
 		case <-t.mSync.ClickedCh:
-			select {
-			case t.syncNow <- struct{}{}:
-			default:
-			}
+			t.SyncNow()
 		case <-t.mUpd.ClickedCh:
 			select {
 			case t.updNow <- struct{}{}:
 			default:
 			}
 		case <-t.mCopy.ClickedCh:
-			if err := CopyToClipboard(t.config().Code); err != nil {
-				t.log.Printf("Zwischenablage: %v", err)
-			} else {
-				_ = zenity.Notify("Gruppencode in die Zwischenablage kopiert.", zenity.Title(dlgTitle))
+			if t.CopyCode() == nil {
+				t.Notify("Gruppencode in die Zwischenablage kopiert.")
 			}
 		case <-t.mCode.ClickedCh:
-			t.withDialog(func() {
-				code, ok := askCode()
-				if !ok || code == t.config().Code {
-					return
-				}
-				t.update(func(c *Config) { c.Code = code })
-				t.log.Printf("Gruppencode geändert")
-				t.reload <- struct{}{}
-			})
+			go t.ChangeCode()
 		case <-t.mWoW.ClickedCh:
-			t.withDialog(func() {
-				p, ok := askWoW(false)
-				if !ok {
-					return
-				}
-				t.update(func(c *Config) { c.WoW = p })
-				t.log.Printf("WoW-Ordner: %s", p)
-				t.reload <- struct{}{}
-			})
+			go t.PickWoW()
 		case <-t.mLog.ClickedCh:
-			_ = OpenFile(t.logPath)
+			t.OpenLog()
 		case <-t.mAuto.ClickedCh:
-			want := !t.mAuto.Checked()
-			exe, _ := os.Executable()
-			if err := SetAutostart(want, exe); err != nil {
-				t.log.Printf("Autostart: %v", err)
-				continue
-			}
-			if want {
-				t.mAuto.Check()
-			} else {
-				t.mAuto.Uncheck()
-			}
-			t.update(func(c *Config) { c.Autostart = &want })
-			t.log.Printf("Autostart: %v", want)
+			_ = t.SetAutostart(!t.mAuto.Checked())
 		case <-t.mQ.ClickedCh:
 			systray.Quit()
 			return
@@ -293,6 +364,28 @@ func (t *tray) newEngine() *Engine {
 	return e
 }
 
+const updateEvery = 30 * time.Minute
+
+// checkUpdates: newest release, addon auto-update, app download; updates the menu.
+func (t *tray) checkUpdates(manual bool) {
+	done := t.launcher.Check()
+	st := t.launcher.State()
+	if len(done) > 0 || st.News {
+		t.mNews.Show()
+	}
+	if st.AppReady != "" {
+		t.mApp.SetTitle("Launcher " + st.AppReady + " bereit (Fenster: Jetzt neu starten)")
+		t.mApp.Show()
+	}
+	if manual && len(done) == 0 {
+		msg := "Addons sind aktuell (" + st.Release + ")."
+		if st.CatErr != "" {
+			msg = "Update-Prüfung fehlgeschlagen: " + st.CatErr
+		}
+		t.Notify(msg)
+	}
+}
+
 func (t *tray) loop() {
 	defer func() {
 		if r := recover(); r != nil {
@@ -300,7 +393,7 @@ func (t *tray) loop() {
 			systray.Quit()
 		}
 	}()
-	t.checkUpdates(false) // first start: installs Questbond and TankList
+	t.checkUpdates(false) // first start: installs every addon of the catalog
 	nextUpd := time.Now().Add(updateEvery)
 	e := t.newEngine()
 	next := t.cycle(e)
@@ -333,45 +426,6 @@ func (t *tray) loop() {
 	}
 }
 
-const updateEvery = 30 * time.Minute
-
-// checkUpdates installs or updates the addons from the newest release and downloads a newer
-// app (installed at the next start). manual: the menu item was clicked, always say something.
-func (t *tray) checkUpdates(manual bool) {
-	c := t.config()
-	exe, _ := os.Executable()
-	u := NewUpdater(t.api, c.WoW, filepath.Join(filepath.Dir(t.path), "installed.json"), exe)
-	u.Log = func(s string) { t.log.Printf("%s", s) }
-	r, err := u.Latest()
-	if err != nil {
-		t.log.Printf("Update-Prüfung: %v", err)
-		if manual {
-			_ = zenity.Notify("Update-Prüfung fehlgeschlagen: "+err.Error(), zenity.Title(dlgTitle))
-		}
-		return
-	}
-	done, aerr := u.UpdateAddons(r)
-	if len(done) > 0 {
-		t.mNews.SetTitle("Neue Version installiert, /reload im Spiel")
-		t.mNews.Show()
-		_ = zenity.Notify("Installiert: "+strings.Join(done, ", ")+".\nIm Spiel /reload, bei neuen Addons WoW neu starten.",
-			zenity.Title(dlgTitle))
-	}
-	if v, err := u.DownloadApp(r); err != nil {
-		t.log.Printf("App-Update: %v", err)
-	} else if v != "" {
-		t.mApp.SetTitle("App " + v + " bereit, kommt beim nächsten Start")
-		t.mApp.Show()
-	}
-	if manual && len(done) == 0 {
-		msg := "Addons sind aktuell (Release " + r.Tag + ")."
-		if aerr != nil {
-			msg = "Addons nicht aktualisiert: " + aerr.Error()
-		}
-		_ = zenity.Notify(msg, zenity.Title(dlgTitle))
-	}
-}
-
 // cycle syncs once, updates the menu and returns when the next regular sync is due.
 func (t *tray) cycle(e *Engine) time.Time {
 	err := e.Cycle()
@@ -388,6 +442,10 @@ func (t *tray) cycle(e *Engine) time.Time {
 			t.lastSum = sum
 		}
 	}
+	t.mu.Lock()
+	t.status = SyncStatus{LastUp: e.LastUp, LastSync: e.LastSync, Own: append([]string(nil), e.Own...),
+		Friends: append([]string(nil), e.Friends...), Err: e.LastErr}
+	t.mu.Unlock()
 	t.render(e)
 	return next
 }

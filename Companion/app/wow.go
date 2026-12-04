@@ -300,7 +300,7 @@ func RenderData(snaps map[string]string, t time.Time) []byte {
 	}
 	sort.Strings(names)
 	var b bytes.Buffer
-	b.WriteString("-- Written by the Questbond Companion. Do not edit.\n")
+	b.WriteString("-- Written by the Questbond Launcher. Do not edit.\n")
 	fmt.Fprintf(&b, "QuestbondData = {\n  t = %d,\n  chars = {\n", t.Unix())
 	for _, n := range names {
 		fmt.Fprintf(&b, "    [%s] = %s,\n", LuaQuote(n), LuaQuote(snaps[n]))
@@ -321,8 +321,8 @@ func WriteData(wow string, snaps map[string]string, now time.Time) (bool, error)
 		return false, err
 	}
 	toc := fmt.Sprintf("## Interface: %s\n## Title: Questbond Data\n"+
-		"## Notes: Written by the Questbond Companion. Friends' quest progress for Questbond.\n"+
-		"## Notes-deDE: Wird von Questbond Companion geschrieben. Quest-Stände der Freunde für Questbond.\n"+
+		"## Notes: Written by the Questbond Launcher. Friends' quest progress for Questbond.\n"+
+		"## Notes-deDE: Wird von Questbond Launcher geschrieben. Quest-Stände der Freunde für Questbond.\n"+
 		"## Author: Bibi\n## Version: %s\n## DefaultState: Enabled\nData.lua\n", interfaceVersion(addons), Version)
 	if _, err := writeIfChanged(filepath.Join(dir, "QuestbondData.toc"), []byte(toc)); err != nil {
 		return false, err
