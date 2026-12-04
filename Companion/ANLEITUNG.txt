@@ -4,7 +4,8 @@ Wer GruppenStand schon hatte: alte Ordner GruppenStand und GruppenStandData lös
 If you had GruppenStand before: delete the old folders GruppenStand and GruppenStandData, quit the old app.
 
 DEUTSCH
-1. Ordner Hearthbound und HearthboundData nach ...\World of Warcraft\_forever_\Interface\AddOns kopieren.
+1. Addon Hearthbound installieren (CurseForge oder Ordner Hearthbound nach
+   ...\World of Warcraft\_forever_\Interface\AddOns kopieren). Den Ordner HearthboundData legt die App selbst an.
 2. Hearthbound.exe irgendwohin legen (z. B. D:\Hearthbound) und doppelklicken. Warnt Windows
    („Unbekannter Herausgeber“): „Weitere Informationen“ → „Trotzdem ausführen“.
 3. Ein kleines Fenster fragt nach dem Gruppencode: den Code eintragen, den du bekommen hast. Wer die
@@ -19,7 +20,8 @@ DEUTSCH
    ändert deine Liste nicht. Alte, falsch gespeicherte Einträge repariert das Addon beim Login.
 
 ENGLISH
-1. Copy the folders Hearthbound and HearthboundData to ...\World of Warcraft\_forever_\Interface\AddOns.
+1. Install the Hearthbound addon (CurseForge, or copy the folder Hearthbound to
+   ...\World of Warcraft\_forever_\Interface\AddOns). The app creates the HearthboundData folder itself.
 2. Put Hearthbound.exe anywhere (e.g. D:\Hearthbound) and double-click it. If Windows warns
    ("unknown publisher"): "More info" → "Run anyway".
 3. A small window asks for the group code: enter the code you were given. Whoever sets up the group

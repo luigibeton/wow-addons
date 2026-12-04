@@ -1,0 +1,101 @@
+# Addons: Lua tests, then the BigWigs packager per addon.
+# - push to main / pull request: tests + dry-run package (-d, no upload), zip as workflow artifact.
+# - tag hearthbound-vX.Y.Z / tanklist-vX.Y.Z: tests, checks, package and upload to CurseForge.
+#   Needs the repository secret CF_API_KEY and "## X-Curse-Project-ID: <id>" in the addon's TOC.
+# Packager >= 2.7 knows WoW Forever: Interface 16xxx -> game type "forever" (CurseForge type 88568).
+name: Addons
+
+on:
+  push:
+    branches: [main]
+    tags: ['hearthbound-v*', 'tanklist-v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LuaJIT (Lua 5.1 like the WoW client)
+        run: sudo apt-get update -q && sudo apt-get install -y -q luajit
+      - name: Hearthbound tests
+        working-directory: Hearthbound
+        run: luajit tests/test_core.lua && luajit tests/test_sim.lua
+      - name: TankList tests
+        run: luajit TankList/tests/test_logic.lua TankList/TankList.lua TankList
+
+  package:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - addon: Hearthbound
+            prefix: hearthbound-v
+          - addon: TankList
+            prefix: tanklist-v
+    env:
+      ADDON: ${{ matrix.addon }}
+      PREFIX: ${{ matrix.prefix }}
+    steps:
+      - name: Mode (build, upload or skip)
+        id: mode
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            if [[ "$GITHUB_REF_NAME" == "$PREFIX"* ]]; then echo "mode=upload" >> "$GITHUB_OUTPUT"
+            else echo "mode=skip" >> "$GITHUB_OUTPUT"; fi
+          else
+            echo "mode=build" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.mode.outputs.mode != 'skip'
+        with:
+          fetch-depth: 0 # packager reads tags and history
+
+      - name: Check tag, TOC and secret
+        if: steps.mode.outputs.mode == 'upload'
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+        run: |
+          toc="$ADDON/$ADDON.toc"
+          want="${GITHUB_REF_NAME#"$PREFIX"}"
+          have=$(awk -F: '/^## Version:/ { gsub(/[ \t\r]/, "", $2); print $2; exit }' "$toc")
+          if [[ "$want" != "$have" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match '## Version: $have' in $toc"; exit 1
+          fi
+          if ! grep -qE '^## X-Curse-Project-ID: *[0-9]+' "$toc"; then
+            echo "::error::$toc has no '## X-Curse-Project-ID: <id>' line"; exit 1
+          fi
+          if ! grep -qE '^## Interface: *16[0-9]{3}' "$toc"; then
+            echo "::error::$toc is not a WoW Forever TOC (Interface 16xxx)"; exit 1
+          fi
+          if [[ -z "$CF_API_KEY" ]]; then
+            echo "::error::Repository secret CF_API_KEY is missing"; exit 1
+          fi
+
+      - name: Package (dry run, no upload)
+        if: steps.mode.outputs.mode == 'build'
+        uses: BigWigsMods/packager@v2
+        with:
+          args: -t ${{ matrix.addon }} -r ${{ runner.temp }}/release -d
+
+      - name: Package and upload to CurseForge
+        if: steps.mode.outputs.mode == 'upload'
+        uses: BigWigsMods/packager@v2
+        with:
+          args: -t ${{ matrix.addon }} -r ${{ runner.temp }}/release
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+
+      - uses: actions/upload-artifact@v4
+        if: steps.mode.outputs.mode != 'skip'
+        with:
+          name: ${{ matrix.addon }}
+          path: ${{ runner.temp }}/release/*.zip
+          if-no-files-found: error

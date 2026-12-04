@@ -114,3 +114,4 @@ case("UnitCanAttack geheim", "hidden", function(w) w.units.nameplate1.enemy = "S
 case("Idle-Mob, Reaktion geheim, /tl all", "hidden", function(w) w.all = true; w.units.nameplate1.reaction = "SECRET" end)
 case("Idle-Mob ohne Bezug, Standard", "hidden", function(w) end)
 print(label .. ": " .. (fails == 0 and "ALLE OK" or (fails .. " Fehler")))
+if fails > 0 then os.exit(1) end

@@ -1,0 +1,117 @@
+# Hearthbound Companion (desktop app): tests on every push / PR,
+# tag companion-vX.Y.Z builds Windows and macOS binaries and attaches them to a GitHub release.
+name: Companion
+
+on:
+  push:
+    branches: [main]
+    tags: ['companion-v*']
+    paths-ignore: ['Hearthbound/**', 'TankList/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: Companion/app/go.mod
+          cache-dependency-path: Companion/app/go.sum
+      - name: Go tests
+        working-directory: Companion/app
+        run: go test ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Server tests
+        working-directory: Companion/server
+        run: node --test test/
+      - name: Lua tests (addon side of the sync)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q luajit
+          cd Hearthbound && luajit tests/test_core.lua && luajit tests/test_sim.lua
+
+  check-version:
+    if: startsWith(github.ref, 'refs/tags/companion-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches const Version in main.go
+        run: |
+          want="${GITHUB_REF_NAME#companion-v}"
+          have=$(sed -n 's/^const Version = "\(.*\)"/\1/p' Companion/app/main.go)
+          if [[ "$want" != "$have" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match const Version = \"$have\""; exit 1
+          fi
+
+  build-windows:
+    needs: [test, check-version]
+    if: ${{ !failure() && !cancelled() }} # check-version is skipped on branch pushes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: Companion/app/go.mod
+          cache-dependency-path: Companion/app/go.sum
+      - name: Build Hearthbound.exe (GUI, no console; icon from rsrc_windows_amd64.syso)
+        working-directory: Companion/app
+        env: { GOOS: windows, GOARCH: amd64, CGO_ENABLED: '0' }
+        run: go build -trimpath -ldflags "-H=windowsgui -s -w" -o "$RUNNER_TEMP/out/Hearthbound.exe" .
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: '${{ runner.temp }}/out/Hearthbound.exe', if-no-files-found: error }
+
+  build-mac:
+    needs: [test, check-version]
+    if: ${{ !failure() && !cancelled() }} # check-version is skipped on branch pushes
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: Companion/app/go.mod
+          cache-dependency-path: Companion/app/go.sum
+      - name: Build universal binary (arm64 + x86_64, cgo for the menu bar icon)
+        working-directory: Companion/app
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          for a in arm64 amd64; do
+            CGO_ENABLED=1 GOOS=darwin GOARCH=$a go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/hb-$a" .
+          done
+          lipo -create -output "$RUNNER_TEMP/out/Hearthbound-mac" "$RUNNER_TEMP/hb-arm64" "$RUNNER_TEMP/hb-amd64"
+          lipo -info "$RUNNER_TEMP/out/Hearthbound-mac"
+          cd "$RUNNER_TEMP/out" && zip -9 Hearthbound-mac.zip Hearthbound-mac && rm Hearthbound-mac
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: '${{ runner.temp }}/out/Hearthbound-mac.zip', if-no-files-found: error }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/companion-v')
+    needs: [build-windows, build-mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver="${GITHUB_REF_NAME#companion-v}"
+          cp Companion/ANLEITUNG.txt dist/ANLEITUNG.txt
+          cat > notes.md <<NOTES
+          Hearthbound Companion $ver – optional desktop app for the WoW Forever addon Hearthbound.
+
+          - Windows: \`Hearthbound.exe\` (unsigned: "More info" → "Run anyway").
+          - macOS: \`Hearthbound-mac.zip\` (Apple Silicon + Intel; unsigned: right-click → Open).
+          - Anleitung / instructions: \`ANLEITUNG.txt\`.
+
+          The addon itself is on CurseForge; this app is not needed to use it.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Hearthbound Companion $ver" --notes-file notes.md

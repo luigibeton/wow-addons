@@ -1,3 +1,4 @@
 node_modules/
 .wrangler/
 Companion/app/hearthbound-companion
+.release/
