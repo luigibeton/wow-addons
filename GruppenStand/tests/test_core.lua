@@ -221,5 +221,58 @@ test("name normalization", function()
   assert(C.NormalizeName("", "R") == nil)
 end)
 
+-- Companion app data: merged like gossip.
+local function ownerState(quests, lvl)
+  local st = {}
+  C.UpdateOwn(st, {quests = set(quests), log = {}, lvl = lvl, map = 1429, race = 1, class = 1, fac = "Alliance", t = 1000})
+  return st
+end
+local function keyFn(list)
+  local low = {}
+  for _, k in ipairs(list) do low[k:lower()] = k end
+  return function(n) return low[n:lower()] end
+end
+
+test("merge companion: new friend state accepted", function()
+  local bert = ownerState({1, 2, 3, 50}, 12)
+  local chars = {["Anna-Realm"] = ownerState({1}, 5)}
+  local data = {t = 5, chars = {["Bert-Realm"] = C.EncodeFull("Bert-Realm", bert)}}
+  local changed, bump = C.MergeExternal(chars, keyFn({"Anna-Realm", "Bert-Realm"}), "Anna-Realm", data)
+  assert(#changed == 1 and changed[1] == "Bert-Realm" and bump == nil)
+  assert(chars["Bert-Realm"].h == bert.h and chars["Bert-Realm"].v == bert.v and chars["Bert-Realm"].lvl == 12)
+  assert(eqSet(C.Decode(chars["Bert-Realm"].q), set({1, 2, 3, 50})))
+end)
+
+test("merge companion: strangers, old versions and bad hashes are ignored", function()
+  local bert = ownerState({1, 2}, 12)
+  local chars = {["Anna-Realm"] = ownerState({1}, 5), ["Bert-Realm"] = {}}
+  C.ApplyFull(chars["Bert-Realm"], {v = bert.v, h = bert.h, q = bert.q, t = bert.t, lvl = 12, map = 1429, race = 1, class = 1, fac = "Alliance", log = ""})
+  local xeno = ownerState({9}, 3)
+  local data = {chars = {
+    ["Xeno-Realm"] = C.EncodeFull("Xeno-Realm", xeno),           -- not on my list
+    ["Bert-Realm"] = C.EncodeFull("Bert-Realm", bert),           -- same version I have
+    ["Cora-Realm"] = "S\tCora-Realm\tzz",                         -- garbage
+    ["Dora-Realm"] = C.EncodeFull("Cora-Realm", ownerState({4}, 4)), -- name mismatch
+  }}
+  local changed = C.MergeExternal(chars, keyFn({"Anna-Realm", "Bert-Realm", "Cora-Realm", "Dora-Realm"}), "Anna-Realm", data)
+  assert(#changed == 0, #changed)
+  assert(chars["Xeno-Realm"] == nil and chars["Cora-Realm"] == nil and chars["Dora-Realm"] == nil)
+  assert(not C.MergeExternal(chars, keyFn({}), "x", nil)[1])
+end)
+
+test("merge companion: newer me on the server bumps my version", function()
+  local server = ownerState({1, 2, 3}, 9)
+  server.v = 7
+  local mine = ownerState({1}, 5)  -- v = 1, lost SavedVariables
+  local chars = {["Anna-Realm"] = mine}
+  local _, bump = C.MergeExternal(chars, keyFn({"Anna-Realm"}), "Anna-Realm", {chars = {["Anna-Realm"] = C.EncodeFull("Anna-Realm", server)}})
+  assert(bump == 7)
+  C.BumpPast(mine, bump)
+  assert(mine.v == 8)
+  -- same version, same hash: nothing to do
+  local _, bump2 = C.MergeExternal(chars, keyFn({"Anna-Realm"}), "Anna-Realm", {chars = {["Anna-Realm"] = C.EncodeFull("Anna-Realm", mine)}})
+  assert(bump2 == nil)
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

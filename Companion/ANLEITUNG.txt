@@ -1,0 +1,23 @@
+GruppenStand – Begleit-App / companion app (0.2.0)
+
+DEUTSCH
+1. Ordner GruppenStand und GruppenStandData nach ...\World of Warcraft\_forever_\Interface\AddOns kopieren.
+2. GruppenStand-App.exe irgendwohin legen (z. B. D:\GruppenStand) und doppelklicken. Warnt Windows
+   („Unbekannter Herausgeber“): „Weitere Informationen“ → „Trotzdem ausführen“.
+3. Beim ersten Start den Gruppencode eingeben, den du bekommen hast. Wer die Gruppe anlegt, drückt nur
+   Enter: Es entsteht ein neuer Code, den schickst du an deine Freunde und an niemanden sonst.
+4. Findet die App WoW nicht, einmal den Pfad zum _forever_-Ordner eingeben.
+5. Fenster beim Spielen offen lassen. Nach dem Ausloggen (oder /reload) lädt sie deinen Stand hoch,
+   alle 5 Minuten holt sie die Stände der Freunde. Im Spiel sichtbar nach dem nächsten Login oder /reload.
+6. Im Spiel wie gewohnt jeden Freund eintragen: /gs add Name-Realm. Die App ändert deine Liste nicht.
+
+ENGLISH
+1. Copy the folders GruppenStand and GruppenStandData to ...\World of Warcraft\_forever_\Interface\AddOns.
+2. Put GruppenStand-App.exe anywhere (e.g. D:\GruppenStand) and double-click it. If Windows warns
+   ("unknown publisher"): "More info" → "Run anyway".
+3. On first start, enter the group code you were given. Whoever sets up the group just presses Enter:
+   this creates a new code; send it to your friends and nobody else.
+4. If the app cannot find WoW, enter the path of your _forever_ folder once.
+5. Keep the window open while playing. After logout (or /reload) it uploads your progress; every
+   5 minutes it fetches your friends'. You see them in game after the next login or /reload.
+6. In game, add each friend as usual: /gs add Name-Realm. The app does not change your list.

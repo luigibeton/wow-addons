@@ -1,6 +1,6 @@
 # GruppenStand – Design
 
-Stand 04.12.2026, Version 0.1.0 (LP1). Ziel: Freunde, die nicht immer gleichzeitig spielen,
+Stand 04.12.2026, Version 0.2.0 (LP1 + Begleit-App, Phase C). Ziel: Freunde, die nicht immer gleichzeitig spielen,
 sehen, wer welche Quest schon hat, wo der andere steht, was man aufholen muss und was man
 gemeinsam nachholen kann. Optional mit Questie.
 
@@ -185,8 +185,125 @@ beim ersten Abgleich. Danach nur Deltas (eine Quest = 1 Stück).
 - Im Spiel prüfen: Whisper-Drosselung (exakte Grenzen), Sperrzustände, ob Trial-/Veteranen-Konten
   senden können, ob die Offline-Systemmeldung auf Forever genau so lautet.
 - Kompression (`C_EncodingUtil`, Deflate + Base64) würde große Erstabgleiche etwa halbieren.
-- Stand sehen, ohne je gleichzeitig online zu sein, geht nur über einen Dritten (Weitergabe)
-  oder eine Companion-App nach WeakAuras-Muster.
+- ~~Stand sehen, ohne je gleichzeitig online zu sein~~: gelöst mit der Begleit-App (Abschnitt 6).
 - Quest-Hyperlinks und Questie-Kartenpins aus der Liste heraus; Questie-Kategorienamen für
   negative `zoneOrSort` (Klassen-, Berufsquests) statt „Sonstige“.
 - Battle.net-Freunde auf anderen Charakteren sind nicht abgedeckt (bewusst: nur die Liste).
+
+## 6. Begleit-App (Phase C, 0.2.0)
+
+Ziel: Freunde sehen ihre Stände auch dann, wenn sie **nie** gleichzeitig online sind. Kein Zwang:
+Ohne App läuft alles wie in 0.1.0 (Whisper-Gossip). Code: `Companion/` (Server, App, E2E-Test).
+
+### 6.1 Recherche
+- **WeakAuras Companion** (Quelltext `src/libs/write-addon-data.ts`): schreibt einen eigenen
+  Addon-Ordner `Interface/AddOns/WeakAurasCompanion` mit `.toc` (`## DefaultState: Enabled`,
+  Interface-Nummer aus dem installierten WeakAuras-`.toc` übernommen), `data.lua` mit einer
+  globalen Tabelle `WeakAurasCompanionData` und einem `init.lua`, das bei `ADDON_LOADED` die Daten
+  an WeakAuras übergibt. Ordnernamen werden ohne Rücksicht auf Groß-/Kleinschreibung gesucht. Wirkt
+  erst nach Login/`/reload`; beim allerersten Mal muss das Spiel neu gestartet werden, damit der
+  neue Addon-Ordner erkannt wird. GruppenStandData folgt genau diesem Muster (ohne init.lua:
+  GruppenStand liest die globale Tabelle selbst bei `PLAYER_LOGIN`).
+  Quelle: [WeakAuras-Companion auf GitHub](https://github.com/WeakAuras/WeakAuras-Companion).
+- **SavedVariables:** kontoweit `WTF/Account/<KONTO>/SavedVariables/<Addon>.lua`, je Charakter
+  `WTF/Account/<KONTO>/<Realm>/<Charakter>/SavedVariables/<Addon>.lua`. GruppenStand nutzt nur
+  die kontoweite Datei. Der Client schreibt sie beim Ausloggen, Verbindungsabbruch, Beenden und
+  `/reload` (nach `PLAYER_LOGOUT`), nicht während des Spiels; ein Absturz verliert die Sitzung.
+  Quelle: [Saving variables between game sessions](https://warcraft.wiki.gg/wiki/Saving_variables_between_game_sessions).
+  Forum-Berichte zur Forever-Beta über SavedVariables, die nicht wieder geladen wurden
+  ([Blizzard-Forum](https://us.forums.blizzard.com/en/wow/t/2356559)), betreffen das Lesen,
+  nicht das Schreiben; im Spiel beobachten.
+- **Cloudflare Workers KV (Free):** 100 000 Lesevorgänge/Tag, 1 000 Schreibvorgänge/Tag (auf
+  verschiedene Schlüssel), 1 Schreibvorgang/s je Schlüssel, 1 000 List/Delete pro Tag, Wert bis
+  25 MiB, 1 GB Speicher. Eventuell konsistent: Lesevorgänge können bis ~60 s alt sein (cacheTtl
+  Minimum seit 01/2026 30 s). Quellen: [KV-Limits](https://developers.cloudflare.com/kv/platform/limits),
+  [KV-Preise](https://developers.cloudflare.com/kv/platform/pricing),
+  [Wie KV funktioniert](https://developers.cloudflare.com/kv/concepts/how-kv-works/),
+  [cacheTtl-Changelog](https://developers.cloudflare.com/changelog/2026-01-30-kv-reduced-minimum-cachettl/).
+- **D1 (Free)** wäre stark konsistent: 5 Mio. Zeilen lesen, 100 000 schreiben pro Tag, 5 GB; seit
+  01.09.2026 harte Sperre bei Überschreitung ([D1-Preise](https://developers.cloudflare.com/d1/platform/pricing/)).
+  Entscheidung für **KV** (Vorgabe): eine Gruppe = ein Schlüssel, ein GET = ein Lesevorgang,
+  geschrieben wird nur bei wirklich neuer Version. Folge der Eventual Consistency: Zwei Uploads
+  derselben Gruppe innerhalb ~1 min können sich überschreiben; die App merkt das beim nächsten
+  Abruf (Server-Version < eigene) und lädt erneut hoch (Selbstheilung, getestet).
+
+### 6.2 Ablauf
+```
+WoW (Logout//reload) ─► SavedVariables/GruppenStand.lua ─► App: eigene Charaktere ─► PUT (verschlüsselt)
+Server (KV) ─► App: GET alle 5 min + beim Start ─► Interface/AddOns/GruppenStandData/Data.lua
+WoW (nächster Login//reload) ─► GruppenStand: MergeExternal wie Gossip (nur eigene Liste)
+```
+- **Eigene Charaktere** = `db.own` (das Addon trägt ab 0.2.0 jeden eingeloggten Charakter ein)
+  plus die Charakterordner `WTF/Account/<KONTO>/<Realm>/<Name>` als Rückfall. Gossip-Kopien von
+  Freunden werden **nicht** hochgeladen. Mehrere Konten auf einem PC werden alle gelesen.
+- **Data.lua:** `GruppenStandData = {t = Unixzeit, chars = {["Name-Realm"] = "<S-Nachricht>"}}`,
+  also genau das Vollstand-Format aus 3.2 (`Core.EncodeFull`). Das Addon prüft Hash und Version
+  mit `Core.ApplyFull`, übernimmt nur Charaktere der eigenen Liste und springt bei einem neueren
+  „ich“ auf dem Server darüber (`BumpPast`, z. B. nach verlorenen SavedVariables). Die Datei wird
+  nur bei neuem Inhalt geschrieben (atomar über `.tmp` + Umbenennen).
+- **Versionen:** Nur der Besitzer erhöht (das Addon). Der Server behält die höhere Version; ein
+  PUT mit gleicher oder kleinerer Version ändert nichts und kostet keinen KV-Schreibvorgang.
+
+### 6.3 Server `gruppenstand-sync` (Cloudflare Worker + KV `gruppenstand-sync-STATE`)
+URL: **https://gruppenstand-sync.baeblade.workers.dev** (getrennt vom plaerrerlord-Relay).
+
+| Anfrage | Antwort |
+|---|---|
+| `GET /g/<gid>` | `{chars: {<cid>: {v, ct, t}}, now}` |
+| `PUT /g/<gid>/<cid>` Body `{v, ct}` | `{stored, v}` (v = Version jetzt auf dem Server) |
+| `GET /health` | `{ok: true}` |
+
+Grenzen: Blob ≤ 64 KB (ein Charakter mit 1000 Quests ≈ 5 KB), ≤ 40 Charaktere je Gruppe, 60
+angenommene Schreibvorgänge je Gruppe und Stunde (im Datensatz gezählt), 240 PUT und 60 GET je
+10 min und Gruppe (im Speicher des Workers, nach bestem Bemühen). Gruppen ohne Schreibvorgang
+verfallen nach 180 Tagen (KV-TTL). Kosten bei 5 Freunden: ~1 500 Lesevorgänge/Tag (GET alle
+5 min, solange die App läuft), wenige Dutzend Schreibvorgänge – weit im Free-Tier.
+
+### 6.4 Gruppencode und Verschlüsselung
+- Gruppencode: 160 Zufallsbit, `GS-XXXX-…` (8 Blöcke Crockford-Base32, Verwechslungen O/0, I/L/1
+  werden toleriert). Wird einmal erzeugt und nur unter den Freunden geteilt.
+- Abgeleitet mit HKDF-SHA256 (Salt `GruppenStand/sync/v1`): Gruppen-ID (URL), Schlüssel für
+  Charakter-IDs (HMAC-SHA256 über den kleingeschriebenen Namen, 128 bit) und AES-256-GCM-Schlüssel.
+  Zusatzdaten (AAD) `gs1|gid|cid|v` binden den Blob an Gruppe, Charakter und Version: Der Server
+  kann weder lesen noch Blobs vertauschen noch Versionen fälschen, ohne dass die App sie verwirft.
+- **Was der Server sieht:** zwei zufällig aussehende IDs je Eintrag, die Versionsnummer, die
+  Blobgröße, Zeitpunkt und IP-Adresse der Anfragen (Cloudflare-üblich). **Nicht:** Charakter-
+  namen, Realm, Quests, Level, Ort, Gruppencode.
+- Wer den Gruppencode hat, sieht alle hochgeladenen Charaktere der Gruppe und könnte auch Einträge
+  schreiben. Das Addon zeigt trotzdem nur Charaktere der eigenen Liste (Owner-Regel).
+
+### 6.5 App (`Companion/app`, Go ohne Fremdpakete)
+Eine Datei: `GruppenStand-App.exe` (Windows, Konsole) bzw. `GruppenStand-App-mac-*`.
+- WoW-Ordner: gespeicherte Konfiguration → `D:\Gaming\World of Warcraft\_forever_` → Registry
+  (`HKLM\SOFTWARE\WOW6432Node\Blizzard Entertainment\World of Warcraft`, InstallPath) → übliche
+  Ordner auf allen Laufwerken → Ordner der exe → einmal fragen.
+- Konfiguration: `%APPDATA%\GruppenStand\config.json` (bzw. `gruppenstand-config.json` neben der
+  exe, falls vorhanden). Schalter: `-once`, `-wow`, `-code`, `-server`, `-every`, `-newcode`, `-showcode`.
+- Beobachtet die SavedVariables-Dateien alle 3 s (Änderungszeit + Größe, 2 s Wartezeit), holt die
+  Gruppe beim Start und alle 5 min. Eine Statuszeile: letzte Abfrage, Zahl eigener Charaktere und
+  Freunde, nächster Abgleich, letzter Fehler.
+
+### 6.6 Tests
+- Server: `cd Companion/server && node --test test/` (6 Tests: Versionsregel, Validierung,
+  Größen, Charakterzahl, Schreib- und Lese-Limit).
+- App: `cd Companion/app && go test ./...` (Lua-Leser, Gruppencode, Verschlüsselung inkl.
+  Vertauschen/Fremdgruppe, nachgebauter WoW-Ordner mit zwei Konten – eines ohne `db.own`, über
+  den Charakterordner – und einem Freund, Gossip-Kopien werden nicht hochgeladen, Leerlauf schreibt
+  nichts, Logout-Erkennung, verlorene SavedVariables, Selbstheilung nach verlorenem Schreibvorgang,
+  Server sieht keine Namen).
+- Addon: `test_core.lua` (+3: MergeExternal), `test_sim.lua` (+6: Daten der App beim Login, Fremde
+  ignoriert, `db.own`, ohne App unverändert).
+- Ende-zu-Ende: `Companion/test_e2e.sh` (lokal mit `wrangler dev`) bzw.
+  `SERVER=https://gruppenstand-sync.baeblade.workers.dev Companion/test_e2e.sh`: Anna spielt und
+  loggt aus, Bert spielt danach, App B holt Anna, Bert sieht Anna beim nächsten Login, App A holt
+  Bert, Anna sieht Bert. Nie gleichzeitig online. Beides grün.
+
+### 6.7 Offene Punkte
+- Im Spiel prüfen: ob Forever einen neuen Addon-Ordner erst nach Spielneustart erkennt (bei
+  WeakAuras Companion ja) und ob GruppenStandData standardmäßig aktiv ist.
+- Die exe ist nicht signiert: SmartScreen warnt beim ersten Start („Trotzdem ausführen“).
+- Kein Infobereich-Symbol (würde cgo/Fremdpakete brauchen); Konsolenfenster mit Statuszeile.
+- Autostart mit Windows bzw. Start zusammen mit dem Launcher fehlt (Verknüpfung im Autostart-Ordner
+  reicht).
+- KV ist eventuell konsistent; bei vielen gleichzeitigen Uploads wäre D1 oder ein Durable Object
+  sauberer. Für eine Freundesgruppe reicht die Selbstheilung.

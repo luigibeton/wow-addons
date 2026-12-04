@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: GruppenStand Data
+## Notes: Written by the GruppenStand companion app. Friends' quest progress for GruppenStand.
+## Notes-deDE: Wird von der GruppenStand-Begleit-App geschrieben. Quest-Stände der Freunde für GruppenStand.
+## Author: Bibi
+## Version: 0.2.0
+## DefaultState: Enabled
+Data.lua

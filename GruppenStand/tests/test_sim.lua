@@ -28,6 +28,9 @@ local function newClient(name, realm, quests, opts)
   local env = setmetatable({}, {__index = _G})
   env._G = env
   env.GetLocale = function() return opts.locale or "enUS" end
+  env.date = os.date
+  env.GruppenStandData = opts.data          -- companion app data (GruppenStandData addon)
+  env.GruppenStandDB = opts.db              -- SavedVariables from an earlier session
   env.issecretvalue = function() return false end
   env.GetTime = function() return clock end
   env.time = function() return 1700000000 + math.floor(clock) end
@@ -192,6 +195,22 @@ check("window toggles: " .. tostring(err), ok)
 ok, err = pcall(A.ns.UI.Refresh)
 check("window refresh: " .. tostring(err), ok)
 check("German texts", A.ns.L.TITLE == "Gruppenstand" and B.ns.L.TITLE == "Group Progress")
+
+-- Companion app: Dora was never online with Anna. The app put Anna's state into
+-- GruppenStandData; at login Dora merges it (only because Anna is on her list).
+online["Anna-Realm"] = false
+local annaWire = A.ns.Core.EncodeFull("Anna-Realm", A.ns.db.chars["Anna-Realm"])
+local xenoWire = X.ns.Core.EncodeFull("Xeno-Realm", X.ns.db.chars["Xeno-Realm"])
+local D = newClient("Dora", "Realm", set(1, 10), {level = 8,
+  db = {members = {["Anna-Realm"] = true}},
+  data = {t = 1700000000, chars = {["Anna-Realm"] = annaWire, ["Xeno-Realm"] = xenoWire}}})
+check("D got A from the app at login", D.ns.db.chars["Anna-Realm"] and D.ns.db.chars["Anna-Realm"].h == A.ns.db.chars["Anna-Realm"].h)
+check("D ignores app data for strangers", D.ns.db.chars["Xeno-Realm"] == nil)
+check("D remembers own character", D.ns.db.own["Dora-Realm"] == true)
+run(30)
+check("D still has A after a gossip round with A offline", D.ns.db.chars["Anna-Realm"].v == A.ns.db.chars["Anna-Realm"].v)
+check("app data message printed", table.concat(D.printed, "\n"):find("Companion app %(2023%-11%-1%d %d%d:%d%d%): states updated: 1%.") ~= nil)
+check("B without app has no companion info", B.ns.companion == nil)
 
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

@@ -93,6 +93,22 @@ function ns.OnStateChanged(char)
   if ns.UI then ns.UI.Refresh() end
 end
 
+-- Optional companion app: states of friends who were never online at the same time.
+-- The app writes them into the small addon GruppenStandData, loaded at login/reload.
+-- Without the app GruppenStandData is nil and nothing happens.
+function ns.MergeCompanion()
+  local data = rawget(_G, "GruppenStandData")
+  if type(data) ~= "table" then return 0 end
+  local changed, bump = Core.MergeExternal(db.chars, ns.MemberKey, ns.me, data)
+  if bump then Core.BumpPast(db.chars[ns.me], bump) end
+  ns.companion = {t = tonumber(data.t), n = #changed}
+  if #changed > 0 or bump then ns.ScheduleGossip(20) end
+  if #changed > 0 then
+    msg(L.COMPANION:format(ns.companion.t and date("%Y-%m-%d %H:%M", ns.companion.t) or "?", #changed))
+  end
+  return #changed
+end
+
 -------------------------------------------------------------------------------------------
 -- Events
 -------------------------------------------------------------------------------------------
@@ -109,9 +125,13 @@ local function init()
   ns.realm = GetNormalizedRealmName and GetNormalizedRealmName() or (GetRealmName() or ""):gsub("%s", "")
   ns.me = Core.NormalizeName(UnitName("player"), ns.realm)
   db.chars[ns.me] = db.chars[ns.me] or {}
+  -- Characters played on this account: the companion app uploads only these.
+  db.own = db.own or {}
+  db.own[ns.me] = true
   -- Drop anything that is not on the list (e.g. after a manual edit).
   local members = ns.Members()
   for char in pairs(db.chars) do if not members[char] then db.chars[char] = nil end end
+  ns.MergeCompanion()
   Comm.Init()
   C_Timer.After(8, function() refreshOwn(); ns.GossipRound(true) end)
   C_Timer.NewTicker(GOSSIP_EVERY, function() ns.GossipRound(false) end)
@@ -165,6 +185,9 @@ SlashCmdList.GRUPPENSTAND = function(input)
     local st = db.chars[ns.me]
     msg(L.STATUS:format(st.v or 0, Core.Count(Core.Decode(st.q or "") or {}), Comm.QueueSize(),
       tostring(Comm.Lockdown())))
+    if ns.companion then
+      msg(L.COMPANION:format(ns.companion.t and date("%Y-%m-%d %H:%M", ns.companion.t) or "?", ns.companion.n))
+    end
   elseif cmd == "debug" then
     ns.debug = not ns.debug; msg("debug " .. tostring(ns.debug))
   else msg(L.HELP) end

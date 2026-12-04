@@ -453,6 +453,42 @@ function Core.GroupByZone(ids, info)
   return groups, order
 end
 
+-------------------------------------------------------------------------------------------
+-- Companion app data (GruppenStandData addon, written by the desktop app).
+-- data = {chars = {["Name-Realm"] = <full snapshot wire string, see EncodeFull>}, t = unix}
+-- Merged exactly like gossip: only characters on my list (memberKey maps a name to the list
+-- key or nil), the higher version wins, the hash must match. If the app holds a newer "me"
+-- (e.g. lost SavedVariables), my version jumps past it (like CompareDigest's bump).
+-- Returns: list of changed characters, bump version or nil.
+-------------------------------------------------------------------------------------------
+function Core.MergeExternal(chars, memberKey, me, data)
+  local changed, bump = {}, nil
+  if type(data) ~= "table" or type(data.chars) ~= "table" then return changed, nil end
+  for name, wire in pairs(data.chars) do
+    if type(name) == "string" and type(wire) == "string" then
+      local char, snap = Core.DecodeFull(Core.SplitFields(wire))
+      local key = char and memberKey(char)
+      if key and char:lower() == name:lower() then
+        if key == me then
+          local mine = chars[me]
+          local mv = mine and mine.v or 0
+          if snap.v > mv or (snap.v == mv and mine and snap.h ~= mine.h) then
+            bump = math.max(bump or 0, snap.v)
+          end
+        else
+          local st = chars[key] or {}
+          if Core.ApplyFull(st, snap) then
+            chars[key] = st
+            changed[#changed + 1] = key
+          end
+        end
+      end
+    end
+  end
+  sort(changed)
+  return changed, bump
+end
+
 -- Name helpers: "Name-Realm" normalization (realm without spaces, as WoW sends it).
 function Core.NormalizeName(name, myRealm)
   if not name or name == "" then return nil end
