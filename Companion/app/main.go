@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const Version = "0.5.0"
+const Version = "0.6.0"
 
 // DefaultServer is the deployed Cloudflare Worker (gruppenstand-sync).
 var DefaultServer = "https://gruppenstand-sync.baeblade.workers.dev"
@@ -119,6 +119,8 @@ func main() {
 		newCode  = flag.Bool("newcode", false, "neuen Gruppencode erzeugen und anzeigen")
 		showCode = flag.Bool("showcode", false, "Gruppencode anzeigen")
 		console  = flag.Bool("console", false, "im Konsolenfenster statt im Infobereich laufen")
+		update   = flag.Bool("update", false, "mit -once: Addons aus dem neuesten Release installieren/aktualisieren")
+		relAPI   = flag.String("release-api", DefaultReleaseAPI, "GitHub-API-URL des neuesten Release")
 	)
 	flag.Parse()
 	interactive := !*once
@@ -147,7 +149,7 @@ func main() {
 		cfg.WoW, dirty = NormalizeWoWDir(*wowFlag), true
 	}
 	if tray {
-		trayMain(path, cfg, *every) // asks for missing code / folder itself, saves the config
+		trayMain(path, cfg, *every, *relAPI) // asks for missing code / folder itself, saves the config
 		return
 	}
 
@@ -210,6 +212,19 @@ func main() {
 
 	if *once {
 		e.Log = func(s string) { fmt.Println(s) }
+		if *update {
+			u := NewUpdater(*relAPI, cfg.WoW, filepath.Join(filepath.Dir(path), "installed.json"), "")
+			u.Log = e.Log
+			r, err := u.Latest()
+			if err != nil {
+				fail(false, err)
+			}
+			done, err := u.UpdateAddons(r)
+			fmt.Printf("Release %s, installiert: %v\n", r.Tag, done)
+			if err != nil {
+				fail(false, err)
+			}
+		}
 		e.SavedVariablesChanged(0)
 		if err := e.Cycle(); err != nil {
 			fail(false, err)

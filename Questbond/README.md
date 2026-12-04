@@ -15,12 +15,12 @@ where everyone is, and what you can still catch up on together. Works with or wi
 - `/qb add First Surname` adds a friend, `/qb remove Name` removes one, `/qb list`, `/qb status`.
 - `/qb tracker` toggles the zone tracker.
 
-## Optional: Questbond Companion
-Friends who are never online at the same time still see each other's progress with the free
-desktop app **Questbond Companion** (Windows, macOS). It syncs through a small server and writes
-the helper addon `QuestbondData`, which Questbond reads at login or `/reload`.
-The addon works fine without it.
-Download: <https://github.com/luigibeton/wow-addons/releases> (releases named `companion-v…`).
+## Questbond Companion (installs and updates the addons)
+The desktop app **Questbond Companion** (Windows, macOS) installs and updates Questbond and TankList
+from the newest release, and lets friends who are never online at the same time see each other's
+progress: it syncs through a small server and writes the helper addon `QuestbondData`, which
+Questbond reads at login or `/reload`. The addon also works without it.
+Download: <https://github.com/luigibeton/wow-addons/releases/latest> (`Questbond.exe`; the zips for manual installs).
 
 ---
 
@@ -39,11 +39,11 @@ wer, was holt man gemeinsam nach. Läuft mit und ohne Questie.
 - `/qb add Vorname Nachname` trägt einen Freund ein, `/qb remove Name` entfernt ihn, `/qb list`, `/qb status`.
 - `/qb tracker` schaltet den Zonen-Tracker um.
 
-### Optional: Questbond Companion
-Mit der kostenlosen Desktop-App **Questbond Companion** (Windows, macOS) seht ihr eure Stände
-auch, wenn ihr nie gleichzeitig online seid. Sie gleicht über einen kleinen Server ab und schreibt
-das Hilfs-Addon `QuestbondData`, das Questbond beim Login oder `/reload` liest.
-Ohne App funktioniert das Addon ganz normal.
-Download: <https://github.com/luigibeton/wow-addons/releases> (Releases `companion-v…`).
+### Questbond Companion (installiert und aktualisiert die Addons)
+Die Desktop-App **Questbond Companion** (Windows, macOS) installiert und aktualisiert Questbond und
+TankList aus dem neuesten Release, und ihr seht eure Stände auch, wenn ihr nie gleichzeitig online
+seid: Sie gleicht über einen kleinen Server ab und schreibt das Hilfs-Addon `QuestbondData`, das
+Questbond beim Login oder `/reload` liest. Das Addon läuft auch ohne App.
+Download: <https://github.com/luigibeton/wow-addons/releases/latest> (`Questbond.exe`; die Zips zum Installieren von Hand).
 
 License: MIT

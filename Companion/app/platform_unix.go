@@ -32,6 +32,14 @@ func SingleInstance(dir string) bool {
 	return true
 }
 
+// ReleaseInstance drops the lock (before the app restarts itself after an update).
+func ReleaseInstance() {
+	if lockFile != nil {
+		lockFile.Close()
+		lockFile = nil
+	}
+}
+
 func agentPath() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, "Library", "LaunchAgents", agentLabel+".plist")

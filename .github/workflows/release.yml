@@ -1,11 +1,13 @@
-# Questbond Companion (desktop app): tests on every push / PR,
-# tag companion-vX.Y.Z builds Windows and macOS binaries and attaches them to a GitHub release.
-name: Companion
+# Questbond release: tests on every push / PR. A tag vX.Y.Z (= const Version in
+# Companion/app/main.go) builds the GitHub release the Questbond Companion installs from:
+# Questbond.zip, TankList.zip, Questbond.exe, Questbond-mac.zip, ANLEITUNG.txt and SHA256SUMS.
+# The app reads the newest release (api.github.com/repos/luigibeton/wow-addons/releases/latest).
+name: Release
 
 on:
   push:
     branches: [main]
-    tags: ['companion-v*']
+    tags: ['v*']
     paths-ignore: ['Questbond/**', 'TankList/**']
   pull_request:
   workflow_dispatch:
@@ -34,16 +36,17 @@ jobs:
       - name: Lua tests (addon side of the sync)
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q luajit
-          cd Questbond && luajit tests/test_core.lua && luajit tests/test_sim.lua
+          (cd Questbond && luajit tests/test_core.lua && luajit tests/test_sim.lua)
+          luajit TankList/tests/test_logic.lua TankList/TankList.lua TankList
 
   check-version:
-    if: startsWith(github.ref, 'refs/tags/companion-v')
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Tag matches const Version in main.go
         run: |
-          want="${GITHUB_REF_NAME#companion-v}"
+          want="${GITHUB_REF_NAME#v}"
           have=$(sed -n 's/^const Version = "\(.*\)"/\1/p' Companion/app/main.go)
           if [[ "$want" != "$have" ]]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match const Version = \"$have\""; exit 1
@@ -89,9 +92,24 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: mac, path: '${{ runner.temp }}/out/Questbond-mac.zip', if-no-files-found: error }
 
+  package-addons:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zip Questbond and TankList (folder at the zip root, without tests and docs)
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          for a in Questbond TankList; do
+            zip -qr9 "$RUNNER_TEMP/out/$a.zip" "$a" -x "$a/tests/*" "$a/DESIGN.md" "$a/README.md"
+            unzip -l "$RUNNER_TEMP/out/$a.zip"
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: addons, path: '${{ runner.temp }}/out/*.zip', if-no-files-found: error }
+
   release:
-    if: startsWith(github.ref, 'refs/tags/companion-v')
-    needs: [build-windows, build-mac]
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-windows, build-mac, package-addons]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -103,15 +121,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ver="${GITHUB_REF_NAME#companion-v}"
+          ver="${GITHUB_REF_NAME#v}"
           cp Companion/ANLEITUNG.txt dist/ANLEITUNG.txt
+          (cd dist && sha256sum Questbond.zip TankList.zip Questbond.exe Questbond-mac.zip ANLEITUNG.txt > SHA256SUMS && cat SHA256SUMS)
+          qb=$(awk -F: '/^## Version:/ { gsub(/[ \t\r]/, "", $2); print $2; exit }' Questbond/Questbond.toc)
+          tl=$(awk -F: '/^## Version:/ { gsub(/[ \t\r]/, "", $2); print $2; exit }' TankList/TankList.toc)
           cat > notes.md <<NOTES
-          Questbond Companion $ver – optional desktop app for the WoW Forever addon Questbond.
+          Questbond $ver: addons Questbond $qb and TankList $tl for WoW Forever, plus the Questbond Companion app.
 
-          - Windows: \`Questbond.exe\` (unsigned: "More info" → "Run anyway").
+          - Windows: \`Questbond.exe\` (unsigned: "More info" → "Run anyway"). It installs and updates the addons by itself.
           - macOS: \`Questbond-mac.zip\` (Apple Silicon + Intel; unsigned: right-click → Open).
-          - Anleitung / instructions: \`ANLEITUNG.txt\`.
-
-          The addon itself is on CurseForge; this app is not needed to use it.
+          - Addons by hand: \`Questbond.zip\`, \`TankList.zip\` into \`_forever_/Interface/AddOns\`.
+          - Anleitung / instructions: \`ANLEITUNG.txt\`. Checksums: \`SHA256SUMS\`.
           NOTES
-          gh release create "$GITHUB_REF_NAME" dist/* --title "Questbond Companion $ver" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --latest --title "Questbond $ver" --notes-file notes.md

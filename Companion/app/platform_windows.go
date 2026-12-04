@@ -39,6 +39,14 @@ func SingleInstance(string) bool {
 	return true
 }
 
+// ReleaseInstance gives the mutex back (before the app restarts itself after an update).
+func ReleaseInstance() {
+	if instanceMutex != 0 {
+		windows.CloseHandle(instanceMutex)
+		instanceMutex = 0
+	}
+}
+
 // SetAutostart writes or removes HKCU\...\Run\Questbond (no admin rights needed).
 func SetAutostart(enable bool, exe string) error {
 	k, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.SET_VALUE|registry.QUERY_VALUE)

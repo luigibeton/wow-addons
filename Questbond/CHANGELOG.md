@@ -1,7 +1,7 @@
 # Questbond 0.6.0
 
-- Neuer Name: Questbond (vorher Hearthbound). Befehl `/qb`, `/hb` und `/gs` gehen weiter. Alte Ordner Hearthbound und HearthboundData löschen. Gruppenliste und Einstellungen übernimmt die Begleit-App 0.5.0 (oder das Addon, wenn Hearthbound noch geladen ist).
-- New name: Questbond (formerly Hearthbound). Command `/qb`; `/hb` and `/gs` still work. Delete the old folders Hearthbound and HearthboundData. Your group list and settings are taken over by the companion app 0.5.0 (or by the addon while Hearthbound is still loaded).
+- Neuer Name: Questbond (vorher Hearthbound). Befehl `/qb`, `/hb` und `/gs` gehen weiter. Alte Ordner Hearthbound und HearthboundData löschen. Gruppenliste und Einstellungen übernimmt die Begleit-App 0.6.0 (oder das Addon, wenn Hearthbound noch geladen ist).
+- New name: Questbond (formerly Hearthbound). Command `/qb`; `/hb` and `/gs` still work. Delete the old folders Hearthbound and HearthboundData. Your group list and settings are taken over by the companion app 0.6.0 (or by the addon while Hearthbound is still loaded).
 
 # Questbond 0.5.0
 
