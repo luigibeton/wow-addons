@@ -29,7 +29,7 @@ jobs:
       - name: Go tests
         working-directory: Companion/app
         run: go test ./... && GOOS=windows go vet ./... # macOS: built with cgo in build-mac
-      - name: Launcher E2E (empty WoW folder: nothing installed until the click on Install)
+      - name: Launcher E2E, empty WoW folder (nothing installed until the click on Install)
         run: Companion/test_launcher_e2e.sh
       - uses: actions/setup-node@v4
         with:
