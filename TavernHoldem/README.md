@@ -1,0 +1,61 @@
+# Tavern Hold'em
+
+Texas Hold'em No-Limit für eine Freundesgruppe auf WoW Forever (Interface 16001), 2 bis 8 Spieler.
+Nur **Spielchips** (Addon-Werte in den SavedVariables), kein WoW-Gold, kein Echtgeld: Glücksspiel um
+Gold oder Geld ist nach den Blizzard-Regeln heikel. Befehl `/poker` (oder `/th`).
+
+## So spielt ihr
+
+1. Einer tippt `/poker invite` (lädt die Questbond-Freunde und die eigene Gruppe ein) oder
+   `/poker invite Vorname Nachname`. Er eröffnet damit den Tisch und ist der Dealer.
+2. Die anderen klicken bei der Einladung „Mitspielen“ (oder `/poker join`).
+3. Ab zwei Spielern wird automatisch gegeben. Im Fenster: Passen, Schieben/Mitgehen, Erhöhen mit
+   Betrag (Knöpfe „Pot“ und „All-in“ füllen den Betrag), dann „Erhöhen“. 60 s Zeit pro Zug.
+4. Jeder startet mit 1000 Chips. Pleite? `/poker rebuy`. Aufstehen: `/poker leave`.
+
+Befehle: `open [klein groß]` (Blinds, Standard 10/20), `invite [Name]`, `join`, `leave`,
+`host Name` (Dealer übergeben, nach der laufenden Hand), `pause` (Geben anhalten/weiter, nur Dealer),
+`close`, `rebuy`, `letters` (Buchstaben s/h/d/c statt ♠♥♦♣), ohne Befehl: Fenster an/aus.
+
+## Regeln
+
+Blinds einstellbar, Dealer-Button wandert, heads-up postet der Button den Small Blind und handelt
+preflop zuerst. Setzrunden mit Mindest-Raise (mindestens die letzte volle Erhöhung, mindestens Big
+Blind); ein All-in unter dem Mindest-Raise öffnet die Runde für Spieler, die schon gehandelt haben,
+nicht wieder. Side-Pots aus den Einsätzen, nicht gecallte Beträge gehen zurück. Showdown: beste fünf
+aus sieben Karten mit Kickern, Wheel A-2-3-4-5, Split-Pot; ein ungerader Chip geht an den ersten
+Gewinner links vom Button. Alle Spieler im Showdown zeigen ihre Karten.
+
+## Technik
+
+| Datei | Inhalt |
+| --- | --- |
+| `Engine.lua` | reine Lua-Logik ohne WoW-API: Karten, Mischen, Handbewertung, Setzrunden, Side-Pots, Snapshot |
+| `Net.lua` | Addon-Nachrichten: Whisper (Forever-Namen „Vorname Nachname“ ohne Realm), PARTY/RAID, Warteschlange, Drosselung, Lockdown, Offline-Erkennung |
+| `Game.lua` | Tischprotokoll: Dealer (Autorität) und Spieler |
+| `UI.lua` | Tischfenster |
+| `Main.lua`, `Locales.lua` | Start, Befehle, Texte DE/EN |
+
+- **Netz** wie Questbond (`Questbond/DESIGN.md` 1.3 und 1.6): nur Addon-Nachrichten, Präfix
+  `THoldem1`. Der Dealer führt die Engine, mischt und schickt jedem seine zwei Karten nur per Whisper.
+  Board, Einsätze und Ergebnisse gehen an alle am Tisch: per Whisper, oder als eine PARTY/RAID-Nachricht,
+  wenn alle am Tisch in der Gruppe des Dealers sind. Die anderen schicken nur Anfragen (setzen, Aktion,
+  aufstehen) an den Dealer, der sie prüft. Nachrichten über 250 Byte werden zerlegt.
+- **Drosselung**: eigene Warteschlange mit Byte-Budget wie ChatThrottleLib (800 B/s, Vorrat 4000) und
+  dem Server-Ergebnis `AddonMessageThrottle` (dann 1 s Pause). Während `InChatMessagingLockdown`
+  (Bosskampf, M+, PvP) wartet die Warteschlange.
+- **Ausfälle**: Wer 60 s nicht handelt, passt und gilt als abwesend (setzt aus, Knopf „Bin wieder da“).
+  Wer offline geht, passt sofort, sobald der Dealer es merkt (zurückprallender Whisper beim nächsten
+  Stand, spätestens nach 20 s; in der Gruppe über `UnitIsConnected`). Hört ein Spieler 75 s nichts vom
+  Dealer, verlässt er den Tisch; die Chips einer offenen Hand behält er (gespeichert wird nur nach
+  jeder fertigen Hand). Verlässt der Dealer den Tisch, übernimmt der nächste Spieler.
+- **Zufall**: Fisher-Yates mit `math.random` (vom Client pro Sitzung geseedet) plus Zeit-Jitter aus
+  `debugprofilestop()` und Bildzeiten; die Summe modulo n bleibt gleichverteilt.
+- **Chips** je Charakter in `TavernHoldemDB.chips`, neu 1000. Jeder bringt seine Chips an den Tisch
+  (Vertrauen unter Freunden: der Dealer sieht technisch alle Karten, wie ein echter Geber).
+
+Tests (LuaJIT oder Lua 5.1+): `cd TavernHoldem && luajit tests/test_engine.lua && luajit tests/test_sim.lua`.
+`test_engine.lua`: alle Kategorien, Kicker, Wheel, Split, Setzrunden, Mindest-Raise, unvollständiges
+All-in, Side-Pots, zufällige Partien (Chips bleiben erhalten). `test_sim.lua`: drei simulierte Clients
+über einen Nachrichtenbus (Einladung, Karten nur per Whisper, Timeout, Verbindungsabbruch,
+Side-Pots über das Netz, Gruppe, Lockdown, Dealer-Übergabe, Dealer weg).

@@ -1,4 +1,4 @@
-Questbond Launcher 0.7.3 (Addons Questbond und TankList für WoW Forever)
+Questbond Launcher 0.8.0 (Addons Questbond, TankList und Tavern Hold'em für WoW Forever)
 Download: https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe
 
 DEUTSCH
@@ -7,8 +7,8 @@ DEUTSCH
 2. Gruppencode eingeben (wer die Gruppe anlegt: „Neuen erzeugen“, Code nur an Freunde schicken).
    Findet der Launcher WoW nicht, wählst du einmal den Ordner _forever_ aus.
 3. Das Launcher-Fenster öffnet sich. Er installiert nichts von selbst: Klick bei Questbond (und
-   TankList, wenn du es willst) auf „Installieren“. WoW danach neu starten. Im Fenster außerdem:
-   Aktualisieren, Entfernen, „Alle aktualisieren“, WoW-Ordner ändern, Gruppencode und Abgleich.
+   TankList oder Tavern Hold'em, wenn du es willst) auf „Installieren“. WoW danach neu starten.
+   Im Fenster außerdem: Aktualisieren, Entfernen, „Alle aktualisieren“, WoW-Ordner ändern, Gruppencode und Abgleich.
    Der Launcher aktualisiert sich auch selbst („Jetzt neu starten“).
 4. Fenster zu: er läuft weiter als Symbol (goldenes „!“) im Infobereich, startet mit Windows,
    gleicht eure Quest-Stände ab (nur mit installiertem Questbond) und hält die installierten Addons
@@ -18,6 +18,8 @@ DEUTSCH
 6. Während des Spiels: Knopf „Jetzt synchronisieren“ im Questbond-Fenster oder im Tracker (oder
    /qb reload, nicht im Kampf). Der Bildschirm lädt kurz neu; deine Quests gehen hoch, die Stände
    der Freunde, die offline sind, kommen an. Wer gleichzeitig online ist, gleicht ohnehin live ab.
+7. Poker (Tavern Hold'em, nur Spielchips): einer tippt /poker invite, die anderen klicken
+   „Mitspielen“. /poker zeigt den Tisch, /poker help alle Befehle.
 
 Wer Hearthbound oder GruppenStand hatte: Den Launcher vor dem ersten Login mit Questbond starten.
 Er übernimmt Gruppencode und Gruppenliste, installiert Questbond als Ersatz für das alte Addon (der
@@ -29,8 +31,8 @@ ENGLISH
 2. Enter the group code (or "Neuen erzeugen" to create one; share it with friends only). Pick your
    _forever_ folder if the launcher cannot find WoW.
 3. The launcher window opens. It installs nothing by itself: click "Install" on Questbond (and
-   TankList if you want it), then restart WoW once. The window can also update and remove addons,
-   change the WoW folder and the group code; the launcher also updates itself ("Restart now").
+   TankList or Tavern Hold'em if you want them), then restart WoW once. The window can also update
+   and remove addons, change the WoW folder and the group code; the launcher also updates itself ("Restart now").
 4. Closing the window keeps it running as an icon (gold "!") in the notification area: it starts with
    Windows, syncs your quest progress (only with Questbond installed) and keeps the installed addons
    up to date. New addons show up marked "New" and are only installed when you click "Install".
@@ -39,6 +41,8 @@ ENGLISH
 6. While playing: "Sync now" in the Questbond window or tracker (or /qb reload, not in combat). The
    screen reloads briefly; your quests go up and offline friends' states come in. Friends who are
    online at the same time sync live anyway.
+7. Poker (Tavern Hold'em, play chips only): one player types /poker invite, the others click
+   "Join". /poker shows the table, /poker help lists all commands.
 
 If you had Hearthbound or GruppenStand: start the launcher before your first login with Questbond.
 It takes over the group code and group list, installs Questbond in place of the old addon (the only

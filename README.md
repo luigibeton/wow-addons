@@ -4,6 +4,7 @@ Addons für World of Warcraft Forever (Interface 16001). Lizenz: MIT.
 
 - **TankList** (`TankList/`): Feindliste für Tanks (`/tl`). Tests: `luajit TankList/tests/test_logic.lua TankList/TankList.lua TankList`.
 - **Questbond** (`Questbond/`, früher Hearthbound und GruppenStand): Quest-Fortschritt einer Freundesgruppe (`/qb`, Aliasse `/hb`, `/gs`). Design und Recherche: `Questbond/DESIGN.md`. Tests: `cd Questbond && lua tests/test_core.lua && lua tests/test_sim.lua`.
+- **Tavern Hold'em** (`TavernHoldem/`): Texas Hold'em No-Limit mit Spielchips für die Freundesgruppe, 2 bis 8 Spieler (`/poker`, `/th`). Tests: `cd TavernHoldem && luajit tests/test_engine.lua && luajit tests/test_sim.lua`.
 - **Questbond Launcher** (`Companion/`, früher Questbond/Hearthbound Companion): Fenster wie eine Addon-Verwaltung (Installieren, Aktualisieren, Entfernen, Selbst-Update) für die Addons aus dem neuesten GitHub-Release, im Infobereich mit Abgleich; Freunde sehen ihre Stände auch ohne gleichzeitig online zu sein. Server: Cloudflare Worker (`Companion/server`), App: Go (`Companion/app`), Anleitung: `Companion/ANLEITUNG.txt`. Die App schreibt das Hilfs-Addon `QuestbondData` selbst (Muster wie WeakAuras Companion); `QuestbondData/` im Repo ist nur die Vorlage und ist nicht Teil des Release. Tests: `cd Companion/server && node --test test/`, `cd Companion/app && go test ./...`, `Companion/test_e2e.sh` (Abgleich), `Companion/test_launcher_e2e.sh` (Fenster: nichts ohne Klick installiert).
 
 ## Veröffentlichen
@@ -12,7 +13,7 @@ GitHub Actions (`.github/workflows/`), Tests laufen jeweils vorher:
 
 | Tag | Was passiert |
 | --- | --- |
-| `vX.Y.Z` | GitHub-Release (`release.yml`): `addons.json` (Katalog), `Questbond.zip`, `TankList.zip`, `QuestbondLauncher.exe`, `QuestbondLauncher-mac.zip`, `ANLEITUNG.txt`, `SHA256SUMS`, dazu `Questbond.exe`/`Questbond-mac.zip` für das Selbst-Update von 0.6.0. |
+| `vX.Y.Z` | GitHub-Release (`release.yml`): `addons.json` (Katalog), `Questbond.zip`, `TankList.zip`, `TavernHoldem.zip`, `QuestbondLauncher.exe`, `QuestbondLauncher-mac.zip`, `ANLEITUNG.txt`, `SHA256SUMS`, dazu `Questbond.exe`/`Questbond-mac.zip` für das Selbst-Update von 0.6.0. |
 
 Tag-Version = `const Version` in `Companion/app/main.go`; die Addons behalten ihre eigene `## Version`
 in der TOC (der Launcher aktualisiert installierte Addons, wenn die Katalog-Version höher ist; ein

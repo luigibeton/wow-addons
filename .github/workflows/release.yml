@@ -1,6 +1,6 @@
 # Questbond release: tests on every push / PR. A tag vX.Y.Z (= const Version in
 # Companion/app/main.go) builds the GitHub release the Questbond Launcher installs from:
-# addons.json (catalog), Questbond.zip, TankList.zip, QuestbondLauncher.exe,
+# addons.json (catalog), Questbond.zip, TankList.zip, TavernHoldem.zip, QuestbondLauncher.exe,
 # QuestbondLauncher-mac.zip, ANLEITUNG.txt, SHA256SUMS; plus Questbond.exe / Questbond-mac.zip
 # (same binaries, the names launcher 0.6.0 looks for when it updates itself).
 # Fixed download link: https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe
@@ -10,7 +10,7 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths-ignore: ['Questbond/**', 'TankList/**']
+    paths-ignore: ['Questbond/**', 'TankList/**', 'TavernHoldem/**']
   pull_request:
   workflow_dispatch:
 
@@ -42,6 +42,7 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q luajit
           (cd Questbond && luajit tests/test_core.lua && luajit tests/test_sim.lua)
           luajit TankList/tests/test_logic.lua TankList/TankList.lua TankList
+          (cd TavernHoldem && luajit tests/test_engine.lua && luajit tests/test_sim.lua)
 
   check-version:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -151,10 +152,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Zip Questbond and TankList (folder at the zip root, without tests and docs)
+      - name: Zip the addons (folder at the zip root, without tests and docs)
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          for a in Questbond TankList; do
+          for a in Questbond TankList TavernHoldem; do
             zip -qr9 "$RUNNER_TEMP/out/$a.zip" "$a" -x "$a/tests/*" "$a/DESIGN.md" "$a/README.md"
             unzip -l "$RUNNER_TEMP/out/$a.zip"
           done
@@ -182,19 +183,20 @@ jobs:
           ver="${GITHUB_REF_NAME#v}"
           cp Companion/ANLEITUNG.txt dist/ANLEITUNG.txt
           cp dist/QuestbondLauncher.exe dist/Questbond.exe # name of launcher 0.6.0
-          python3 -I Companion/tools/catalog.py "$GITHUB_REF_NAME" dist Questbond TankList > dist/addons.json
+          python3 -I Companion/tools/catalog.py "$GITHUB_REF_NAME" dist Questbond TankList TavernHoldem > dist/addons.json
           cat dist/addons.json
-          (cd dist && sha256sum addons.json Questbond.zip TankList.zip QuestbondLauncher.exe Questbond.exe \
+          (cd dist && sha256sum addons.json Questbond.zip TankList.zip TavernHoldem.zip QuestbondLauncher.exe Questbond.exe \
             QuestbondLauncher-mac.zip Questbond-mac.zip ANLEITUNG.txt > SHA256SUMS && cat SHA256SUMS)
           qb=$(awk -F: '/^## Version:/ { gsub(/[ \t\r]/, "", $2); print $2; exit }' Questbond/Questbond.toc)
           tl=$(awk -F: '/^## Version:/ { gsub(/[ \t\r]/, "", $2); print $2; exit }' TankList/TankList.toc)
+          th=$(awk -F: '/^## Version:/ { gsub(/[ \t\r]/, "", $2); print $2; exit }' TavernHoldem/TavernHoldem.toc)
           cat > notes.md <<NOTES
-          Questbond Launcher $ver with the addons Questbond $qb and TankList $tl for WoW Forever.
+          Questbond Launcher $ver with the addons Questbond $qb, TankList $tl and Tavern Hold'em $th for WoW Forever.
 
           - Windows: \`QuestbondLauncher.exe\` (nothing to unpack; unsigned: "More info" → "Run anyway"). It installs and updates the addons and itself.
           - macOS: \`QuestbondLauncher-mac.zip\` (Apple Silicon + Intel; unsigned: right-click → Open).
           - \`Questbond.exe\`, \`Questbond-mac.zip\`: the same app under its old name (self-update of 0.6.0).
-          - Addons by hand: \`Questbond.zip\`, \`TankList.zip\` into \`_forever_/Interface/AddOns\`.
+          - Addons by hand: \`Questbond.zip\`, \`TankList.zip\`, \`TavernHoldem.zip\` into \`_forever_/Interface/AddOns\`.
           - Anleitung / instructions: \`ANLEITUNG.txt\`. Checksums: \`SHA256SUMS\`.
           NOTES
           gh release create "$GITHUB_REF_NAME" dist/* --latest --title "Questbond $ver" --notes-file notes.md
