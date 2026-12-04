@@ -1,21 +1,32 @@
--- TankList 1.0: enemy list like the enmity list in FFXIV.
+-- TankList 1.1: enemy list like the enmity list in FFXIV.
 -- Shows enemies fighting you or your group: health, your threat, who has them.
 -- Click a row to target that enemy. WoW blocks reassigning clickable rows in combat:
 -- the assignment is frozen when combat starts; enemies joining mid-combat appear in the
 -- extra rows below (visible but not clickable; Tab-targeting still works).
 -- /tl lock | unlock | reset | scale <0.5-2> | all (toggle idle enemies) | debug
--- Grey rows: hostile enemies in view that are not fighting you yet (to target before the pull).
+-- Grey rows (only with /tl all): hostile enemies in view with no link to your group,
+-- e.g. not pulled yet or fighting other players.
+-- Listed by default: only enemies with a proven link to your group (its threat table
+-- holds a group member, it targets a group member, or a group member in combat targets it).
+-- Red only when a group member (not you, not another tank) provably has it. A value the
+-- client keeps secret or does not return never counts: then the row is neutral, not red.
 local CLICK_ROWS, EXTRA_ROWS, ROW_H, WIDTH = 10, 6, 18, 240
 local C = {
   mine  = {0.05, 0.82, 0.62}, -- you have aggro
   shaky = {0.95, 0.80, 0.20}, -- you have aggro, someone is catching up
   high  = {1.00, 0.55, 0.00}, -- you are top threat, but it hits someone else
-  other = {1.00, 0.22, 0.17}, -- someone else has aggro
-  tank2 = {0.19, 0.76, 0.81}, -- another tank has aggro
-  idle  = {0.55, 0.55, 0.55}, -- hostile, not yet fighting your group
+  other = {1.00, 0.22, 0.17}, -- a group member (not a tank) has aggro
+  tank2 = {0.19, 0.76, 0.81}, -- another tank of your group has aggro
+  none  = {0.80, 0.80, 0.80}, -- fighting your group, but who has aggro is unknown (neutral)
+  idle  = {0.55, 0.55, 0.55}, -- hostile, no link to your group (only with /tl all)
 }
+-- WoW Forever (Interface 16001) has Midnight's secret values: tainted addon code must not
+-- compare them or boolean-test secret booleans (Lua error). Check before every use.
 local secret = issecretvalue or function() return false end
 local function open(v) return v ~= nil and not secret(v) end
+local function yes(v) return open(v) and v == true end                   -- readable true
+local function num(v) if open(v) and type(v) == "number" then return v end end
+local function str(v) if open(v) and type(v) == "string" and v ~= "" then return v end end
 local db, lastErr
 
 local f = CreateFrame("Frame", "TankListFrame", UIParent, "BackdropTemplate")
@@ -88,20 +99,37 @@ local function groupUnits()
   end
   return t
 end
+-- Same unit? UnitIsUnit returns nothing for enemy targets on Forever and GUIDs of
+-- non-group units can be secret, so: UnitIsUnit, then GUID (readable values only).
+-- No name fallback for enemies: many mobs share a name ("Defias Thug").
 local function same(a, b)
-  -- Same unit? UnitIsUnit returns nothing for enemy targets in some clients,
-  -- so also compare GUID and, as a fallback, name (non-secret values only).
-  local ok = UnitIsUnit(a, b)
-  if open(ok) and ok then return true end
-  local ga, gb = UnitGUID(a), UnitGUID(b)
-  if open(ga) and open(gb) then return ga == gb end
-  local na, nb = UnitName(a), UnitName(b)
-  if open(na) and open(nb) then return na == nb end
+  if yes(UnitIsUnit(a, b)) then return true end
+  local ga, gb = str(UnitGUID(a)), str(UnitGUID(b))
+  if ga and gb then return ga == gb end
   return false
 end
+-- Is unit u (an enemy's target) the group unit g? Like same(), plus a name fallback
+-- that only applies to players and pets (player names are unique; on Forever
+-- UnitName gives first name and surname, e.g. "Luigi", "Beton").
+local function isMember(u, g)
+  if same(u, g) then return true end
+  if not (yes(UnitIsPlayer(u)) or yes(UnitPlayerControlled(u))) then return false end
+  local n1, s1 = UnitName(u); local n2, s2 = UnitName(g)
+  n1, n2 = str(n1), str(n2)
+  if not (n1 and n2 and n1 == n2) then return false end
+  s1, s2 = str(s1), str(s2)
+  return s1 == s2 -- both nil (no surname/realm) or equal
+end
+local function memberOf(u, group)
+  if not yes(UnitExists(u)) then return nil end
+  for _, g in ipairs(group) do if isMember(u, g) then return g end end
+end
+local function isPlayer(g) return g == "player" end
 
 local function isOtherTank(u)
-  return UnitGroupRolesAssigned and UnitGroupRolesAssigned(u) == "TANK" and not UnitIsUnit(u, "player")
+  if isPlayer(u) or not UnitGroupRolesAssigned then return false end
+  local r = UnitGroupRolesAssigned(u)
+  return open(r) and r == "TANK"
 end
 
 -- Distance via spell ranges (WoW does not expose enemy positions to addons).
@@ -142,41 +170,72 @@ end
 local BAND_TXT = {"melee", "charge", "30 yd", "far"}
 local BAND_ALPHA = {1.0, 0.9, 0.7, 0.4}
 
--- One enemy: is it fighting us, who has it, what is my threat?
+-- Threat status (0-3) of group unit g on enemy u, or nil if not on its threat table
+-- or not readable (secret). Also: is g tanking it (readable true only)?
+local function threat(g, u)
+  local tanking, st, pct = UnitDetailedThreatSituation(g, u)
+  st = num(st)
+  if st == nil then st = num(UnitThreatSituation(g, u)) end
+  if st and (st < 0 or st > 3) then st = nil end
+  return st, yes(tanking), num(pct)
+end
+
+-- One enemy: does it have a proven link to our group, who has it, what is my threat?
+-- Links (readable values only): a group member is on its threat table; it targets a
+-- group member; a group member in combat targets it. Distance and the enemy's own
+-- combat state do not matter. Not linked: nil, or a grey idle row with /tl all.
 local function info(u, group)
-  if not (UnitExists(u) and UnitCanAttack("player", u) and not UnitIsDead(u)) then return nil end
-  local engaged, holder = false, nil
+  if not (yes(UnitExists(u)) and yes(UnitCanAttack("player", u))) or yes(UnitIsDead(u)) then return nil end
+  local linked, holder, why = false, nil, nil
+  local myst, mypct
   for _, g in ipairs(group) do
-    local tanking, st = UnitDetailedThreatSituation(g, u)
-    if st == nil then st = UnitThreatSituation(g, u) end
-    if st ~= nil then engaged = true end
-    if open(tanking) and tanking then holder = g end
-    -- A group member targets it and is in combat: counts as engaged by your group.
-    if not engaged and UnitExists(g .. "target") and same(g .. "target", u) then
-      local gc = UnitAffectingCombat(g)
-      if open(gc) and gc then engaged = true end
+    local st, tanking, pct = threat(g, u)
+    if isPlayer(g) then myst, mypct = st, pct end
+    -- On a threat table means in combat; a 0 from someone out of combat is no proof.
+    if st and (st > 0 or yes(UnitAffectingCombat(g))) then linked = true; why = why or "threat" end
+    if not holder and (tanking or st == 3) then holder = g end
+  end
+  -- Its target is one of us: we have a link and know who it hits.
+  local victim = memberOf(u .. "target", group)
+  if victim then
+    linked = true; why = why or "target"
+    holder = holder or victim
+  end
+  -- A group member who is in combat targets it.
+  if not linked then
+    for _, g in ipairs(group) do
+      if yes(UnitAffectingCombat(g)) and yes(UnitExists(g .. "target")) and same(g .. "target", u) then
+        linked = true; why = "focus"; break
+      end
     end
   end
-  local tgt = u .. "target"
-  if not holder and UnitExists(tgt) then
-    for _, g in ipairs(group) do if same(tgt, g) then holder = g; engaged = true; break end end
-  end
-  if not engaged then
-    if db and db.all == true and UnitReaction and (UnitReaction(u, "player") or 4) <= 3 then
-      return {u = u, st = 9, idle = true}
+  if not linked then
+    if db and db.all == true then
+      local r = UnitReaction and num(UnitReaction(u, "player"))
+      if r and r <= 3 then return {u = u, idle = true, why = "idle"} end
     end
     return nil
   end
-  local _, st, pct = UnitDetailedThreatSituation("player", u)
-  local stn = open(st) and st or (holder and same(holder, "player") and 3) or 0
-  return {u = u, st = stn, pct = open(pct) and pct or nil, holder = holder}
+  -- My own state: from my threat status; if unreadable, from who it hits.
+  local st = myst
+  if st == nil and holder then st = isPlayer(holder) and 3 or 0 end
+  return {u = u, st = st, pct = mypct, holder = holder, why = why}
 end
 
+-- Colour of a row. Red only if a group member (not me, not a tank) provably has it.
 local function colorFor(e)
   if e.idle then return C.idle end
-  if e.st == 3 then return C.mine elseif e.st == 2 then return C.shaky elseif e.st == 1 then return C.high
-  elseif e.holder and isOtherTank(e.holder) then return C.tank2 end
-  return C.other
+  if e.st == 2 then return C.shaky end
+  if e.st == 3 or (e.holder and isPlayer(e.holder)) then return C.mine end
+  if e.st == 1 then return C.high end
+  if e.holder then return isOtherTank(e.holder) and C.tank2 or C.other end
+  return C.none
+end
+-- Sort order: mine, shaky, high, other/tank2, unknown, idle.
+local function rank(e)
+  if e.idle then return 9 end
+  if e.st then return e.st end
+  return e.holder and 0 or 5
 end
 
 local function paint(r, e)
@@ -188,18 +247,15 @@ local function paint(r, e)
   r.name:SetText(UnitName(e.u))
   -- Is it attacking a healer in the group? Then blink the border.
   local victim = e.holder
-  if not victim and UnitExists(e.u .. "target") then
-    for _, g in ipairs(groupUnits()) do if same(e.u .. "target", g) then victim = g; break end end
-  end
   if victim and UnitGroupRolesAssigned and UnitGroupRolesAssigned(victim) == "HEALER" then
     r.heal:Show(); r.heal:SetAlpha(0.45 + 0.55 * math.abs(math.sin(GetTime() * 4)))
   else r.heal:Hide() end
   -- Who is it attacking? Group member from threat data, else its current target (not you).
-  if e.holder and not same(e.holder, "player") then r.who:SetText(UnitName(e.holder))
-  elseif not e.holder and UnitExists(e.u .. "target") and not same(e.u .. "target", "player") then r.who:SetText(UnitName(e.u .. "target"))
+  if e.holder and not isPlayer(e.holder) then r.who:SetText(UnitName(e.holder))
+  elseif not e.holder and yes(UnitExists(e.u .. "target")) then r.who:SetText(UnitName(e.u .. "target"))
   else r.who:SetText("") end
   if e.idle then r.pct:SetText("–") elseif e.pct then r.pct:SetText(string.format("%d%%", math.floor(e.pct + 0.5))) else r.pct:SetText("") end
-  if same(e.u, "target") then r.hl:Show() else r.hl:Hide() end
+  if yes(UnitExists("target")) and same(e.u, "target") then r.hl:Show() else r.hl:Hide() end
   local band = rangeBand(e.u)
   r.dist:SetText(band and BAND_TXT[band] or "")
   r:SetAlpha(band and BAND_ALPHA[band] or 1)
@@ -212,7 +268,8 @@ local function draw()
     local e = info("nameplate" .. i, group)
     if e then e.idx = i; found[#found + 1] = e end
   end
-  table.sort(found, function(a, b) if a.st ~= b.st then return a.st < b.st end return a.idx < b.idx end)
+  for _, e in ipairs(found) do e.rank = rank(e) end
+  table.sort(found, function(a, b) if a.rank ~= b.rank then return a.rank < b.rank end return a.idx < b.idx end)
   local byUnit = {}
   for _, e in ipairs(found) do byUnit[e.u] = e end
   if not InCombatLockdown() then
@@ -242,17 +299,21 @@ f:SetScript("OnUpdate", function(_, dt)
   if not ok and err ~= lastErr then lastErr = err; print("|cffff5555TankList error:|r " .. tostring(err)) end
 end)
 
+if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.C, TankList_TEST.rank = info, colorFor, C, rank
+  TankList_TEST.setdb = function(t) db = t end end
 f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("SPELLS_CHANGED")
 f:SetScript("OnEvent", function(_, ev, name)
   if ev == "SPELLS_CHANGED" then known = nil; return end
   if name ~= "TankList" then return end
   TankListDB = TankListDB or {}; db = TankListDB
+  if db.all ~= true then db.all = false end -- default: only enemies linked to your group
   f:ClearAllPoints()
   if db.pos then f:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
   else f:SetPoint("RIGHT", UIParent, "RIGHT", -260, 80) end
   f:SetScale(db.scale or 1)
 end)
 
+local function show(v) if secret(v) then return "SECRET" end return tostring(v) end
 SLASH_TANKLIST1 = "/tl"
 SlashCmdList.TANKLIST = function(msg)
   local cmd, arg = msg:match("^(%S*)%s*(.*)$")
@@ -266,17 +327,22 @@ SlashCmdList.TANKLIST = function(msg)
     local n = 0
     for i = 1, 40 do
       local u = "nameplate" .. i
-      if UnitExists(u) then
+      if yes(UnitExists(u)) then
         n = n + 1
         local _, st, pct = UnitDetailedThreatSituation("player", u)
-        print(string.format("%s attackable=%s combat=%s st=%s pct=%s target=%s", u, tostring(UnitCanAttack("player", u)),
-          tostring(UnitAffectingCombat(u)), secret(st) and "SECRET" or tostring(st),
-          secret(pct) and "SECRET" or tostring(pct), UnitExists(u .. "target") and tostring(UnitName(u .. "target")) or "no"))
+        local e = info(u, groupUnits())
+        local c = e and colorFor(e)
+        local cname = "hidden"
+        for k, v in pairs(C) do if v == c then cname = k end end
+        print(string.format("%s attackable=%s combat=%s st=%s pct=%s target=%s guid=%s -> %s (%s, holder=%s)", u,
+          show(UnitCanAttack("player", u)), show(UnitAffectingCombat(u)), show(st), show(pct),
+          yes(UnitExists(u .. "target")) and show(UnitName(u .. "target")) or "no", show(UnitGUID(u .. "target")),
+          cname, e and tostring(e.why) or "-", e and tostring(e.holder) or "-"))
         for _, g in ipairs(groupUnits()) do
           if g ~= "player" then
             local _, gs = UnitDetailedThreatSituation(g, u)
             local gs2 = UnitThreatSituation(g, u)
-            print("   " .. g .. " detail=" .. (secret(gs) and "SECRET" or tostring(gs)) .. " simple=" .. (secret(gs2) and "SECRET" or tostring(gs2)))
+            print("   " .. g .. " detail=" .. show(gs) .. " simple=" .. show(gs2) .. " guid=" .. show(UnitGUID(g)))
           end
         end
       end
