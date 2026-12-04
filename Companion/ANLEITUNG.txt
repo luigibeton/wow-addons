@@ -1,4 +1,4 @@
-Questbond Launcher 0.7.1 (Addons Questbond und TankList für WoW Forever)
+Questbond Launcher 0.7.2 (Addons Questbond und TankList für WoW Forever)
 Download: https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe
 
 DEUTSCH
@@ -12,6 +12,9 @@ DEUTSCH
 4. Fenster zu: er läuft weiter als Symbol (goldenes „!“) im Infobereich, startet mit Windows,
    gleicht eure Quest-Stände ab und hält die Addons aktuell. Klick aufs Symbol öffnet das Fenster.
 5. Im Spiel jeden Freund eintragen: /qb add Vorname Nachname (z. B. /qb add Luigi Beton).
+6. Während des Spiels: Knopf „Jetzt synchronisieren“ im Questbond-Fenster oder im Tracker (oder
+   /qb reload, nicht im Kampf). Der Bildschirm lädt kurz neu; deine Quests gehen hoch, die Stände
+   der Freunde, die offline sind, kommen an. Wer gleichzeitig online ist, gleicht ohnehin live ab.
 
 Wer Hearthbound oder GruppenStand hatte: Den Launcher vor dem ersten Login mit Questbond starten.
 Er übernimmt Gruppencode und Gruppenliste, beendet die alte App und räumt ihre Ordner, Daten und den
@@ -27,6 +30,9 @@ ENGLISH
 4. Closing the window keeps it running as an icon (gold "!") in the notification area: it starts with
    Windows, syncs your quest progress and keeps the addons up to date. Click the icon to open the window.
 5. In game, add each friend: /qb add First Surname.
+6. While playing: "Sync now" in the Questbond window or tracker (or /qb reload, not in combat). The
+   screen reloads briefly; your quests go up and offline friends' states come in. Friends who are
+   online at the same time sync live anyway.
 
 If you had Hearthbound or GruppenStand: start the launcher before your first login with Questbond.
 It takes over the group code and group list, ends the old app and removes its folders, data and

@@ -1,4 +1,4 @@
-# Hearthbound – Design
+# Questbond – Design
 
 Stand 04.12.2026, Version 0.5.0 (Zonen-Tracker, Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
 sehen, wer welche Quest schon hat, wo der andere steht, was man aufholen muss und was man
@@ -555,3 +555,59 @@ Abgleich; danach läuft das Aufräumen einmal je Start.
   liegen bleibt (ihr Ort ist unbekannt); Protokoll je entfernte Sache.
 - **Tests:** `cleanup_test.go` mit nachgebautem WoW- und AppData-Ordner (vor/nach Questbond,
   fremde `.toc`, `.git`, Konto ohne Übernahme, portable Konfiguration, ohne Code, zweiter Lauf).
+
+## 12. Abgleich während des Spielens (Addon 0.6.1, Launcher 0.7.2)
+Owner 05.12.: „Questbond soll auch während dem Spielen die Quests updaten, nicht nur wenn man
+schließt.“ Online-Freunde gleichen schon live per Whisper ab (Abschnitt 3.2). Offen war der
+App-Weg (Freunde, die offline sind).
+
+### 12.1 Recherche: Gibt es einen sauberen Live-Weg zwischen App und Addon?
+**Nein.** Ein Austausch braucht zwei Richtungen, und keine geht während der Sitzung sauber:
+- **App → Addon (Stände der Freunde ins Spiel):** Ein Addon kann zur Laufzeit keine Dateien
+  lesen. Lua-Dateien und SavedVariables lädt der Client nur beim Login bzw. `/reload`; neue
+  Dateien erst nach Spielneustart. `C_UI.Reload`: „updates any addon files previously loaded by
+  the game. In order to load new files (or addons), the game must be restarted.“
+  ([C_UI.Reload](https://warcraft.wiki.gg/wiki/API_ReloadUI)). Es gibt keinen Weg von außen ins
+  Spiel ohne Eingaben zu simulieren (= Automatisierung, verboten).
+- **Addon → App (eigener Stand hinaus):** SavedVariables schreibt der Client nur bei Logout,
+  Verbindungsabbruch, Beenden und `/reload`
+  ([Saving variables](https://warcraft.wiki.gg/wiki/Saving_variables_between_game_sessions)).
+- **`/chatlog` / `Logs/WoWChatLog.txt`:** `LoggingChat()` schaltet das Protokoll; es enthält „text
+  received via the chat system (but not necessarily all text displayed in chat windows)“ und wird
+  laut Doku erst beim Logout geschrieben ([LoggingChat, wowprogramming](https://wowprogramming.com/docs/api/LoggingChat.html),
+  [API LoggingChat](https://warcraft.wiki.gg/wiki/API_LoggingChat)). Addon-Nachrichten
+  (`CHAT_MSG_ADDON`, auch `SendAddonMessageLogged`) landen dort nicht
+  ([CHAT_MSG_ADDON_LOGGED](https://warcraft.wiki.gg/wiki/Event:CHAT_MSG_ADDON_LOGGED)); Daten
+  hineinzubekommen hieße, sichtbare Chatnachrichten über den Server zu schicken (Spam, Drosselung,
+  im Instanzkampf Secrets). Selbst dann ginge nur eine Richtung. Kein sauberer Weg.
+- **`Logs/WoWCombatLog.txt`:** nur Kampfereignisse des Clients; Addons können nichts hineinschreiben.
+- **Bildschirm auslesen** (Pixel-/OCR-Brücken) ist ausgeschlossen (Vorgabe, und Grauzone der ToS).
+- **Wie es andere machen:** WeakAuras Companion holt Updates stündlich und sagt „Restart World of
+  Warcraft or reload your UI“ ([README](https://github.com/WeakAuras/WeakAuras-Companion)). Die
+  Raider.IO-App aktualisiert die Datenbank-Addons; wirksam nach `/reload` bzw. Neustart
+  ([Raider.IO Hilfe](https://support.raider.io/articles/how-to-fix-conflict-with-curseforge-and-raiderio-client)).
+  Details! hat keine Begleit-App, Export nur per Kopieren/Einfügen. ForeverSVBridge (Forever-Beta)
+  stellt nur SavedVariables beim Login wieder her ([CurseForge](https://www.curseforge.com/wow/addons/foreversvbridge)).
+  Alle bekannten Lösungen setzen auf `/reload`.
+
+### 12.2 Umsetzung: Knopf „Jetzt synchronisieren“
+- **Fenster** (oben rechts, `UIPanelButtonTemplate`) und **Tracker** (Symbol im Kopf rechts,
+  geht auch bei gesperrtem Tracker), dazu `/qb reload` (`/qb now`). `ns.SyncNow()`: im Kampf nur
+  Hinweis „Nicht im Kampf …“; sonst eigenen Stand auffrischen, Chatzeile „Bildschirm lädt kurz
+  neu“, `C_UI.Reload()` (Rückfall `ReloadUI`). Reload ist eingeschränkt und braucht ein
+  Hardware-Ereignis: Klick und getippter Befehl sind das; automatisch wird nie neu geladen.
+- **Kampf:** Beide Knöpfe sind im Kampf gesperrt (Tracker-Symbol grau). `PLAYER_REGEN_DISABLED`
+  kommt vor `InCombatLockdown()`, daher wird der Zustand beim Ereignis direkt gesetzt.
+- **Erinnerung** (`Core.SyncHint`, Takt 60 s): Nur mit App (`QuestbondData` geladen). Ab 15 min
+  nach Login/Reload wird der Knopf markiert (Fenster „•“, Tracker gold, Tooltip „Letzter Abgleich
+  vor N min“). Eine Chatzeile nur, wenn ich seit dem Laden neue Quests/Stufe habe (die App kann sie
+  noch nicht haben), nicht im Kampf, höchstens alle 30 min.
+- **Abweichung von der Vorgabe „App schreibt Zeitstempel“:** `QuestbondData.t` gibt es schon
+  (Zeit der letzten neuen Data.lua), aber das Addon sieht eine während der Sitzung neu geschriebene
+  Data.lua nicht (12.1). „Die App hält seit > 15 min Neues bereit“ ist daher nicht messbar; die
+  Markierung nimmt an: App läuft, holt alle 5 min, nach 15 min ist Neues wahrscheinlich. Die
+  App bleibt unverändert.
+- **Tests:** `test_core.lua` (+1: ohne App nichts, 15-min-Grenze, nur eigene Änderung erinnert,
+  nicht im Kampf, 30-min-Abstand), `test_sim.lua` (+10: Sperre im Kampf, Kampfbeginn, Reload
+  außerhalb mit frischem Stand, `/qb reload` mit `ReloadUI`, Erinnerung nach 15 min genau einmal,
+  ohne App keine, deutsche Texte).

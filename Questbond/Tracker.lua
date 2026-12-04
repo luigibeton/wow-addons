@@ -9,7 +9,7 @@ local T = {}
 ns.Tracker = T
 
 local WIDTH, HEADER_H, ROW_H, MAX_ROWS = 250, 18, 15, 12
-local frame, header, title, toggle, rows, more
+local frame, header, title, toggle, rows, more, syncBtn
 local timer, dirty
 local last = {list = {}, status = "OFF"}
 local setCache = {}                -- char -> {h=, set=} decoded quest sets
@@ -156,8 +156,17 @@ local function build()
   toggle = header:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   toggle:SetPoint("LEFT", 0, 0)
   title = header:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  title:SetPoint("LEFT", 14, 0); title:SetPoint("RIGHT", 0, 0)
+  title:SetPoint("LEFT", 14, 0); title:SetPoint("RIGHT", -18, 0)
   title:SetJustifyH("LEFT"); title:SetWordWrap(false)
+
+  -- "Sync now" (reload outside combat, see ns.SyncNow); also works while the frame is locked.
+  syncBtn = CreateFrame("Button", nil, header)
+  syncBtn:SetSize(14, 14); syncBtn:SetPoint("RIGHT", 0, 0)
+  syncBtn:SetNormalTexture("Interface\\Buttons\\UI-RefreshButton")
+  syncBtn:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+  syncBtn:SetScript("OnClick", function() ns.SyncNow() end)
+  syncBtn:SetScript("OnEnter", function(b) if ns.UI and ns.UI.SyncTooltip then ns.UI.SyncTooltip(b, "ANCHOR_LEFT") end end)
+  syncBtn:SetScript("OnLeave", rowLeave)
 
   rows = {}
   for i = 1, MAX_ROWS + 1 do
@@ -238,6 +247,19 @@ function T.Refresh()
     if cfg().shown then last = T.Compute() else last = {list = {}, status = "OFF"} end
     T.Render()
   end)
+end
+
+-- Sync button state: dimmed and disabled in combat, tinted when the app probably holds newer
+-- states. Only a texture/enable change, allowed in combat (the button is not secure).
+function T.SyncButton(st)
+  if not syncBtn then return end
+  syncBtn:SetEnabled(not st.combat)
+  local tex = syncBtn.GetNormalTexture and syncBtn:GetNormalTexture()
+  if tex and tex.SetVertexColor then
+    if st.combat then tex:SetVertexColor(0.4, 0.4, 0.4)
+    elseif st.stale then tex:SetVertexColor(1, 0.82, 0)
+    else tex:SetVertexColor(0.75, 0.75, 0.75) end
+  end
 end
 
 function T.OnEvent(ev)

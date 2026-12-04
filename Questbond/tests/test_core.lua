@@ -402,5 +402,24 @@ test("when a quest was added", function()
   assert(select(1, C.WhenAdded(fr, 3)) == 2000 and select(2, C.WhenAdded(fr, 3)) == false)
 end)
 
+test("sync hint: only with the app, after 15 min, reminder only for own changes", function()
+  local base = {app = true, now = 1000, loaded = 1000, ownChanged = true}
+  local function hint(o) local c = {} for k, v in pairs(base) do c[k] = v end for k, v in pairs(o) do c[k] = v end return C.SyncHint(c) end
+  local stale, remind = hint({app = false, now = 99999})
+  assert(not stale and not remind, "no app, no hint")
+  stale, remind = hint({now = 1000 + 899})
+  assert(not stale and not remind, "before 15 min")
+  stale, remind = hint({now = 1000 + 900})
+  assert(stale and remind, "after 15 min with own changes")
+  stale, remind = hint({now = 1000 + 900, ownChanged = false})
+  assert(stale and not remind, "nothing of mine to upload: only the button")
+  stale, remind = hint({now = 1000 + 900, combat = true})
+  assert(stale and not remind, "no chat line in combat")
+  stale, remind = hint({now = 1000 + 2000, hinted = 1000 + 900})
+  assert(stale and not remind, "at most every 30 min")
+  stale, remind = hint({now = 1000 + 900 + 1800, hinted = 1000 + 900})
+  assert(remind, "again after 30 min")
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

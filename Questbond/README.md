@@ -19,7 +19,10 @@ where everyone is, and what you can still catch up on together. Works with or wi
 The desktop app **Questbond Launcher** (Windows, macOS) installs and updates Questbond and TankList
 from the newest release, and lets friends who are never online at the same time see each other's
 progress: it syncs through a small server and writes the helper addon `QuestbondData`, which
-Questbond reads at login or `/reload`. The addon also works without it.
+Questbond reads at login or `/reload`. WoW lets addons exchange files only then, so the window and
+the tracker have a **Sync now** button (`/qb reload`, not in combat): the screen reloads briefly,
+your quests go up and your friends' newest states come in. Friends who are online sync live anyway.
+The addon also works without it.
 Download: <https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe>.
 
 ---
@@ -43,7 +46,10 @@ wer, was holt man gemeinsam nach. Läuft mit und ohne Questie.
 Die Desktop-App **Questbond Launcher** (Windows, macOS) installiert und aktualisiert Questbond und
 TankList aus dem neuesten Release, und ihr seht eure Stände auch, wenn ihr nie gleichzeitig online
 seid: Sie gleicht über einen kleinen Server ab und schreibt das Hilfs-Addon `QuestbondData`, das
-Questbond beim Login oder `/reload` liest. Das Addon läuft auch ohne App.
+Questbond beim Login oder `/reload` liest. Nur dann tauscht WoW Dateien mit Addons aus; deshalb haben
+Fenster und Tracker den Knopf **Jetzt synchronisieren** (`/qb reload`, nicht im Kampf): Der
+Bildschirm lädt kurz neu, deine Quests gehen hoch, die neuesten Stände der Freunde kommen an.
+Freunde, die online sind, gleichen ohnehin live ab. Das Addon läuft auch ohne App.
 Download: <https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe>.
 
 License: MIT

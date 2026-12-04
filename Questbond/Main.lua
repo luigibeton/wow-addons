@@ -113,6 +113,53 @@ function ns.MergeCompanion()
 end
 
 -------------------------------------------------------------------------------------------
+-- "Sync now": reload the interface (outside combat). WoW has no clean way to exchange data
+-- with the companion app during play (DESIGN.md section 12): the SavedVariables are written
+-- and the QuestbondData addon is read only at logout//reload. Online friends keep syncing
+-- live by whisper; the reload is for the app path (friends who are offline).
+-------------------------------------------------------------------------------------------
+local sync = {}
+local function inCombat() return InCombatLockdown and InCombatLockdown() or false end
+ns.InCombat = inCombat
+
+-- Baseline of "my state as the app knows it": taken after the first refresh at login.
+local function syncBaseline()
+  local st = db.chars[ns.me]
+  sync.q, sync.lvl = st.q, st.lvl
+end
+
+-- Current hint state for the buttons: stale (>= 15 min since load with the app in use).
+-- entering: PLAYER_REGEN_DISABLED fires before InCombatLockdown() turns true.
+function ns.SyncState(entering)
+  local combat = entering or inCombat()
+  if not db or not sync.loaded then return {stale = false, combat = combat} end
+  local st = db.chars[ns.me]
+  local now = GetTime()
+  local stale, remind = Core.SyncHint({app = type(rawget(_G, "QuestbondData")) == "table", now = now,
+    loaded = sync.loaded, ownChanged = sync.q ~= nil and (st.q ~= sync.q or st.lvl ~= sync.lvl), hinted = sync.hinted,
+    combat = combat})
+  return {stale = stale, remind = remind, combat = combat, minutes = math.floor((now - sync.loaded) / 60)}
+end
+
+function ns.CheckSync(entering)
+  local s = ns.SyncState(entering == true)
+  if s.remind then sync.hinted = GetTime(); msg(L.SYNC_REMIND) end
+  if ns.UI and ns.UI.SyncButton then ns.UI.SyncButton(s) end
+  if ns.Tracker and ns.Tracker.SyncButton then ns.Tracker.SyncButton(s) end
+  return s
+end
+
+-- Called from a button click or /qb reload (both hardware events, as ReloadUI requires).
+function ns.SyncNow()
+  if inCombat() then msg(L.SYNC_COMBAT); return false end
+  refreshOwn()          -- the reload writes the SavedVariables: take the newest quests along
+  msg(L.SYNC_RELOAD)
+  local reload = (C_UI and C_UI.Reload) or ReloadUI
+  if reload then reload() end
+  return true
+end
+
+-------------------------------------------------------------------------------------------
 -- Events
 -------------------------------------------------------------------------------------------
 -- Normalized realm ("" on WoW Forever, whose realms have no name).
@@ -201,8 +248,10 @@ local function init()
   ns.MergeCompanion()
   Comm.Init()
   if ns.Tracker then ns.Tracker.Init(db) end
-  C_Timer.After(8, function() refreshOwn(); ns.GossipRound(true) end)
+  sync.loaded = GetTime()
+  C_Timer.After(8, function() refreshOwn(); syncBaseline(); ns.GossipRound(true); ns.CheckSync() end)
   C_Timer.NewTicker(GOSSIP_EVERY, function() ns.GossipRound(false) end)
+  C_Timer.NewTicker(60, ns.CheckSync)
 end
 
 f:RegisterEvent("PLAYER_LOGIN")
@@ -211,11 +260,12 @@ f:SetScript("OnEvent", function(_, ev, ...)
     if init() == false then return end
     for _, e in ipairs({"QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_LOG_UPDATE",
       "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD", "CHAT_MSG_ADDON",
-      "QUEST_DATA_LOAD_RESULT", "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED"}) do
+      "QUEST_DATA_LOAD_RESULT", "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED"}) do
       pcall(f.RegisterEvent, f, e)
     end
-  elseif ev == "PLAYER_REGEN_ENABLED" then
+  elseif ev == "PLAYER_REGEN_ENABLED" or ev == "PLAYER_REGEN_DISABLED" then
     if ns.Tracker then ns.Tracker.OnEvent(ev) end
+    ns.CheckSync(ev == "PLAYER_REGEN_DISABLED")
   elseif ev == "CHAT_MSG_ADDON" then
     Comm.OnAddonMessage(...)
   elseif ev == "QUEST_DATA_LOAD_RESULT" then
@@ -260,6 +310,7 @@ SlashCmdList.QUESTBOND = function(input)
     for char in pairs(db.members) do Comm.offlineUntil[char] = nil end
     refreshOwn(); ns.GossipRound(true); msg(L.SYNCING)
     if Comm.Lockdown() then msg(L.LOCKDOWN) end
+  elseif cmd == "reload" or cmd == "now" then ns.SyncNow()
   elseif cmd == "status" then
     local st = db.chars[ns.me]
     msg(L.STATUS:format(st.v or 0, Core.Count(Core.Decode(st.q or "") or {}), Comm.QueueSize(),

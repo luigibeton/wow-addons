@@ -246,6 +246,34 @@ check("E copied it (no shared table)", E.env.QuestbondDB ~= oldDB and oldDB.char
 local F = newClient("Finn", "Realm", set(1, 3), {db = {members = {}}, olddb = oldDB})
 check("F keeps its own QuestbondDB", F.ns.db.members["Anna-Realm"] == nil)
 
+-- "Sync now": reloads the interface outside combat; in combat locked with a hint.
+local reloads = 0
+D.env.C_UI = {Reload = function() reloads = reloads + 1 end}
+D.combat = true
+check("sync now locked in combat", D.ns.SyncNow() == false and reloads == 0
+  and table.concat(D.printed, "\n"):find(D.ns.L.SYNC_COMBAT, 1, true) ~= nil)
+check("sync button state in combat", D.ns.CheckSync().combat == true)
+check("entering combat (event before lockdown)", (function() D.combat = false; return D.ns.CheckSync(true).combat end)() == true)
+D.quests[11] = true; fire(D, "QUEST_TURNED_IN", 11); run(3)
+check("sync now reloads outside combat", D.ns.SyncNow() == true and reloads == 1
+  and D.ns.db.chars["Dora-Realm"].q == D.ns.Core.Encode(D.quests))
+D.env.ReloadUI = function() reloads = reloads + 10 end; D.env.C_UI = nil
+slash(D, "reload")
+check("/qb reload falls back to ReloadUI", reloads == 11)
+-- Reminder: app in use, >= 15 min since load, own new quests -> one chat line, button marked.
+local function reminders(c)
+  local n = 0
+  for _, line in ipairs(c.printed) do if line:find(c.ns.L.SYNC_REMIND, 1, true) then n = n + 1 end end
+  return n
+end
+check("no reminder before 15 min", reminders(D) == 0 and not D.ns.SyncState().stale)
+run(15 * 60)
+check("reminder after 15 min with new own quests", reminders(D) == 1 and D.ns.SyncState().stale)
+run(10 * 60)
+check("reminder not repeated within 30 min", reminders(D) == 1)
+check("no reminder without the app", reminders(B) == 0 and not B.ns.SyncState().stale)
+check("German sync texts", D.ns.L.SYNC_NOW == "Sync now" and A.ns.L.SYNC_NOW == "Jetzt synchronisieren")
+
 -------------------------------------------------------------------------------------------
 -- WoW Forever names: "First Surname", realm APIs return "", senders carry no realm.
 -------------------------------------------------------------------------------------------

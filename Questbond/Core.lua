@@ -657,6 +657,24 @@ function Core.RepairKeys(t, normalize, merge)
   return changes
 end
 
+-------------------------------------------------------------------------------------------
+-- "Sync now" reminder. WoW reads the QuestbondData addon only at login//reload and writes the
+-- SavedVariables only at logout//reload, so the companion app cannot reach a running session.
+-- o = {app = QuestbondData present, now = GetTime(), loaded = GetTime() at load,
+--      ownChanged = my quests/level changed since load, hinted = GetTime() of the last chat
+--      reminder or nil, combat = in combat}
+-- Returns stale (button highlighted: the app has had >= 15 min to fetch newer states),
+-- remind (print one chat line now: my new quests wait for the upload; at most every 30 min).
+-------------------------------------------------------------------------------------------
+Core.SYNC_STALE, Core.SYNC_REMIND_EVERY = 15 * 60, 30 * 60
+function Core.SyncHint(o)
+  if not o.app then return false, false end
+  local stale = (o.now - o.loaded) >= Core.SYNC_STALE
+  local remind = stale and o.ownChanged and not o.combat
+    and (not o.hinted or o.now - o.hinted >= Core.SYNC_REMIND_EVERY) or false
+  return stale, remind
+end
+
 -- Compatibility wrapper (retail rules).
 function Core.NormalizeName(name, myRealm) return Core.ParseName(name, myRealm, false) end
 

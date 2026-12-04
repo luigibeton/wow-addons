@@ -6,7 +6,7 @@ ns.UI = UI
 
 local W, H, LEFT_W, ROW_H, MAX_ROWS, MAX_LINES = 680, 440, 220, 38, 9, 700
 local MUTED, SOFT, ACCENT = "ff8a8f98", "ffc8ccd2", "ff7fb8d8"
-local frame, rows, tabs, content, scroll, header, selected
+local frame, rows, tabs, content, scroll, header, selected, syncBtn
 local tab = "THEY"
 
 local function color(c, t) return "|c" .. c .. t .. "|r" end
@@ -207,6 +207,13 @@ local function create()
   local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", 2, 2)
 
+  -- "Sync now" (reloads the interface, locked in combat; see ns.SyncNow).
+  syncBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  syncBtn:SetSize(150, 20); syncBtn:SetPoint("TOPRIGHT", -30, -6); syncBtn:SetText(L.SYNC_NOW)
+  syncBtn:SetScript("OnClick", function() ns.SyncNow() end)
+  syncBtn:SetScript("OnEnter", function(b) UI.SyncTooltip(b, "ANCHOR_BOTTOM") end)
+  syncBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
   rows = {}
   for i = 1, MAX_ROWS do rows[i] = memberRow(i) end
 
@@ -221,7 +228,7 @@ local function create()
   add:SetSize(76, 22); add:SetPoint("LEFT", eb, "RIGHT", 6, 0); add:SetText(L.ADD); add:SetScript("OnClick", submit)
 
   header = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  header:SetPoint("TOPLEFT", LEFT_W + 8, -12); header:SetPoint("RIGHT", -30, 0); header:SetJustifyH("LEFT")
+  header:SetPoint("TOPLEFT", LEFT_W + 8, -12); header:SetPoint("RIGHT", -186, 0); header:SetWordWrap(false); header:SetJustifyH("LEFT")
 
   tabs = {makeTab("THEY", 0), makeTab("ME", 104), makeTab("TOGETHER", 208), makeTab("LOG", 312)}
 
@@ -288,6 +295,26 @@ function UI.Refresh()
   content:GetParent():SetHeight(math.max(10, content:GetStringHeight() + 10))
 end
 
+-- Tooltip of the sync buttons (window and tracker).
+function UI.SyncTooltip(owner, anchor)
+  if not GameTooltip then return end
+  local st = ns.SyncState and ns.SyncState() or {}
+  GameTooltip:SetOwner(owner, anchor or "ANCHOR_LEFT")
+  GameTooltip:AddLine(L.SYNC_NOW, 1, 0.82, 0)
+  if st.combat then GameTooltip:AddLine(L.SYNC_COMBAT, 1, 0.3, 0.3, true)
+  else GameTooltip:AddLine(L.SYNC_TIP, 0.9, 0.9, 0.9, true) end
+  if st.stale then GameTooltip:AddLine(L.SYNC_STALE:format(st.minutes or 15), 0.5, 0.75, 1, true) end
+  GameTooltip:AddLine(L.SYNC_LIVE, 0.6, 0.6, 0.6, true)
+  GameTooltip:Show()
+end
+
+-- Button state: disabled in combat, label marked when the app probably has newer states.
+function UI.SyncButton(st)
+  if not syncBtn then return end
+  syncBtn:SetEnabled(not st.combat)
+  syncBtn:SetText(st.stale and ("|cff7fb8d8• |r" .. L.SYNC_NOW) or L.SYNC_NOW)
+end
+
 local soon
 function UI.RefreshSoon()
   if soon then return end
@@ -296,5 +323,5 @@ end
 
 function UI.Toggle()
   if not frame then create() end
-  if frame:IsShown() then frame:Hide() else frame:Show(); UI.Refresh() end
+  if frame:IsShown() then frame:Hide() else frame:Show(); UI.Refresh(); if ns.CheckSync then ns.CheckSync() end end
 end

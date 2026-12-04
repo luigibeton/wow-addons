@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const Version = "0.7.1"
+const Version = "0.7.2"
 
 // DefaultServer is the deployed Cloudflare Worker (gruppenstand-sync).
 var DefaultServer = "https://gruppenstand-sync.baeblade.workers.dev"
