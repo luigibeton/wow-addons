@@ -33,7 +33,8 @@ type Engine struct {
 	svStamp  map[string]string
 	Friends  []string // names from the last fetch (not own)
 	Own      []string
-	LastSync time.Time
+	LastSync time.Time // last successful fetch
+	LastUp   time.Time // last accepted upload
 	LastErr  string
 }
 
@@ -125,6 +126,7 @@ func (e *Engine) Upload() (int, error) {
 			e.serverV[cid] = max(e.serverV[cid], res.V)
 			if res.Stored {
 				n++
+				e.LastUp = e.Now()
 				e.Log(fmt.Sprintf("hochgeladen: %s (Version %d)", s.Name, s.V))
 			} else if res.V > s.V {
 				e.Log(fmt.Sprintf("%s: Server hat neuere Version %d, das Addon springt beim nächsten Login darüber", s.Name, res.V))

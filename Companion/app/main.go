@@ -1,4 +1,6 @@
-// GruppenStand companion app: lets friends see each other's GruppenStand progress even if
+// GruppenStand companion app (default: icon in the notification area / menu bar;
+// -console: console window with a status line; -once: one sync for scripts and tests):
+// lets friends see each other's GruppenStand progress even if
 // they are never online at the same time. Runs next to WoW (Forever), uploads your own
 // characters after logout or /reload and writes your friends' states into the small addon
 // GruppenStandData, which GruppenStand reads at the next login or /reload.
@@ -17,7 +19,7 @@ import (
 	"time"
 )
 
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 // DefaultServer is the deployed Cloudflare Worker (gruppenstand-sync).
 var DefaultServer = "https://gruppenstand-sync.baeblade.workers.dev"
@@ -26,6 +28,8 @@ type Config struct {
 	Server string `json:"server"`
 	Code   string `json:"code"`
 	WoW    string `json:"wow"`
+	// Autostart: nil = not decided yet (tray mode turns it on at the first start).
+	Autostart *bool `json:"autostart,omitempty"`
 }
 
 func configPath(flagPath string) string {
@@ -91,10 +95,14 @@ func main() {
 		every    = flag.Duration("every", 5*time.Minute, "Abstand der Abfragen")
 		newCode  = flag.Bool("newcode", false, "neuen Gruppencode erzeugen und anzeigen")
 		showCode = flag.Bool("showcode", false, "Gruppencode anzeigen")
+		console  = flag.Bool("console", false, "im Konsolenfenster statt im Infobereich laufen")
 	)
 	flag.Parse()
 	interactive := !*once
-	fmt.Printf("GruppenStand Begleit-App / companion app %s\n", Version)
+	tray := !*once && !*console && !*showCode
+	if !tray {
+		fmt.Printf("GruppenStand Begleit-App / companion app %s\n", Version)
+	}
 
 	path := configPath(*cfgFlag)
 	cfg := loadConfig(path)
@@ -114,6 +122,10 @@ func main() {
 	}
 	if *wowFlag != "" {
 		cfg.WoW, dirty = NormalizeWoWDir(*wowFlag), true
+	}
+	if tray {
+		trayMain(path, cfg, *every) // asks for missing code / folder itself, saves the config
+		return
 	}
 
 	// Group code: enter once, or create one and share it.

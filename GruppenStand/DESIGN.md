@@ -1,6 +1,6 @@
 # GruppenStand – Design
 
-Stand 04.12.2026, Version 0.2.0 (LP1 + Begleit-App, Phase C). Ziel: Freunde, die nicht immer gleichzeitig spielen,
+Stand 04.12.2026, Version 0.2.0 (LP1 + Begleit-App, Phase C), App 0.3.0 (Infobereich). Ziel: Freunde, die nicht immer gleichzeitig spielen,
 sehen, wer welche Quest schon hat, wo der andere steht, was man aufholen muss und was man
 gemeinsam nachholen kann. Optional mit Questie.
 
@@ -272,16 +272,35 @@ verfallen nach 180 Tagen (KV-TTL). Kosten bei 5 Freunden: ~1 500 Lesevorgänge/T
 - Wer den Gruppencode hat, sieht alle hochgeladenen Charaktere der Gruppe und könnte auch Einträge
   schreiben. Das Addon zeigt trotzdem nur Charaktere der eigenen Liste (Owner-Regel).
 
-### 6.5 App (`Companion/app`, Go ohne Fremdpakete)
-Eine Datei: `GruppenStand-App.exe` (Windows, Konsole) bzw. `GruppenStand-App-mac-*`.
-- WoW-Ordner: gespeicherte Konfiguration → `D:\Gaming\World of Warcraft\_forever_` → Registry
+### 6.5 App (`Companion/app`, Go, 0.3.0)
+Eine Datei: `GruppenStand-App.exe` (Windows, GUI-Programm ohne Konsole, `-H=windowsgui`) bzw.
+`GruppenStand-App-mac-*` (Menüleiste). Fremdpakete: `fyne.io/systray` (Infobereich, auf Windows
+ohne cgo) und `github.com/ncruces/zenity` (native Dialoge: Eingabe, Ordnerwahl, Hinweise).
+- **Standard: Symbol im Infobereich** (goldenes „!“ auf dunkelblauer Scheibe, im Code gezeichnet,
+  `icon.go`; als ICO mit 16/32-px-DIB, auf dem Mac als PNG). Das exe-Symbol kommt aus
+  `rsrc_windows_amd64.syso` (erzeugt mit `go run github.com/akavel/rsrc@v0.10.2 -ico icon.ico -arch amd64`).
+- **Kontextmenü:** Zuletzt hochgeladen / Zuletzt geholt / Freunde (Anzahl, die ersten drei Namen),
+  bei Fehlern eine Fehlerzeile; Jetzt abgleichen; Gruppencode kopieren (Win32-Zwischenablage bzw.
+  `pbcopy`); Gruppencode eingeben …; WoW-Ordner wählen …; Protokoll öffnen; Mit Windows starten
+  (Häkchen; Mac: Bei Anmeldung starten); Beenden.
+- **Erster Start:** Ohne Code fragt ein Eingabedialog nach dem Code oder „Neuen erzeugen“ (der neue
+  Code wird gezeigt und gleich in die Zwischenablage kopiert). WoW-Ordner: gespeicherte
+  Konfiguration → `D:\Gaming\World of Warcraft\_forever_` → Registry
   (`HKLM\SOFTWARE\WOW6432Node\Blizzard Entertainment\World of Warcraft`, InstallPath) → übliche
-  Ordner auf allen Laufwerken → Ordner der exe → einmal fragen.
+  Ordner auf allen Laufwerken → Ordner der exe → Ordner-Auswahldialog. Abbrechen beendet die App.
+- **Autostart:** `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\GruppenStand = "<exe>"`
+  (kein Admin), beim ersten Start an, im Menü abschaltbar; bei jedem Start wird der Pfad
+  aufgefrischt (exe verschoben). Mac: LaunchAgent `~/Library/LaunchAgents/de.gruppenstand.companion.plist`.
+- **Nur eine Instanz:** benannter Mutex `Local\GruppenStandCompanion` (Mac: `flock` auf
+  `companion.lock`). Ein zweiter Start beendet sich still (Logzeile).
+- **Log:** `companion.log` neben der Konfiguration, höchstens 1 MB, dann nach `companion.log.1`
+  (eine alte Generation). Geschrieben werden Start/Ende, Uploads, neue Data.lua, Fehler und eine
+  Zeile, wenn sich die Zahl eigener Charaktere oder Freunde ändert.
 - Konfiguration: `%APPDATA%\GruppenStand\config.json` (bzw. `gruppenstand-config.json` neben der
-  exe, falls vorhanden). Schalter: `-once`, `-wow`, `-code`, `-server`, `-every`, `-newcode`, `-showcode`.
+  exe, falls vorhanden), Feld `autostart`. Schalter: `-console` (altes Konsolenfenster mit
+  Statuszeile), `-once`, `-wow`, `-code`, `-server`, `-every`, `-newcode`, `-showcode`.
 - Beobachtet die SavedVariables-Dateien alle 3 s (Änderungszeit + Größe, 2 s Wartezeit), holt die
-  Gruppe beim Start und alle 5 min. Eine Statuszeile: letzte Abfrage, Zahl eigener Charaktere und
-  Freunde, nächster Abgleich, letzter Fehler.
+  Gruppe beim Start und alle 5 min (nach Fehlern nach 1 min).
 
 ### 6.6 Tests
 - Server: `cd Companion/server && node --test test/` (6 Tests: Versionsregel, Validierung,
@@ -290,7 +309,8 @@ Eine Datei: `GruppenStand-App.exe` (Windows, Konsole) bzw. `GruppenStand-App-mac
   Vertauschen/Fremdgruppe, nachgebauter WoW-Ordner mit zwei Konten – eines ohne `db.own`, über
   den Charakterordner – und einem Freund, Gossip-Kopien werden nicht hochgeladen, Leerlauf schreibt
   nichts, Logout-Erkennung, verlorene SavedVariables, Selbstheilung nach verlorenem Schreibvorgang,
-  Server sieht keine Namen).
+  Server sieht keine Namen; ab 0.3.0 außerdem ICO/PNG-Symbol, Log-Rotation, Einzelinstanz,
+  Menütexte).
 - Addon: `test_core.lua` (+3: MergeExternal), `test_sim.lua` (+6: Daten der App beim Login, Fremde
   ignoriert, `db.own`, ohne App unverändert).
 - Ende-zu-Ende: `Companion/test_e2e.sh` (lokal mit `wrangler dev`) bzw.
@@ -302,8 +322,10 @@ Eine Datei: `GruppenStand-App.exe` (Windows, Konsole) bzw. `GruppenStand-App-mac
 - Im Spiel prüfen: ob Forever einen neuen Addon-Ordner erst nach Spielneustart erkennt (bei
   WeakAuras Companion ja) und ob GruppenStandData standardmäßig aktiv ist.
 - Die exe ist nicht signiert: SmartScreen warnt beim ersten Start („Trotzdem ausführen“).
-- Kein Infobereich-Symbol (würde cgo/Fremdpakete brauchen); Konsolenfenster mit Statuszeile.
-- Autostart mit Windows bzw. Start zusammen mit dem Launcher fehlt (Verknüpfung im Autostart-Ordner
-  reicht).
+- Tray, Dialoge, Zwischenablage, Mutex und Run-Schlüssel sind auf Windows nur gebaut und per
+  `GOOS=windows go vet` geprüft, nicht auf einem Windows-Rechner ausgeführt (der PC war belegt).
+  Auf dem Mac lief der Tray-Modus im Rauchtest (Start, Abgleich, zweiter Start beendet sich).
+- Die Mac-Binärdateien sind keine .app-Bundles; als Menüleisten-App laufen sie, aus dem Finder
+  öffnet macOS aber ein Terminal dazu. Hauptziel ist Windows.
 - KV ist eventuell konsistent; bei vielen gleichzeitigen Uploads wäre D1 oder ein Durable Object
   sauberer. Für eine Freundesgruppe reicht die Selbstheilung.
