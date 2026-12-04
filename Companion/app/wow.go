@@ -1,7 +1,7 @@
 package main
 
-// Everything about the WoW folder: finding it, reading Hearthbound's SavedVariables,
-// writing the HearthboundData addon.
+// Everything about the WoW folder: finding it, reading Questbond's SavedVariables,
+// writing the QuestbondData addon.
 
 import (
 	"bytes"
@@ -131,12 +131,34 @@ func Accounts(wow string) []Account {
 		if !e.IsDir() || strings.EqualFold(e.Name(), "SavedVariables") {
 			continue
 		}
-		out = append(out, Account{Name: e.Name(), SVPath: filepath.Join(base, e.Name(), "SavedVariables", "Hearthbound.lua")})
+		out = append(out, Account{Name: e.Name(), SVPath: filepath.Join(base, e.Name(), "SavedVariables", "Questbond.lua")})
 	}
 	return out
 }
 
-// Snapshot of one character in Hearthbound's wire format (Core.EncodeFull).
+// MigrateSavedVariables copies an account's Hearthbound.lua (the addon's name in 0.4-0.5) to
+// Questbond.lua once, renaming HearthboundDB to QuestbondDB, so the group list, the own
+// characters and the tracker position carry over. The client itself cannot do this: it only
+// loads Hearthbound.lua while the old Hearthbound addon is installed. Nothing happens if
+// Questbond.lua already exists; the old file stays. Returns true if it copied.
+func MigrateSavedVariables(acc Account) bool {
+	if _, err := os.Stat(acc.SVPath); err == nil || !os.IsNotExist(err) {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(acc.SVPath), "Hearthbound.lua"))
+	if err != nil {
+		return false
+	}
+	out := oldDBName.ReplaceAll(b, []byte("${1}QuestbondDB${2}"))
+	if string(out) == string(b) {
+		return false
+	}
+	return os.WriteFile(acc.SVPath, out, 0o644) == nil
+}
+
+var oldDBName = regexp.MustCompile(`(?m)^(\s*)HearthboundDB(\s*=)`)
+
+// Snapshot of one character in Questbond's wire format (Core.EncodeFull).
 type Snapshot struct {
 	Name string
 	V    int
@@ -188,7 +210,7 @@ func characterDirs(wow, account string) map[string]bool {
 	return out
 }
 
-// OwnSnapshots reads one account's Hearthbound.lua and returns the snapshots of the
+// OwnSnapshots reads one account's Questbond.lua and returns the snapshots of the
 // characters played on this account (db.own, written by the addon since 0.2.0, plus the
 // per-character folders as a fallback).
 func OwnSnapshots(wow string, acc Account) ([]Snapshot, error) {
@@ -200,7 +222,7 @@ func OwnSnapshots(wow string, acc Account) ([]Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	db, _ := vars["HearthboundDB"].(*Table)
+	db, _ := vars["QuestbondDB"].(*Table)
 	if db == nil {
 		return nil, nil
 	}
@@ -230,7 +252,7 @@ func OwnSnapshots(wow string, acc Account) ([]Snapshot, error) {
 }
 
 // ----------------------------------------------------------------------------------------
-// HearthboundData addon
+// QuestbondData addon
 // ----------------------------------------------------------------------------------------
 
 func findFolder(parent, name string) string {
@@ -246,7 +268,7 @@ func findFolder(parent, name string) string {
 var interfaceRe = regexp.MustCompile(`(?m)^##\s*Interface:\s*([0-9, ]+)`)
 
 func interfaceVersion(addons string) string {
-	b, err := os.ReadFile(filepath.Join(findFolder(addons, "Hearthbound"), "Hearthbound.toc"))
+	b, err := os.ReadFile(filepath.Join(findFolder(addons, "Questbond"), "Questbond.toc"))
 	if err == nil {
 		if m := interfaceRe.FindSubmatch(b); m != nil {
 			return strings.TrimSpace(string(m[1]))
@@ -256,7 +278,7 @@ func interfaceVersion(addons string) string {
 }
 
 func DataDir(wow string) string {
-	return findFolder(findFolder(findFolder(wow, "Interface"), "AddOns"), "HearthboundData")
+	return findFolder(findFolder(findFolder(wow, "Interface"), "AddOns"), "QuestbondData")
 }
 
 func writeIfChanged(path string, data []byte) (bool, error) {
@@ -278,8 +300,8 @@ func RenderData(snaps map[string]string, t time.Time) []byte {
 	}
 	sort.Strings(names)
 	var b bytes.Buffer
-	b.WriteString("-- Written by the Hearthbound Companion. Do not edit.\n")
-	fmt.Fprintf(&b, "HearthboundData = {\n  t = %d,\n  chars = {\n", t.Unix())
+	b.WriteString("-- Written by the Questbond Companion. Do not edit.\n")
+	fmt.Fprintf(&b, "QuestbondData = {\n  t = %d,\n  chars = {\n", t.Unix())
 	for _, n := range names {
 		fmt.Fprintf(&b, "    [%s] = %s,\n", LuaQuote(n), LuaQuote(snaps[n]))
 	}
@@ -298,11 +320,11 @@ func WriteData(wow string, snaps map[string]string, now time.Time) (bool, error)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false, err
 	}
-	toc := fmt.Sprintf("## Interface: %s\n## Title: Hearthbound Data\n"+
-		"## Notes: Written by the Hearthbound Companion. Friends' quest progress for Hearthbound.\n"+
-		"## Notes-deDE: Wird von Hearthbound Companion geschrieben. Quest-Stände der Freunde für Hearthbound.\n"+
+	toc := fmt.Sprintf("## Interface: %s\n## Title: Questbond Data\n"+
+		"## Notes: Written by the Questbond Companion. Friends' quest progress for Questbond.\n"+
+		"## Notes-deDE: Wird von Questbond Companion geschrieben. Quest-Stände der Freunde für Questbond.\n"+
 		"## Author: Bibi\n## Version: %s\n## DefaultState: Enabled\nData.lua\n", interfaceVersion(addons), Version)
-	if _, err := writeIfChanged(filepath.Join(dir, "HearthboundData.toc"), []byte(toc)); err != nil {
+	if _, err := writeIfChanged(filepath.Join(dir, "QuestbondData.toc"), []byte(toc)); err != nil {
 		return false, err
 	}
 	path := filepath.Join(dir, "Data.lua")

@@ -13,7 +13,7 @@ import (
 )
 
 const autostartLabel = "Bei Anmeldung starten"
-const agentLabel = "de.hearthbound.companion"
+const agentLabel = "de.questbond.companion"
 
 var lockFile *os.File
 
@@ -37,10 +37,11 @@ func agentPath() string {
 	return filepath.Join(home, "Library", "LaunchAgents", agentLabel+".plist")
 }
 
-// oldAgentPath: LaunchAgent of the app's old name (GruppenStand, up to 0.3.1).
-func oldAgentPath() string {
+// oldAgentPaths: LaunchAgents of the app's old names (Hearthbound 0.4.x, GruppenStand up to 0.3.1).
+func oldAgentPaths() []string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Library", "LaunchAgents", "de.gruppenstand.companion.plist")
+	dir := filepath.Join(home, "Library", "LaunchAgents")
+	return []string{filepath.Join(dir, "de.hearthbound.companion.plist"), filepath.Join(dir, "de.gruppenstand.companion.plist")}
 }
 
 func xmlEscape(s string) string {
@@ -52,7 +53,9 @@ func SetAutostart(enable bool, exe string) error {
 	if runtime.GOOS != "darwin" {
 		return nil
 	}
-	_ = os.Remove(oldAgentPath())
+	for _, p := range oldAgentPaths() {
+		_ = os.Remove(p)
+	}
 	if !enable {
 		if err := os.Remove(agentPath()); err != nil && !os.IsNotExist(err) {
 			return err

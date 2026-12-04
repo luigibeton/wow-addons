@@ -8,7 +8,7 @@ local Core, Q = ns.Core, ns.Quests
 local Comm = {}
 ns.Comm = Comm
 
-Comm.PREFIX = "Hearthbound1"
+Comm.PREFIX = "Questbond1"
 local BURST, REFILL = 8, 1.0           -- messages, seconds per message
 local OFFLINE_RETRY = 300              -- seconds before probing an offline friend again
 local open = Q.open
@@ -191,6 +191,6 @@ function Comm.OnAddonMessage(prefix, text, channel, sender)
   local msg = Core.Join(buffers, who, text)
   if msg then
     local ok, err = pcall(handle, who, msg)
-    if not ok and ns.debug then print("Hearthbound: " .. tostring(err)) end
+    if not ok and ns.debug then print("Questbond: " .. tostring(err)) end
   end
 end

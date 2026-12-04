@@ -1,7 +1,7 @@
 ## Interface: 16001
-## Title: Hearthbound Data
-## Notes: Written by the Hearthbound Companion. Friends' quest progress for Hearthbound.
-## Notes-deDE: Wird von Hearthbound Companion geschrieben. Quest-Stände der Freunde für Hearthbound.
+## Title: Questbond Data
+## Notes: Written by the Questbond Companion. Friends' quest progress for Questbond.
+## Notes-deDE: Wird von Questbond Companion geschrieben. Quest-Stände der Freunde für Questbond.
 ## Author: Bibi
 ## Version: 0.4.0
 ## DefaultState: Enabled

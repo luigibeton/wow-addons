@@ -1,6 +1,6 @@
 # Addons: Lua tests, then the BigWigs packager per addon.
 # - push to main / pull request: tests + dry-run package (-d, no upload), zip as workflow artifact.
-# - tag hearthbound-vX.Y.Z / tanklist-vX.Y.Z: tests, checks, package and upload to CurseForge.
+# - tag questbond-vX.Y.Z / tanklist-vX.Y.Z: tests, checks, package and upload to CurseForge.
 #   Needs the repository secret CF_API_KEY and "## X-Curse-Project-ID: <id>" in the addon's TOC.
 # Packager >= 2.7 knows WoW Forever: Interface 16xxx -> game type "forever" (CurseForge type 88568).
 name: Addons
@@ -8,7 +8,7 @@ name: Addons
 on:
   push:
     branches: [main]
-    tags: ['hearthbound-v*', 'tanklist-v*']
+    tags: ['questbond-v*', 'tanklist-v*']
   pull_request:
   workflow_dispatch:
 
@@ -22,8 +22,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install LuaJIT (Lua 5.1 like the WoW client)
         run: sudo apt-get update -q && sudo apt-get install -y -q luajit
-      - name: Hearthbound tests
-        working-directory: Hearthbound
+      - name: Questbond tests
+        working-directory: Questbond
         run: luajit tests/test_core.lua && luajit tests/test_sim.lua
       - name: TankList tests
         run: luajit TankList/tests/test_logic.lua TankList/TankList.lua TankList
@@ -35,8 +35,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - addon: Hearthbound
-            prefix: hearthbound-v
+          - addon: Questbond
+            prefix: questbond-v
           - addon: TankList
             prefix: tanklist-v
     env:

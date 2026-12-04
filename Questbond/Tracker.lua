@@ -1,7 +1,7 @@
 -- Tracker: a small, always visible list in the style of the quest tracker. It shows the
 -- quests of the CURRENT zone that all other group members (with a known state) have
 -- completed and I have not; with Questie only those I can do now. Optional: "at least one
--- has it". Movable (position saved), lockable, collapsible, right-click menu, /hb tracker.
+-- has it". Movable (position saved), lockable, collapsible, right-click menu, /qb tracker.
 -- Never rebuilt in combat: changes wait for PLAYER_REGEN_ENABLED.
 local _, ns = ...
 local Core, Q, L = ns.Core, ns.Quests, ns.L
@@ -122,7 +122,7 @@ local function rowLeave() if GameTooltip then GameTooltip:Hide() end end
 function T.Menu(owner)
   if not (MenuUtil and MenuUtil.CreateContextMenu) then ns.Print(L.TR_HELP); return end
   MenuUtil.CreateContextMenu(owner, function(_, root)
-    root:CreateTitle("Hearthbound")
+    root:CreateTitle("Questbond")
     root:CreateCheckbox(L.TR_LOCK, function() return cfg().locked end, function() cfg().locked = not cfg().locked end)
     root:CreateCheckbox(L.TR_COLLAPSE, function() return cfg().collapsed end, function() T.SetCollapsed(not cfg().collapsed) end)
     root:CreateRadio(L.TR_MODE_ALL, function() return cfg().mode == "all" end, function() T.SetMode("all") end)
@@ -136,7 +136,7 @@ local function startMove() if not cfg().locked then frame:StartMoving() end end
 local function stopMove() frame:StopMovingOrSizing(); savePosition() end
 
 local function build()
-  frame = CreateFrame("Frame", "HearthboundTracker", UIParent)
+  frame = CreateFrame("Frame", "QuestbondTracker", UIParent)
   frame:SetSize(WIDTH, HEADER_H)
   frame:SetFrameStrata("LOW")
   frame:SetMovable(true)
@@ -265,7 +265,7 @@ function T.Init(db)
   T.Refresh()
 end
 
--- /hb tracker [on|off|lock|unlock|all|any|empty|reset]
+-- /qb tracker [on|off|lock|unlock|all|any|empty|reset]
 function T.Slash(arg)
   arg = (arg or ""):lower()
   local c = cfg()

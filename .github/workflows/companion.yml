@@ -1,4 +1,4 @@
-# Hearthbound Companion (desktop app): tests on every push / PR,
+# Questbond Companion (desktop app): tests on every push / PR,
 # tag companion-vX.Y.Z builds Windows and macOS binaries and attaches them to a GitHub release.
 name: Companion
 
@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
     tags: ['companion-v*']
-    paths-ignore: ['Hearthbound/**', 'TankList/**']
+    paths-ignore: ['Questbond/**', 'TankList/**']
   pull_request:
   workflow_dispatch:
 
@@ -34,7 +34,7 @@ jobs:
       - name: Lua tests (addon side of the sync)
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q luajit
-          cd Hearthbound && luajit tests/test_core.lua && luajit tests/test_sim.lua
+          cd Questbond && luajit tests/test_core.lua && luajit tests/test_sim.lua
 
   check-version:
     if: startsWith(github.ref, 'refs/tags/companion-v')
@@ -59,12 +59,12 @@ jobs:
         with:
           go-version-file: Companion/app/go.mod
           cache-dependency-path: Companion/app/go.sum
-      - name: Build Hearthbound.exe (GUI, no console; icon from rsrc_windows_amd64.syso)
+      - name: Build Questbond.exe (GUI, no console; icon from rsrc_windows_amd64.syso)
         working-directory: Companion/app
         env: { GOOS: windows, GOARCH: amd64, CGO_ENABLED: '0' }
-        run: go build -trimpath -ldflags "-H=windowsgui -s -w" -o "$RUNNER_TEMP/out/Hearthbound.exe" .
+        run: go build -trimpath -ldflags "-H=windowsgui -s -w" -o "$RUNNER_TEMP/out/Questbond.exe" .
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: '${{ runner.temp }}/out/Hearthbound.exe', if-no-files-found: error }
+        with: { name: windows, path: '${{ runner.temp }}/out/Questbond.exe', if-no-files-found: error }
 
   build-mac:
     needs: [test, check-version]
@@ -83,11 +83,11 @@ jobs:
           for a in arm64 amd64; do
             CGO_ENABLED=1 GOOS=darwin GOARCH=$a go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/hb-$a" .
           done
-          lipo -create -output "$RUNNER_TEMP/out/Hearthbound-mac" "$RUNNER_TEMP/hb-arm64" "$RUNNER_TEMP/hb-amd64"
-          lipo -info "$RUNNER_TEMP/out/Hearthbound-mac"
-          cd "$RUNNER_TEMP/out" && zip -9 Hearthbound-mac.zip Hearthbound-mac && rm Hearthbound-mac
+          lipo -create -output "$RUNNER_TEMP/out/Questbond-mac" "$RUNNER_TEMP/hb-arm64" "$RUNNER_TEMP/hb-amd64"
+          lipo -info "$RUNNER_TEMP/out/Questbond-mac"
+          cd "$RUNNER_TEMP/out" && zip -9 Questbond-mac.zip Questbond-mac && rm Questbond-mac
       - uses: actions/upload-artifact@v4
-        with: { name: mac, path: '${{ runner.temp }}/out/Hearthbound-mac.zip', if-no-files-found: error }
+        with: { name: mac, path: '${{ runner.temp }}/out/Questbond-mac.zip', if-no-files-found: error }
 
   release:
     if: startsWith(github.ref, 'refs/tags/companion-v')
@@ -106,12 +106,12 @@ jobs:
           ver="${GITHUB_REF_NAME#companion-v}"
           cp Companion/ANLEITUNG.txt dist/ANLEITUNG.txt
           cat > notes.md <<NOTES
-          Hearthbound Companion $ver – optional desktop app for the WoW Forever addon Hearthbound.
+          Questbond Companion $ver – optional desktop app for the WoW Forever addon Questbond.
 
-          - Windows: \`Hearthbound.exe\` (unsigned: "More info" → "Run anyway").
-          - macOS: \`Hearthbound-mac.zip\` (Apple Silicon + Intel; unsigned: right-click → Open).
+          - Windows: \`Questbond.exe\` (unsigned: "More info" → "Run anyway").
+          - macOS: \`Questbond-mac.zip\` (Apple Silicon + Intel; unsigned: right-click → Open).
           - Anleitung / instructions: \`ANLEITUNG.txt\`.
 
           The addon itself is on CurseForge; this app is not needed to use it.
           NOTES
-          gh release create "$GITHUB_REF_NAME" dist/* --title "Hearthbound Companion $ver" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Questbond Companion $ver" --notes-file notes.md

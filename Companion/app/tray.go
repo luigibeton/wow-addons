@@ -18,7 +18,7 @@ import (
 	"github.com/ncruces/zenity"
 )
 
-const dlgTitle = "Hearthbound Companion"
+const dlgTitle = "Questbond Companion"
 
 // askCode shows the code dialog. Returns the normalized code, or ok=false on cancel.
 func askCode() (string, bool) {
@@ -163,7 +163,7 @@ func (t *tray) update(f func(c *Config)) {
 
 func (t *tray) onReady() {
 	systray.SetIcon(TrayIcon())
-	systray.SetTooltip("Hearthbound Companion")
+	systray.SetTooltip("Questbond Companion")
 	t.mUp = systray.AddMenuItem("Zuletzt hochgeladen: –", "")
 	t.mFetch = systray.AddMenuItem("Zuletzt geholt: –", "")
 	t.mFriends = systray.AddMenuItem("Freunde: –", "")
@@ -346,7 +346,7 @@ func (t *tray) render(e *Engine) {
 	t.mUp.SetTitle("Zuletzt hochgeladen: " + when(e.LastUp))
 	t.mFetch.SetTitle("Zuletzt geholt: " + when(e.LastSync))
 	t.mFriends.SetTitle(friendsLine(e.Friends))
-	tip := fmt.Sprintf("Hearthbound – %d Freunde, geholt %s", len(e.Friends), when(e.LastSync))
+	tip := fmt.Sprintf("Questbond – %d Freunde, geholt %s", len(e.Friends), when(e.LastSync))
 	if e.LastErr != "" {
 		msg := e.LastErr
 		if len(msg) > 70 {
@@ -354,7 +354,7 @@ func (t *tray) render(e *Engine) {
 		}
 		t.mErr.SetTitle("Fehler: " + msg)
 		t.mErr.Show()
-		tip = "Hearthbound – Fehler beim Abgleich"
+		tip = "Questbond – Fehler beim Abgleich"
 	} else {
 		t.mErr.Hide()
 	}

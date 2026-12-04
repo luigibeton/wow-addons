@@ -1,8 +1,8 @@
 -- End-to-end helper: one play session of one character in a fake WoW folder.
--- Loads Hearthbound with the SavedVariables (and HearthboundData if the companion app
+-- Loads Questbond with the SavedVariables (and QuestbondData if the companion app
 -- wrote it), logs in, plays for 20 simulated seconds, prints what it knows, and writes the
 -- SavedVariables back like the client does at logout. Nobody else is online: whispers go
--- nowhere. Run from the Hearthbound folder:
+-- nowhere. Run from the Questbond folder:
 --   lua tests/e2e_play.lua <wowdir> <account> <Name> <Realm> <firstQuest> <lastQuest> [member,...]
 -- WoW Forever: Name "Luigi Beton" and Realm "-" (the client reports no realm).
 local wow, account, name, realm, q1, q2, members = ...
@@ -13,8 +13,8 @@ first = first or name
 local FILES = {"Locales.lua", "Core.lua", "Quests.lua", "Comm.lua", "Main.lua", "UI.lua", "Tracker.lua"}
 local sep = package.config:sub(1, 1)
 local svDir = table.concat({wow, "WTF", "Account", account, "SavedVariables"}, sep)
-local svPath = svDir .. sep .. "Hearthbound.lua"
-local dataPath = table.concat({wow, "Interface", "AddOns", "HearthboundData", "Data.lua"}, sep)
+local svPath = svDir .. sep .. "Questbond.lua"
+local dataPath = table.concat({wow, "Interface", "AddOns", "QuestbondData", "Data.lua"}, sep)
 
 local clock, timers, frames = 0, {}, {}
 local function noopObj()
@@ -67,7 +67,7 @@ env.C_Timer = {
   NewTicker = function(d, fn) local t = {at = clock + d, every = d, fn = fn}; t.Cancel = function() t.dead = true end; timers[#timers + 1] = t; return t end,
 }
 
--- The client loads SavedVariables and all addons (HearthboundData first: OptionalDeps).
+-- The client loads SavedVariables and all addons (QuestbondData first: OptionalDeps).
 local function loadInto(path)
   local f = io.open(path, "r")
   if not f then return false end
@@ -76,14 +76,14 @@ local function loadInto(path)
   return true
 end
 loadInto(svPath)
-print(name .. ": HearthboundData " .. (loadInto(dataPath) and "geladen" or "fehlt"))
+print(name .. ": QuestbondData " .. (loadInto(dataPath) and "geladen" or "fehlt"))
 local ns = {}
-for _, file in ipairs(FILES) do assert(loadfile(file, "t", env))("Hearthbound", ns) end
+for _, file in ipairs(FILES) do assert(loadfile(file, "t", env))("Questbond", ns) end
 for _, fr in ipairs(frames) do
   local ev, h = rawget(fr, "_events"), rawget(fr, "_OnEvent")
   if ev and ev.PLAYER_LOGIN and h then h(fr, "PLAYER_LOGIN") end
 end
-for m in (members or ""):gmatch("[^,]+") do env.SlashCmdList.HEARTHBOUND("add " .. m) end
+for m in (members or ""):gmatch("[^,]+") do env.SlashCmdList.QUESTBOND("add " .. m) end
 for _ = 1, 80 do
   clock = clock + 0.25
   for _, t in ipairs(timers) do
@@ -120,7 +120,7 @@ local function ser(v, indent, out)
   elseif t == "string" then out[#out + 1] = string.format("%q", v)
   else out[#out + 1] = tostring(v) end
 end
-local out = {"\nHearthboundDB = "}
+local out = {"\nQuestbondDB = "}
 ser(ns.db, "", out)
 out[#out + 1] = "\n"
 os.execute('mkdir -p "' .. svDir .. '"')

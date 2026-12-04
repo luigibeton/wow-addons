@@ -1,5 +1,5 @@
 -- Simulation: loads the whole addon into three fake WoW clients and lets them talk over a
--- fake whisper bus. Run from the Hearthbound folder: lua tests/test_sim.lua  (Lua 5.2+)
+-- fake whisper bus. Run from the Questbond folder: lua tests/test_sim.lua  (Lua 5.2+)
 local FILES = {"Locales.lua", "Core.lua", "Quests.lua", "Comm.lua", "Main.lua", "UI.lua", "Tracker.lua"}
 
 local clock = 0
@@ -31,8 +31,9 @@ local function newClient(name, realm, quests, opts)
   env._G = env
   env.GetLocale = function() return opts.locale or "enUS" end
   env.date = os.date
-  env.HearthboundData = opts.data          -- companion app data (HearthboundData addon)
-  env.HearthboundDB = opts.db              -- SavedVariables from an earlier session
+  env.QuestbondData = opts.data          -- companion app data (QuestbondData addon)
+  env.QuestbondDB = opts.db              -- SavedVariables from an earlier session
+  env.HearthboundDB = opts.olddb         -- old addon name, only set if Hearthbound is still loaded
   env.issecretvalue = function() return false end
   env.GetTime = function() return clock end
   env.time = function() return 1700000000 + math.floor(clock) end
@@ -99,7 +100,7 @@ local function newClient(name, realm, quests, opts)
   local ns = {}
   for _, file in ipairs(FILES) do
     local chunk = assert(loadfile(file, "t", env))
-    chunk("Hearthbound", ns)
+    chunk("Questbond", ns)
   end
   c.ns = ns
   -- deliver PLAYER_LOGIN
@@ -113,7 +114,7 @@ local function newClient(name, realm, quests, opts)
 end
 
 local function fire(c, ev, ...) rawget(c.eventFrame, "_OnEvent")(c.eventFrame, ev, ...) end
-local function slash(c, text) c.env.SlashCmdList.HEARTHBOUND(text) end
+local function slash(c, text) c.env.SlashCmdList.QUESTBOND(text) end
 
 local function step(dt)
   clock = clock + dt
@@ -218,11 +219,11 @@ local ok, err = pcall(slash, A, "")
 check("window toggles: " .. tostring(err), ok)
 ok, err = pcall(A.ns.UI.Refresh)
 check("window refresh: " .. tostring(err), ok)
-check("slash /hb with alias /gs", A.env.SLASH_HEARTHBOUND1 == "/hb" and A.env.SLASH_HEARTHBOUND2 == "/gs")
-check("German texts", A.ns.L.YOU == "du" and B.ns.L.YOU == "you" and A.ns.L.TITLE == "Hearthbound")
+check("slash /qb with aliases /hb, /gs", A.env.SLASH_QUESTBOND1 == "/qb" and A.env.SLASH_QUESTBOND2 == "/hb" and A.env.SLASH_QUESTBOND3 == "/gs")
+check("German texts", A.ns.L.YOU == "du" and B.ns.L.YOU == "you" and A.ns.L.TITLE == "Questbond")
 
 -- Companion app: Dora was never online with Anna. The app put Anna's state into
--- HearthboundData; at login Dora merges it (only because Anna is on her list).
+-- QuestbondData; at login Dora merges it (only because Anna is on her list).
 online["Anna-Realm"] = false
 local annaWire = A.ns.Core.EncodeFull("Anna-Realm", A.ns.db.chars["Anna-Realm"])
 local xenoWire = X.ns.Core.EncodeFull("Xeno-Realm", X.ns.db.chars["Xeno-Realm"])
@@ -236,6 +237,14 @@ run(30)
 check("D still has A after a gossip round with A offline", D.ns.db.chars["Anna-Realm"].v == A.ns.db.chars["Anna-Realm"].v)
 check("app data message printed", table.concat(D.printed, "\n"):find("Companion app %(2023%-11%-1%d %d%d:%d%d%): states updated: 1%.") ~= nil)
 check("B without app has no companion info", B.ns.companion == nil)
+
+-- Renamed from Hearthbound: its SavedVariables are copied once if that addon is still loaded.
+local oldDB = {members = {["Anna-Realm"] = true}, tracker = {pos = {"TOP", 1, 2}}}
+local E = newClient("Emil", "Realm", set(1, 3), {olddb = oldDB})
+check("E took over HearthboundDB", E.ns.db.members["Anna-Realm"] == true and E.ns.db.tracker.pos[2] == 1)
+check("E copied it (no shared table)", E.env.QuestbondDB ~= oldDB and oldDB.chars == nil)
+local F = newClient("Finn", "Realm", set(1, 3), {db = {members = {}}, olddb = oldDB})
+check("F keeps its own QuestbondDB", F.ns.db.members["Anna-Realm"] == nil)
 
 -------------------------------------------------------------------------------------------
 -- WoW Forever names: "First Surname", realm APIs return "", senders carry no realm.
@@ -277,10 +286,10 @@ check("migration chat lines", said:find("Luigi%-Beton %-> Luigi Beton") and said
 local function copy(t) if type(t) ~= "table" then return t end local r = {} for k, v in pairs(t) do r[k] = copy(v) end return r end
 local S3 = newClient("Schoten", "", set(1, 3), {surname = "Oliver3", db = copy(old)})
 check("migration runs once", not table.concat(S3.printed, "\n"):find("repaired"))
--- /hb clear keeps own characters, empties list and friends
+-- /qb clear keeps own characters, empties list and friends
 slash(S2, "clear")
 check("clear", next(old.members) == nil and old.chars["Luigi Beton"] == nil and old.chars["Schoten Olivia"] ~= nil)
--- /hb remove with any spelling
+-- /qb remove with any spelling
 slash(L1, "remove schoten-oliver")
 check("remove with folder spelling", L1.ns.db.members["Schoten Oliver"] == nil and L1.ns.db.chars["Schoten Oliver"] == nil)
 

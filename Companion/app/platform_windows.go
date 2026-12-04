@@ -13,8 +13,11 @@ import (
 )
 
 const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
-const runValue = "Hearthbound"
-const oldRunValue = "GruppenStand" // the app's name up to 0.3.1
+const runValue = "Questbond"
+
+// Run entries of the app's old names (Hearthbound 0.4.x, GruppenStand up to 0.3.1).
+var oldRunValues = []string{"Hearthbound", "GruppenStand"}
+
 const autostartLabel = "Mit Windows starten"
 
 var instanceMutex windows.Handle
@@ -25,7 +28,7 @@ var lockFile *os.File
 // SingleInstance returns false if another copy is already running (named mutex per user
 // session; released by Windows when the process ends).
 func SingleInstance(string) bool {
-	h, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(`Local\HearthboundCompanion`))
+	h, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(`Local\QuestbondCompanion`))
 	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 		if h != 0 {
 			windows.CloseHandle(h)
@@ -36,16 +39,18 @@ func SingleInstance(string) bool {
 	return true
 }
 
-// SetAutostart writes or removes HKCU\...\Run\Hearthbound (no admin rights needed).
+// SetAutostart writes or removes HKCU\...\Run\Questbond (no admin rights needed).
 func SetAutostart(enable bool, exe string) error {
 	k, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.SET_VALUE|registry.QUERY_VALUE)
 	if err != nil {
 		return err
 	}
 	defer k.Close()
-	// Remove the entry of the old GruppenStand app (it pointed to GruppenStand-App.exe).
-	if err := k.DeleteValue(oldRunValue); err != nil && !errors.Is(err, registry.ErrNotExist) {
-		return err
+	// Remove the entries of the old names (they pointed to Hearthbound.exe / GruppenStand-App.exe).
+	for _, old := range oldRunValues {
+		if err := k.DeleteValue(old); err != nil && !errors.Is(err, registry.ErrNotExist) {
+			return err
+		}
 	}
 	if !enable {
 		if err := k.DeleteValue(runValue); err != nil && !errors.Is(err, registry.ErrNotExist) {

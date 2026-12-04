@@ -441,3 +441,38 @@ anderen aus der Gruppe schon haben, aber man selber nicht“. Datei `Tracker.lua
 - **Offen:** im Spiel prüfen, dass `MenuUtil` auf Forever vorhanden ist (sonst Hinweis auf
   `/hb tracker`), wie die Kopfzeile neben Questies Tracker aussieht, und ob Questies Journey sich
   per Klick öffnet.
+
+## 9. Umbenennung in Questbond (0.6.0, App 0.5.0)
+Owner-Entscheidung 04.12.: auf CurseForge war „Hearthbound“ belegt, daher überall **Questbond**
+(Addon, App **Questbond Companion**, Paket). Befehl `/qb`, Aliasse `/hb`, `/gs`, `/questbond`.
+CurseForge-Projekt 1852194 (`## X-Curse-Project-ID` in der TOC), Tag `questbond-vX.Y.Z`.
+
+| Was | vorher | jetzt |
+|---|---|---|
+| Addon-Ordner | `Hearthbound`, `HearthboundData` | `Questbond`, `QuestbondData` |
+| SavedVariables / Globale | `HearthboundDB`, `HearthboundData`, `HearthboundFrame`, `HearthboundTracker` | `QuestbondDB`, `QuestbondData`, `QuestbondFrame`, `QuestbondTracker` |
+| Addon-Präfix | `Hearthbound1` | `Questbond1` |
+| exe / Mac | `Hearthbound.exe`, `Hearthbound-mac.zip` | `Questbond.exe`, `Questbond-mac.zip` |
+| Konfiguration, Log | `%APPDATA%\Hearthbound\` | `%APPDATA%\Questbond\` (Übernahme beim ersten Start aus Hearthbound, sonst aus GruppenStand; portabel `questbond-config.json`) |
+| Mutex | `Local\HearthboundCompanion` | `Local\QuestbondCompanion` |
+| Autostart | `HKCU\…\Run\Hearthbound` | `HKCU\…\Run\Questbond` (Einträge `Hearthbound` und `GruppenStand` werden bei jedem Start entfernt); Mac `de.questbond.companion` (alte LaunchAgents werden gelöscht) |
+
+**Bewusst nicht umbenannt:** Worker `gruppenstand-sync` (URL, KV) und HKDF-Salt
+`GruppenStand/sync/v1`, damit Gruppencodes und Daten gültig bleiben.
+
+**SavedVariables übernehmen – was geht und was nicht:** SavedVariables gehören zum Addon. Der
+Client lädt `WTF/Account/<Konto>/SavedVariables/Hearthbound.lua` nur, solange das Addon
+Hearthbound installiert und aktiv ist. Ohne den alten Ordner kommt das Addon Questbond an diese
+Daten **nicht** heran (eine Zeile `## SavedVariables: HearthboundDB` in Questbond.toc hilft nicht:
+sie würde aus `Questbond.lua` lesen). Deshalb zwei Wege:
+1. **Addon** (`Main.lua init`): Ist `HearthboundDB` beim Login vorhanden (Hearthbound noch
+   geladen) und `QuestbondDB` leer, wird es einmal tief kopiert. Test in `test_sim.lua`.
+2. **App** (`wow.go MigrateSavedVariables`, bei jedem Abgleich je Konto): Fehlt `Questbond.lua`
+   und gibt es `Hearthbound.lua`, schreibt die App eine Kopie mit `QuestbondDB = …`. Wirkt nur,
+   wenn die App **vor dem ersten Login mit Questbond** läuft; hat der Client `Questbond.lua` schon
+   angelegt, wird nichts überschrieben (dann Freunde neu mit `/qb add` eintragen; ihre Stände
+   kommen über App oder Gossip zurück). Läuft das Spiel mit geladenem Questbond, überschreibt der
+   Client die Kopie beim Ausloggen. Test in `app_test.go`.
+Eigene Charaktere und Tracker-Position hängen ebenfalls an der Datei; die Freundesstände selbst
+kommen ohnehin wieder. Wegen des neuen Präfixes sprechen 0.5 und 0.6 im Spiel nicht miteinander
+per Whisper; über die App schon. Alte Ordner müssen gelöscht werden, sonst laufen beide Addons.

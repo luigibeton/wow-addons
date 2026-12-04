@@ -1,5 +1,5 @@
--- Written by the Hearthbound Companion. Empty until the app has run once.
-HearthboundData = {
+-- Written by the Questbond Companion. Empty until the app has run once.
+QuestbondData = {
   t = 0,
   chars = {
   },

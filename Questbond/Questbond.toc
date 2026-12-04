@@ -1,11 +1,12 @@
 ## Interface: 16001
-## Title: Hearthbound
+## Title: Questbond
 ## Notes: Quest progress of your friend group: who did which quest, where everyone is, what to catch up together.
 ## Notes-deDE: Quest-Stand deiner Freundesgruppe: wer hat welche Quest, wo steht wer, was holt man gemeinsam nach.
 ## Author: Bibi
-## Version: 0.5.0
-## OptionalDeps: QuestieDB, Questie, HearthboundData
-## SavedVariables: HearthboundDB
+## Version: 0.6.0
+## X-Curse-Project-ID: 1852194
+## OptionalDeps: QuestieDB, Questie, QuestbondData
+## SavedVariables: QuestbondDB
 Locales.lua
 Core.lua
 Quests.lua

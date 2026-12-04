@@ -1,7 +1,7 @@
 # BigWigs packager (https://github.com/BigWigsMods/packager), run from .github/workflows/addons.yml
-# with -t Hearthbound. HearthboundData is not part of the package: the Hearthbound Companion app
+# with -t Questbond. QuestbondData is not part of the package: the Questbond Companion app
 # writes that folder itself (same pattern as WeakAuras Companion / WeakAurasCompanion).
-package-as: Hearthbound
+package-as: Questbond
 
 manual-changelog:
   filename: CHANGELOG.md

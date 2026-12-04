@@ -1,12 +1,17 @@
-Hearthbound + Hearthbound Companion (Addon 0.5.0, App 0.4.0)
+Questbond + Questbond Companion (Addon 0.6.0, App 0.5.0)
+Addon: https://www.curseforge.com/wow/addons/questbond
 
-Wer GruppenStand schon hatte: alte Ordner GruppenStand und GruppenStandData löschen, alte App beenden.
-If you had GruppenStand before: delete the old folders GruppenStand and GruppenStandData, quit the old app.
+Wer Hearthbound oder GruppenStand schon hatte: alte Ordner Hearthbound, HearthboundData, GruppenStand,
+GruppenStandData löschen und die alte App (Hearthbound.exe / GruppenStand-App.exe) beenden. Gruppencode,
+WoW-Ordner, Autostart und deine Gruppenliste übernimmt Questbond.exe beim ersten Start.
+If you had Hearthbound or GruppenStand before: delete the old folders Hearthbound, HearthboundData,
+GruppenStand, GruppenStandData and quit the old app (Hearthbound.exe / GruppenStand-App.exe). Questbond.exe
+takes over the group code, WoW folder, autostart and your group list at its first start.
 
 DEUTSCH
-1. Addon Hearthbound installieren (CurseForge oder Ordner Hearthbound nach
-   ...\World of Warcraft\_forever_\Interface\AddOns kopieren). Den Ordner HearthboundData legt die App selbst an.
-2. Hearthbound.exe irgendwohin legen (z. B. D:\Hearthbound) und doppelklicken. Warnt Windows
+1. Addon Questbond installieren (CurseForge oder Ordner Questbond nach
+   ...\World of Warcraft\_forever_\Interface\AddOns kopieren). Den Ordner QuestbondData legt die App selbst an.
+2. Questbond.exe irgendwohin legen (z. B. D:\Questbond) und doppelklicken. Warnt Windows
    („Unbekannter Herausgeber“): „Weitere Informationen“ → „Trotzdem ausführen“.
 3. Ein kleines Fenster fragt nach dem Gruppencode: den Code eintragen, den du bekommen hast. Wer die
    Gruppe anlegt, klickt „Neuen erzeugen“; der Code landet in der Zwischenablage, nur an Freunde schicken.
@@ -16,13 +21,13 @@ DEUTSCH
    Gruppencode kopieren/eingeben, „Mit Windows starten“ an/aus, Beenden.
 5. Nach dem Ausloggen (oder /reload) lädt sie deinen Stand hoch, alle 5 Minuten holt sie die Stände der
    Freunde. Im Spiel sichtbar nach dem nächsten Login oder /reload. Beim allerersten Mal WoW neu starten.
-6. Im Spiel jeden Freund eintragen: /hb add Vorname Nachname (z. B. /hb add Luigi Beton). Die App
+6. Im Spiel jeden Freund eintragen: /qb add Vorname Nachname (z. B. /qb add Luigi Beton). Die App
    ändert deine Liste nicht. Alte, falsch gespeicherte Einträge repariert das Addon beim Login.
 
 ENGLISH
-1. Install the Hearthbound addon (CurseForge, or copy the folder Hearthbound to
-   ...\World of Warcraft\_forever_\Interface\AddOns). The app creates the HearthboundData folder itself.
-2. Put Hearthbound.exe anywhere (e.g. D:\Hearthbound) and double-click it. If Windows warns
+1. Install the Questbond addon (CurseForge, or copy the folder Questbond to
+   ...\World of Warcraft\_forever_\Interface\AddOns). The app creates the QuestbondData folder itself.
+2. Put Questbond.exe anywhere (e.g. D:\Questbond) and double-click it. If Windows warns
    ("unknown publisher"): "More info" → "Run anyway".
 3. A small window asks for the group code: enter the code you were given. Whoever sets up the group
    clicks "Neuen erzeugen" (create new); the code is copied to the clipboard, send it to friends only.
@@ -32,5 +37,5 @@ ENGLISH
    Windows on/off, quit ("Beenden").
 5. After logout (or /reload) it uploads your progress; every 5 minutes it fetches your friends'. You
    see them in game after the next login or /reload. Restart WoW once the very first time.
-6. In game, add each friend: /hb add First Surname (e.g. /hb add Luigi Beton). The app does not
+6. In game, add each friend: /qb add First Surname (e.g. /qb add Luigi Beton). The app does not
    change your list. Old, wrongly stored entries are repaired by the addon at login.

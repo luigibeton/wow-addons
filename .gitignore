@@ -1,4 +1,4 @@
 node_modules/
 .wrangler/
-Companion/app/hearthbound-companion
+Companion/app/questbond-companion
 .release/

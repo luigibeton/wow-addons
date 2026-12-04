@@ -1,4 +1,4 @@
-module hearthbound-companion
+module questbond-companion
 
 go 1.26.0
 

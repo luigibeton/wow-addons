@@ -1,5 +1,5 @@
--- Hearthbound: who of your friends has done which quest, where they are, what to catch up.
--- Only characters on your own group list (/hb add) are synced, stored, relayed and shown.
+-- Questbond: who of your friends has done which quest, where they are, what to catch up.
+-- Only characters on your own group list (/qb add) are synced, stored, relayed and shown.
 local addonName, ns = ...
 local Core, Q, Comm, L = ns.Core, ns.Quests, ns.Comm, ns.L
 
@@ -7,7 +7,7 @@ local GOSSIP_EVERY = 120   -- seconds between digest rounds to online friends
 local f = CreateFrame("Frame")
 local db
 
-local function msg(text) print("|cff7fb8d8Hearthbound:|r " .. text) end
+local function msg(text) print("|cff7fb8d8Questbond:|r " .. text) end
 ns.Print = msg
 
 -------------------------------------------------------------------------------------------
@@ -97,10 +97,10 @@ function ns.OnStateChanged(char)
 end
 
 -- Optional companion app: states of friends who were never online at the same time.
--- The app writes them into the small addon HearthboundData, loaded at login/reload.
--- Without the app HearthboundData is nil and nothing happens.
+-- The app writes them into the small addon QuestbondData, loaded at login/reload.
+-- Without the app QuestbondData is nil and nothing happens.
 function ns.MergeCompanion()
-  local data = rawget(_G, "HearthboundData")
+  local data = rawget(_G, "QuestbondData")
   if type(data) ~= "table" then return 0 end
   local changed, bump = Core.MergeExternal(db.chars, ns.MemberKey, ns.me, data)
   if bump then Core.BumpPast(db.chars[ns.me], bump) end
@@ -147,7 +147,7 @@ function ns.MigrateNames()
   db.schema = SCHEMA
 end
 
--- /hb clear: empty the list and the friends' states, keep my own characters.
+-- /qb clear: empty the list and the friends' states, keep my own characters.
 local function clearAll()
   local own = db.own or {}
   for char in pairs(db.chars) do
@@ -160,9 +160,23 @@ local function clearAll()
   if ns.UI then ns.UI.Refresh() end
 end
 
+-- Deep copy (used once to take over the SavedVariables of the old name).
+local function copy(t)
+  if type(t) ~= "table" then return t end
+  local c = {}
+  for k, v in pairs(t) do c[k] = copy(v) end
+  return c
+end
+
 local function init()
-  HearthboundDB = HearthboundDB or {}
-  db = HearthboundDB
+  -- Renamed from Hearthbound (0.6.0). SavedVariables belong to an addon, so HearthboundDB only
+  -- exists here if the old Hearthbound addon was still loaded in this session; then it is copied
+  -- once. Without the old folder the client never reads Hearthbound.lua (the companion app
+  -- copies that file to Questbond.lua instead, see wow.go MigrateSavedVariables).
+  local old = rawget(_G, "HearthboundDB")
+  if QuestbondDB == nil and type(old) == "table" then QuestbondDB = copy(old) end
+  QuestbondDB = QuestbondDB or {}
+  db = QuestbondDB
   db.members = db.members or {}
   db.chars = db.chars or {}
   db.seen = db.seen or {}
@@ -224,10 +238,11 @@ end)
 -------------------------------------------------------------------------------------------
 -- Slash commands
 -------------------------------------------------------------------------------------------
-SLASH_HEARTHBOUND1 = "/hb"
-SLASH_HEARTHBOUND2 = "/gs"           -- old name GruppenStand, kept as alias
-SLASH_HEARTHBOUND3 = "/hearthbound"
-SlashCmdList.HEARTHBOUND = function(input)
+SLASH_QUESTBOND1 = "/qb"
+SLASH_QUESTBOND2 = "/hb"           -- old name Hearthbound (0.4-0.5), kept as alias
+SLASH_QUESTBOND3 = "/gs"           -- old name GruppenStand (up to 0.3), kept as alias
+SLASH_QUESTBOND4 = "/questbond"
+SlashCmdList.QUESTBOND = function(input)
   local cmd, arg = (input or ""):match("^(%S*)%s*(.-)%s*$")
   cmd = cmd:lower()
   if cmd == "" then
