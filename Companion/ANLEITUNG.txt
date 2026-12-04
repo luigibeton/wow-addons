@@ -1,4 +1,4 @@
-Questbond Launcher 0.8.0 (Addons Questbond, TankList und Tavern Hold'em für WoW Forever)
+Questbond Launcher 0.8.1 (Addons Questbond, TankList und Tavern Hold'em für WoW Forever)
 Download: https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe
 
 DEUTSCH
@@ -18,6 +18,8 @@ DEUTSCH
 6. Während des Spiels: Knopf „Jetzt synchronisieren“ im Questbond-Fenster oder im Tracker (oder
    /qb reload, nicht im Kampf). Der Bildschirm lädt kurz neu; deine Quests gehen hoch, die Stände
    der Freunde, die offline sind, kommen an. Wer gleichzeitig online ist, gleicht ohnehin live ab.
+   Der Tracker zeigt oben „Hier abgeben“: Quests aus deinem Log, die du in dieser Zone abgibst
+   (fertige zuerst); betrittst du die Abgabezone einer fertigen Quest, kommt einmal eine Chatzeile.
 7. Poker (Tavern Hold'em, nur Spielchips): einer tippt /poker invite, die anderen klicken
    „Mitspielen“. /poker zeigt den Tisch, /poker help alle Befehle.
 
@@ -41,6 +43,8 @@ ENGLISH
 6. While playing: "Sync now" in the Questbond window or tracker (or /qb reload, not in combat). The
    screen reloads briefly; your quests go up and offline friends' states come in. Friends who are
    online at the same time sync live anyway.
+   On top, the tracker shows "Turn in here": quests from your log that you turn in in this zone
+   (finished first); entering the turn-in zone of a finished quest prints one chat line.
 7. Poker (Tavern Hold'em, play chips only): one player types /poker invite, the others click
    "Join". /poker shows the table, /poker help lists all commands.
 
