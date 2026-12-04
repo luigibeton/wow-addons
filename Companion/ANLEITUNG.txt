@@ -1,4 +1,4 @@
-Questbond Launcher 0.7.0 (Addons Questbond und TankList für WoW Forever)
+Questbond Launcher 0.7.1 (Addons Questbond und TankList für WoW Forever)
 Download: https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe
 
 DEUTSCH
@@ -13,9 +13,9 @@ DEUTSCH
    gleicht eure Quest-Stände ab und hält die Addons aktuell. Klick aufs Symbol öffnet das Fenster.
 5. Im Spiel jeden Freund eintragen: /qb add Vorname Nachname (z. B. /qb add Luigi Beton).
 
-Wer Hearthbound oder GruppenStand hatte: alte Ordner Hearthbound, HearthboundData, GruppenStand,
-GruppenStandData in Interface\AddOns löschen und die alte App beenden. Gruppencode und Gruppenliste
-übernimmt der Launcher beim ersten Start (vor dem ersten Login mit Questbond starten).
+Wer Hearthbound oder GruppenStand hatte: Den Launcher vor dem ersten Login mit Questbond starten.
+Er übernimmt Gruppencode und Gruppenliste, beendet die alte App und räumt ihre Ordner, Daten und den
+Autostart selbst weg. Nur die alte Hearthbound.exe / GruppenStand-App.exe selbst von Hand löschen.
 
 ENGLISH
 1. Put QuestbondLauncher.exe anywhere and double-click it (nothing to unpack; "More info" → "Run anyway").
@@ -28,6 +28,6 @@ ENGLISH
    Windows, syncs your quest progress and keeps the addons up to date. Click the icon to open the window.
 5. In game, add each friend: /qb add First Surname.
 
-If you had Hearthbound or GruppenStand: delete the old folders Hearthbound, HearthboundData,
-GruppenStand, GruppenStandData in Interface\AddOns and quit the old app. The launcher takes over the
-group code and your group list at its first start (start it before your first login with Questbond).
+If you had Hearthbound or GruppenStand: start the launcher before your first login with Questbond.
+It takes over the group code and group list, ends the old app and removes its folders, data and
+autostart by itself. Only delete the old Hearthbound.exe / GruppenStand-App.exe by hand.

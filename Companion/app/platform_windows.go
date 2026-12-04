@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -129,3 +130,55 @@ func OpenFile(path string) error {
 }
 
 func TrayIcon() []byte { return IconICO() }
+
+// oldExeNames: processes of the predecessors (Hearthbound 0.4.x, GruppenStand up to 0.3.1).
+var oldExeNames = []string{"hearthbound.exe", "gruppenstand-app.exe"}
+
+// KillOldApps ends running old apps (they would keep writing their data addon).
+func KillOldApps() []string {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil
+	}
+	defer windows.CloseHandle(snap)
+	var done []string
+	var pe windows.ProcessEntry32
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	self := uint32(os.Getpid())
+	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
+		name := windows.UTF16ToString(pe.ExeFile[:])
+		if pe.ProcessID == self {
+			continue
+		}
+		for _, old := range oldExeNames {
+			if strings.EqualFold(name, old) {
+				h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, pe.ProcessID)
+				if err != nil {
+					continue
+				}
+				if windows.TerminateProcess(h, 0) == nil {
+					done = append(done, "Prozess "+name+" beendet")
+				}
+				windows.CloseHandle(h)
+			}
+		}
+	}
+	return done
+}
+
+// RemoveOldAutostart deletes the Run entries of the old names (also done by SetAutostart;
+// here to report it).
+func RemoveOldAutostart() []string {
+	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE|registry.QUERY_VALUE)
+	if err != nil {
+		return nil
+	}
+	defer k.Close()
+	var done []string
+	for _, old := range oldRunValues {
+		if _, _, err := k.GetStringValue(old); err == nil && k.DeleteValue(old) == nil {
+			done = append(done, `Autostart „`+old+`“`)
+		}
+	}
+	return done
+}

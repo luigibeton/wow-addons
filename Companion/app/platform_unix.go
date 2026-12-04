@@ -104,3 +104,32 @@ func OpenFile(path string) error {
 }
 
 func TrayIcon() []byte { return IconPNG() }
+
+// oldExeNames: binaries of the predecessors on macOS.
+var oldExeNames = []string{"Hearthbound-mac", "Hearthbound-mac-arm64", "Hearthbound-mac-intel",
+	"GruppenStand-App-mac-arm64", "GruppenStand-App-mac-intel"}
+
+// KillOldApps ends running old apps (macOS; elsewhere there were none).
+func KillOldApps() []string {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	var done []string
+	for _, n := range oldExeNames {
+		if exec.Command("pkill", "-x", n).Run() == nil {
+			done = append(done, "Prozess "+n+" beendet")
+		}
+	}
+	return done
+}
+
+// RemoveOldAutostart deletes the LaunchAgents of the old names.
+func RemoveOldAutostart() []string {
+	var done []string
+	for _, p := range oldAgentPaths() {
+		if os.Remove(p) == nil {
+			done = append(done, "Autostart "+filepath.Base(p))
+		}
+	}
+	return done
+}

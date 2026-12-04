@@ -82,6 +82,7 @@ type tray struct {
 	every    time.Duration
 	lastSum  string
 	launcher *Launcher
+	oldAuto  []string // old autostart entries removed at start (reported with the cleanup)
 
 	mu     sync.Mutex
 	cfg    Config
@@ -147,6 +148,7 @@ func trayMain(path string, cfg Config, every time.Duration, api string) {
 		on := true // default: start with Windows / at login
 		cfg.Autostart = &on
 	}
+	oldAuto := RemoveOldAutostart() // before SetAutostart, which would remove them silently
 	if exe, err := os.Executable(); err == nil {
 		if err := SetAutostart(*cfg.Autostart, exe); err != nil {
 			lg.Printf("Autostart: %v", err)
@@ -158,7 +160,7 @@ func trayMain(path string, cfg Config, every time.Duration, api string) {
 	lg.Printf("WoW: %s", cfg.WoW)
 
 	t := &tray{path: path, logPath: logPath, log: lg, every: every, cfg: cfg,
-		syncNow: make(chan struct{}, 1), updNow: make(chan struct{}, 1), reload: make(chan struct{}, 1)}
+		syncNow: make(chan struct{}, 1), updNow: make(chan struct{}, 1), reload: make(chan struct{}, 1), oldAuto: oldAuto}
 	exe, _ := os.Executable()
 	t.launcher = NewLauncher(t, api, exe, func(s string) { lg.Printf("%s", s) })
 	if _, err := t.launcher.Serve(""); err != nil {
@@ -366,6 +368,20 @@ func (t *tray) newEngine() *Engine {
 
 const updateEvery = 30 * time.Minute
 
+// cleanupOld removes what is left of Hearthbound / GruppenStand (cleanup.go) and tells the
+// window. The old exe stays where it is; the window says so.
+func (t *tray) cleanupOld() {
+	done := append(t.oldAuto, CleanupOld(t.config().WoW, t.path)...)
+	t.oldAuto = nil
+	if len(done) == 0 {
+		return
+	}
+	for _, d := range done {
+		t.log.Printf("Altes Hearthbound/GruppenStand entfernt: %s", d)
+	}
+	t.launcher.SetCleaned(done)
+}
+
 // checkUpdates: newest release, addon auto-update, app download; updates the menu.
 func (t *tray) checkUpdates(manual bool) {
 	done := t.launcher.Check()
@@ -397,6 +413,7 @@ func (t *tray) loop() {
 	nextUpd := time.Now().Add(updateEvery)
 	e := t.newEngine()
 	next := t.cycle(e)
+	t.cleanupOld() // after the first sync: the SavedVariables have been taken over
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
 	for {

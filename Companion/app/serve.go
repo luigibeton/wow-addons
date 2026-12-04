@@ -42,6 +42,9 @@ func serveMain(path string, cfg Config, addr, api, token string) {
 	}
 	fmt.Println("Launcher:", url)
 	go l.Check()
+	if done := CleanupOldFiles(cfg.WoW, path); len(done) > 0 {
+		l.SetCleaned(done)
+	}
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, os.Interrupt)
 	<-c

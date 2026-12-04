@@ -531,3 +531,27 @@ hell/dunkel nach System.
   einen Test-Ordner, Edge macht Bilder der Seite (Artefakt `screenshots`).
 - **CurseForge:** Workflow und `.pkgmeta` entfernt, keine Projekt-IDs in den TOCs. Vorher war schon
   `tanklist-v1.1.0` hochgeladen (Projekt 1852182); was damit passiert, entscheidet der Owner.
+
+## 11. Alte Reste aufräumen (Launcher 0.7.1)
+Owner 05.12.: „wie werden die Freunde das alte Hearthbound los?“ Der Launcher räumt selbst auf
+(`cleanup.go`), nach der Übernahme: die Konfiguration beim Start, die SavedVariables im ersten
+Abgleich; danach läuft das Aufräumen einmal je Start.
+- **Prozesse:** laufende `Hearthbound.exe` / `GruppenStand-App.exe` werden beendet (Windows:
+  Toolhelp-Snapshot und TerminateProcess, nie der eigene Prozess; macOS: `pkill -x` auf die alten
+  Binary-Namen), sonst schriebe die alte App ihr Daten-Addon weiter.
+- **Autostart:** Run-Einträge `Hearthbound` / `GruppenStand` (macOS: alte LaunchAgents); erfasst
+  vor `SetAutostart`, das sie sonst stumm entfernt.
+- **AddOns:** nur `Hearthbound`, `HearthboundData`, `GruppenStand`, `GruppenStandData`, und nur,
+  wenn ihre `.toc` unsere ist (Titel „Hearthbound“, „Hearthbound Data“, „GruppenStand“,
+  „GruppenStand Data“, Farbcodes ignoriert, oder Autor Bibi mit dem Namen im Titel). Kein `.git`,
+  keine Verknüpfung. Die Addons selbst erst, wenn `Questbond` installiert ist; die Daten-Addons
+  sofort. Erst wegbenennen (`Interface/.questbond-update`), dann löschen.
+- **SavedVariables:** `Hearthbound.lua`, `GruppenStand.lua` und `.bak` je Konto, nur wenn dort
+  `Questbond.lua` existiert (Übernahme gelaufen) und das alte Addon nicht mehr installiert ist.
+- **Einstellungen:** `%APPDATA%\Hearthbound` und `\GruppenStand` (Konfiguration, Protokoll), nur
+  neben der normalen Konfiguration `%APPDATA%\Questbond\config.json` mit gültigem Gruppencode, nie
+  im portablen Modus.
+- **Anzeige:** Fenster „Altes Hearthbound entfernt“ mit Details und dem Hinweis, dass die alte exe
+  liegen bleibt (ihr Ort ist unbekannt); Protokoll je entfernte Sache.
+- **Tests:** `cleanup_test.go` mit nachgebautem WoW- und AppData-Ordner (vor/nach Questbond,
+  fremde `.toc`, `.git`, Konto ohne Übernahme, portable Konfiguration, ohne Code, zweiter Lauf).

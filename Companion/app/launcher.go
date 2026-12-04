@@ -65,6 +65,7 @@ type Launcher struct {
 	notice   string // last result line
 	news     bool   // something was installed since the start: /reload in game
 	appReady string // downloaded app version, active after a restart
+	cleaned  []string
 
 	token string
 	url   string
@@ -194,6 +195,7 @@ type launcherState struct {
 	Notice     string        `json:"notice"`
 	News       bool          `json:"news"`
 	AppReady   string        `json:"appReady"`
+	Cleaned    []string      `json:"cleaned"` // removed leftovers of Hearthbound / GruppenStand
 	AutoUpdate bool          `json:"autoUpdate"`
 	Autostart  bool          `json:"autostart"`
 	Code       string        `json:"code"` // masked
@@ -213,7 +215,7 @@ func (l *Launcher) State() launcherState {
 	l.mu.Lock()
 	s := launcherState{Version: Version, WoW: cfg.WoW, WoWOk: IsWoWDir(cfg.WoW), Checked: l.checked,
 		CatErr: l.catErr, Busy: l.busy, Notice: l.notice, News: l.news, AppReady: l.appReady,
-		AutoUpdate: cfg.autoUpdate(), Code: maskCode(cfg.Code)}
+		AutoUpdate: cfg.autoUpdate(), Code: maskCode(cfg.Code), Cleaned: append([]string{}, l.cleaned...)}
 	c := l.cat
 	l.mu.Unlock()
 	s.Autostart = l.host.Autostart()
@@ -315,11 +317,16 @@ func (l *Launcher) action(action, name string, on bool) error {
 		go l.host.Restart()
 	case "dismiss":
 		l.set(func() { l.notice = "" })
+	case "dismiss-cleaned":
+		l.set(func() { l.cleaned = nil })
 	default:
 		return fmt.Errorf("unbekannte Aktion %q", action)
 	}
 	return nil
 }
+
+// SetCleaned shows what the cleanup of the old apps removed.
+func (l *Launcher) SetCleaned(done []string) { l.set(func() { l.cleaned = done }) }
 
 func (l *Launcher) catalog() *Catalog {
 	l.mu.Lock()

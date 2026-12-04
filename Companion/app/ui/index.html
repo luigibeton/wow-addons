@@ -135,7 +135,9 @@ const T = {
     n_removed: "{0} entfernt.", n_uptodate: "Alles aktuell.", n_error: "Fehler: {0}",
     appReady: "Launcher {0} ist geladen.", restart: "Jetzt neu starten", news: "Neue Version installiert, /reload im Spiel",
     catErr: "Release nicht erreichbar: {0}", ok: "OK", copied: "Kopiert", noCat: "Noch kein Katalog geladen.",
-    dev: "Wird nie verändert (.git oder Verknüpfung)."
+    dev: "Wird nie verändert (.git oder Verknüpfung).",
+    cleaned: "Altes Hearthbound entfernt", details: "Details",
+    oldExe: "Die alte Hearthbound.exe bzw. GruppenStand-App.exe liegt noch dort, wo du sie hingelegt hast: einfach löschen."
   },
   en: {
     check: "Check for updates", updateAll: "Update all", pickWoW: "Change …",
@@ -151,7 +153,9 @@ const T = {
     n_removed: "{0} removed.", n_uptodate: "Everything is up to date.", n_error: "Error: {0}",
     appReady: "Launcher {0} has been downloaded.", restart: "Restart now", news: "New version installed, /reload in game",
     catErr: "Release not reachable: {0}", ok: "OK", copied: "Copied", noCat: "No catalog loaded yet.",
-    dev: "Never changed (.git or link)."
+    dev: "Never changed (.git or link).",
+    cleaned: "Old Hearthbound removed", details: "Details",
+    oldExe: "The old Hearthbound.exe or GruppenStand-App.exe is still where you put it: just delete it."
   }
 };
 const lang = (navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
@@ -209,6 +213,8 @@ function render(s) {
   let b = "";
   if (s.appReady) b += `<div class="banner"><span class="spacer">${esc(t("appReady", s.appReady))}</span><button class="primary" data-restart>${t("restart")}</button></div>`;
   if (s.catErr) b += `<div class="banner err">${esc(t("catErr", s.catErr))}</div>`;
+  if (s.cleaned && s.cleaned.length) b += `<div class="banner"><div class="spacer"><b>${esc(t("cleaned"))}</b><br><span class="muted">${esc(t("oldExe"))}</span>
+    <details><summary>${t("details")}</summary><pre>${esc(s.cleaned.join("\n"))}</pre></details></div><button data-dismiss-cleaned>${t("ok")}</button></div>`;
   b += notice(s.notice);
   if (s.news && !s.notice) b += `<div class="banner">${esc(t("news"))}</div>`;
   $("banners").innerHTML = b ? `<div style="display:grid;gap:8px">${b}</div>` : "";
@@ -247,6 +253,7 @@ document.addEventListener("click", e => {
   const op = e.target.closest("button[data-op]");
   if (op) return act(op.dataset.op, op.dataset.name);
   if (e.target.closest("button[data-dismiss]")) return act("dismiss");
+  if (e.target.closest("button[data-dismiss-cleaned]")) return act("dismiss-cleaned");
   if (e.target.closest("button[data-restart]")) return act("restart");
 });
 
