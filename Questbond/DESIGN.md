@@ -1,6 +1,6 @@
 # Questbond – Design
 
-Stand 05.12.2026, Version 0.7.0 (Abgabeort und „Hier abgeben“, Abschnitt 13); 0.5.0 Zonen-Tracker (Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
+Stand 05.12.2026, Version 0.7.1 (Tracker wieder schlicht, Abschnitt 15); 0.7.0 Abgabeort (Abschnitt 13); 0.5.0 Zonen-Tracker (Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
 sehen, wer welche Quest schon hat, wo der andere steht, was man aufholen muss und was man
 gemeinsam nachholen kann. Optional mit Questie.
 
@@ -685,3 +685,18 @@ App-Weg (Freunde, die offline sind).
   neues Tag wird geholt), `TestLauncherRefreshShowsNewAddon` (304 ohne Katalog-Download, neues
   Addon nach Refresh „Neu“, nicht installiert, genau eine Meldung auch nach Neustart),
   `TestLauncherWindowOpenRefreshes` (Fenster öffnen holt den Katalog, gedrosselt).
+
+## 15. Tracker wieder schlicht (Addon 0.7.1, Launcher 0.8.3)
+- Owner zu 0.7.0: zu unübersichtlich; er will im Tracker nur sehen, was er im Vergleich zur
+  Gruppe aufholen muss. Die Abschnitte „Hier abgeben“ und „Abgabe woanders“ (13.2) sind daher
+  wieder raus: Kopf = Zone, darunter die Aufhol-Quests, Modus alle/einer wie in 0.5/0.6.
+- **Bleibt dezent:** Tooltip jeder Aufhol-Quest „Abgabe: <NPC> in <Zone>“ (Client vor
+  QuestieDB, Warnsymbol bei Abweichung, unverändert aus 13.2). Ist eine Aufhol-Quest in meinem
+  Log fertig und wird in dieser Zone abgegeben, steht das Abgabe-„?“
+  (`Interface\GossipFrame\ActiveQuestIcon`) hinter dem Namen und im Tooltip „Fertig, hier abgeben“.
+  Der Hinweis „· Abgabe in <Zone>“ im Fenster (Reiter Questlog) ist ebenfalls entfernt.
+- **Chatzeile** beim Betreten der Abgabezone: Option `db.tracker.turninHint`, Standard aus;
+  `/qb abgabe an|aus` (`/qb turnin on|off`) oder Rechtsklick-Menü des Trackers.
+- `Core.TurnIn`, `Core.TurnInSections` (nur noch für die Markierung und die Chatzeile) und
+  `Q.LogTurnIns` bleiben. Tests: `test_sim.lua` angepasst (Aufhol-Layout ohne Abschnitte,
+  Markierung, Tooltip mit Abgabe und Warnung, Chatzeile standardmäßig aus, an/aus per Befehl).

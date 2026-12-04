@@ -424,67 +424,75 @@ items[Lq.TR_HIDE][2]()
 check("tracker menu: hide", TQ.ns.db.tracker.shown == false)
 
 -------------------------------------------------------------------------------------------
--- Turn-in places: "Detonation at a Distance" is listed under Westfall, turned in in Stormwind.
+-- Turn-in places (0.7.1: discreet): "Detonation at a Distance" is listed under Westfall and
+-- turned in in Stormwind. The tracker keeps the catch-up layout; turn-in only in the tooltip,
+-- as a mark behind finished quests turned in here, and as an optional chat line.
 -------------------------------------------------------------------------------------------
 local WF, SW, MAP_WF, MAP_SW = 40, 1519, 1436, 1453
 local tfacts = {
   [92750] = {zone = WF, lvl = 16, req = 9, fin = {{1325}}},              -- done, Jasper Fel (SW)
   [92751] = {zone = WF, lvl = 16, req = 9, fin = {{11026}}},             -- open, Sprite (SW)
-  [300] = {zone = WF, lvl = 12, req = 9, fin = {{600}}, obj = {{{500}}}}, -- open, objective in WF
+  [300] = {zone = WF, lvl = 12, req = 9, fin = {{600}}, obj = {{{500}}}}, -- done, Gryan (WF)
 }
+local tnpcs = {[1325] = {name = "Jasper Fel", zone = SW}, [11026] = {name = "Sprite Jumpsprocket", zone = SW},
+  [600] = {name = "Gryan Stoutmantle", zone = WF}, [500] = {name = "Defias Thug", zone = WF}}
 local TL = newClient("Lena", "", qs({}), {level = 16, surname = "Licht", map = MAP_WF, questie = tfacts,
   areaNames = {[WF] = "Westfall", [SW] = "Stormwind City"}, mapNames = {[MAP_WF] = "Westfall", [MAP_SW] = "Stormwind City"},
-  npcs = {[1325] = {name = "Jasper Fel", zone = SW}, [11026] = {name = "Sprite Jumpsprocket", zone = SW},
-    [600] = {name = "Gryan Stoutmantle", zone = WF}, [500] = {name = "Defias Thug", zone = WF}}})
-TL.log = {{title = "Westfall", isHeader = true}, {questID = 92750, done = true}, {questID = 92751}, {questID = 300}}
-fire(TL, "QUEST_LOG_UPDATE"); run(5)
-local function ids(list) local t = {} for _, e in ipairs(list or {}) do t[#t + 1] = e.id end return table.concat(t, ",") end
+  npcs = tnpcs})
+local TM = newClient("Mia", "", qs({92750, 92751, 300}), {level = 20, surname = "Mond"})
+slash(TL, "add Mia Mond"); slash(TM, "add Lena Licht")
+TL.log = {{title = "Westfall", isHeader = true}, {questID = 92750, done = true}, {questID = 92751}, {questID = 300, done = true}}
+run(60)
 local function chatCount(pat) local n = 0 for _, l in ipairs(TL.printed) do if l:find(pat, 1, true) then n = n + 1 end end return n end
+local function rowText(id)
+  for _, fr in ipairs(TL.frames) do
+    local e = rawget(fr, "entry")
+    if e and e.id == id and rawget(fr, "_shown") then return fr end
+  end
+end
 local tl = TL.ns.Tracker.Last()
-check("turn-in: in Westfall the objective quest is here", tl.zone == "Westfall" and ids(tl.here) == "300")
-check("turn-in: finished quest listed under Westfall, turn-in in Stormwind", ids(tl.away) == "92750"
-  and tl.away[1].ti.zone == "Stormwind City" and tl.away[1].ti.npc == "Jasper Fel" and tl.away[1].ti.src == "db")
-check("turn-in: no chat line outside the turn-in zone", chatCount("Jasper Fel") == 0)
--- enter Stormwind: "Turn in here", finished first, one chat line
-TL.map = MAP_SW; fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
-tl = TL.ns.Tracker.Last()
-check("turn-in: Stormwind lists both, finished first", tl.zone == "Stormwind City" and ids(tl.here) == "92750,92751"
-  and tl.here[1].complete and not tl.here[2].complete and #tl.away == 0)
-check("turn-in: one chat line on entering", chatCount("Quest 92750 to Jasper Fel") == 1)
-fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
-TL.map = MAP_WF; fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
-TL.map = MAP_SW; fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
-check("turn-in: chat line only once", chatCount("Quest 92750 to Jasper Fel") == 1)
--- tooltip on the "Turn in here" row
+check("turn-in: tracker keeps the catch-up layout", tl.zone == "Westfall" and trackerIds(TL) == "300,92750,92751"
+  and tl.away == nil)
+check("turn-in: finished and turned in here is marked", tl.doneHere[300] and not tl.doneHere[92750])
+-- tooltip of a catch-up quest: turn-in NPC and zone
 local tl2 = {}
 TL.env.GameTooltip = {SetOwner = function() end, Show = function() end, Hide = function() end,
   AddLine = function(_, t) tl2[#tl2 + 1] = t end, AddDoubleLine = function(_, a, b) tl2[#tl2 + 1] = a .. "|" .. b end}
-for _, fr in ipairs(TL.frames) do
-  local h, ti = rawget(fr, "_OnEnter"), rawget(fr, "turnin")
-  if h and ti and ti.id == 92750 then h(fr); break end
-end
+local fr = rowText(92750)
+if fr then rawget(fr, "_OnEnter")(fr) end
 check("turn-in tooltip: NPC and zone", table.concat(tl2, "\n"):find("Turn in: Jasper Fel in Stormwind City", 1, true) ~= nil)
+-- the chat hint is off by default
+check("turn-in hint off by default", TL.ns.db.tracker.turninHint == false)
+TL.map = MAP_SW; fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
+tl = TL.ns.Tracker.Last()
+check("turn-in: Stormwind header, no Westfall quests", tl.zone == "Stormwind City" and trackerIds(TL) == "")
+check("turn-in: no chat line while off", chatCount("Jasper Fel") == 0 and tl.doneHere[92750])
+-- switched on: one line on entering the turn-in zone, only once
+slash(TL, "turnin on")
+TL.map = MAP_WF; fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
+check("turn-in hint: on", TL.ns.db.tracker.turninHint == true)
+TL.map = MAP_SW; fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
+check("turn-in hint: one chat line on entering", chatCount("Quest 92750 to Jasper Fel") == 1)
+TL.map = MAP_WF; fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
+TL.map = MAP_SW; fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
+check("turn-in hint: only once", chatCount("Quest 92750 to Jasper Fel") == 1)
+slash(TL, "abgabe aus")
+check("turn-in hint: off again", TL.ns.db.tracker.turninHint == false)
 -- the client names the NPC in the completion text: source becomes the client
 TL.env.GetQuestLogCompletionText = function(i) if i == 2 then return "Return to Jasper Fel in Stormwind." end end
 fire(TL, "QUEST_LOG_UPDATE"); run(2)
-check("turn-in: completion text confirms the NPC", TL.ns.Tracker.Last().here[1].ti.src == "client"
-  and not TL.ns.Tracker.Last().here[1].ti.conflict)
+local function tiOf(id) for _, e in ipairs(TL.ns.Tracker.Last().logTurnIns) do if e.id == id then return e.ti end end end
+check("turn-in: completion text confirms the NPC", tiOf(92750).src == "client" and not tiOf(92750).conflict)
 -- client map pin says Westfall, QuestieDB says Stormwind: the client wins, with a warning
 TL.env.GetQuestLogCompletionText = nil
 TL.map = MAP_WF; TL.pins = {[MAP_WF] = {92750}}; fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
-tl = TL.ns.Tracker.Last()
-local first = tl.here and tl.here[1]
-check("turn-in: client wins over QuestieDB", first and first.id == 92750 and first.ti.zone == "Westfall"
-  and first.ti.conflict and first.ti.dbZone == "Stormwind City" and first.ti.npc == nil and #tl.away == 0)
-local warned = false
-for _, fr in ipairs(TL.frames) do
-  if rawget(fr, "turnin") and rawget(fr, "turnin").id == 92750 then warned = true end
-end
-check("turn-in: conflicting row shown", warned)
--- turned in: gone from the sections
-TL.log = {{title = "Westfall", isHeader = true}, {questID = 92751}, {questID = 300}}
-TL.quests[92750] = true; fire(TL, "QUEST_TURNED_IN", 92750); run(2)
-check("turn-in: turned in quest disappears", ids(TL.ns.Tracker.Last().here) == "300" and #TL.ns.Tracker.Last().away == 0)
+local ti = tiOf(92750)
+check("turn-in: client wins over QuestieDB", ti.zone == "Westfall" and ti.conflict and ti.dbZone == "Stormwind City"
+  and ti.npc == nil and TL.ns.Tracker.Last().doneHere[92750])
+tl2 = {}
+fr = rowText(92750)
+if fr then rawget(fr, "_OnEnter")(fr) end
+check("turn-in tooltip: warning with QuestieDB's answer", table.concat(tl2, "\n"):find("Questie says: Jasper Fel in Stormwind City", 1, true) ~= nil)
 
 -- without Questie: a hint, no error
 check("tracker without Questie", A.ns.Tracker.Last().status == "NEED_QUESTIE")

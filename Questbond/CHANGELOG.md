@@ -1,3 +1,8 @@
+# Questbond 0.7.1 (Launcher 0.8.3)
+
+- Tracker wieder wie vorher: Zone als Kopf, darunter nur die Quests zum Aufholen (die anderen haben sie, du nicht). Die Abschnitte „Hier abgeben“ und „Abgabe woanders“ sind raus. Die Abgabe steht dezent im Tooltip („Abgabe: <NPC> in <Zone>“); ist eine dieser Quests in deinem Log fertig und wird hier abgegeben, steht ein kleines „?“ hinter dem Namen. Die Chatzeile beim Betreten der Abgabezone ist jetzt eine Option, standardmäßig aus: `/qb abgabe an|aus` (oder Rechtsklick auf den Tracker).
+- Tracker back to how it was: zone as header, below only the quests to catch up on (the others have them, you do not). The sections "Turn in here" and "Turn in elsewhere" are gone. The turn-in place is shown discreetly in the tooltip ("Turn in: <NPC> in <zone>"); if one of these quests is finished in your log and is turned in here, a small "?" follows its name. The chat line when entering the turn-in zone is now an option, off by default: `/qb turnin on|off` (or right-click the tracker).
+
 # Questbond 0.7.0 (Launcher 0.8.1)
 
 - Tracker: Abschnitt „Hier abgeben“ mit den Quests aus deinem Questlog, deren Abgabe (oder ein noch offenes Ziel) in deiner Zone liegt, fertige zuerst, z. B. in Stormwind „Detonation at a Distance – abgeben bei Jasper Fel“. Betrittst du die Abgabezone einer fertigen Quest, kommt einmal eine Chatzeile. Dazu „Abgabe woanders“ für fertige Quests, die unter dieser Zone stehen, aber anderswo abgegeben werden (der Questlog sortiert nach Questkategorie, nicht nach Abgabeort). Tooltips zeigen „Abgabe: <NPC> in <Zone>“. Quelle: zuerst der Spiel-Client (Kartenmarkierung der fertigen Quest, Abschlusstext), sonst die Questie-Datenbank; weichen sie ab, gewinnt der Client mit Warnsymbol.

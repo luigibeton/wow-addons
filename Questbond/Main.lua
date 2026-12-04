@@ -301,6 +301,7 @@ SlashCmdList.QUESTBOND = function(input)
   elseif (cmd == "remove" or cmd == "del") and arg ~= "" then removeMember(arg)
   elseif cmd == "clear" then clearAll()
   elseif cmd == "tracker" then if ns.Tracker then ns.Tracker.Slash(arg) end
+  elseif cmd == "abgabe" or cmd == "turnin" then if ns.Tracker then ns.Tracker.SlashTurnIn(arg) end
   elseif cmd == "list" then
     local t = {}
     for char in pairs(db.members) do t[#t + 1] = char end

@@ -2,9 +2,9 @@
 -- quests of the CURRENT zone that all other group members (with a known state) have
 -- completed and I have not; with Questie only those I can do now. Optional: "at least one
 -- has it". Movable (position saved), lockable, collapsible, right-click menu, /qb tracker.
--- On top, from my own quest log: "Hier abgeben" (turn-in or an open objective in this zone,
--- finished quests first) and "Abgabe woanders" (finished quests listed under this zone whose
--- turn-in lies elsewhere). Entering the turn-in zone of a finished quest prints one chat line.
+-- Turn-in info stays discreet (0.7.1): tooltip line "Abgabe: <NPC> in <Zone>" on each quest, a
+-- small "?" behind a quest of my log that is finished and turned in here, and optionally
+-- (/qb abgabe an, default off) one chat line when I enter the turn-in zone of a finished quest.
 -- Never rebuilt in combat: changes wait for PLAYER_REGEN_ENABLED.
 local _, ns = ...
 local Core, Q, L = ns.Core, ns.Quests, ns.L
@@ -12,8 +12,7 @@ local T = {}
 ns.Tracker = T
 
 local WIDTH, HEADER_H, ROW_H, MAX_ROWS = 250, 18, 15, 12
-local MAX_HERE, MAX_AWAY = 6, 4
-local POOL = MAX_ROWS + MAX_HERE + MAX_AWAY + 5   -- rows incl. section titles and "+ n more"
+local TURNIN_MARK = "|TInterface\\GossipFrame\\ActiveQuestIcon:0|t"
 local WARN = "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:0|t"
 local frame, header, title, toggle, rows, more, syncBtn
 local timer, dirty
@@ -29,6 +28,7 @@ function T.Defaults(db)
   local c = db.tracker
   if c.shown == nil then c.shown = true end
   if c.mode ~= "any" then c.mode = "all" end
+  c.turninHint = c.turninHint == true   -- chat line in the turn-in zone: off unless switched on
   return c
 end
 
@@ -53,7 +53,12 @@ local function turnIns(r)
   local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
   local here = {area = r.area, name = r.zone, map = Q.open(map) and map or nil}
   r.logTurnIns = Q.LogTurnIns(here)
-  r.here, r.away = Core.TurnInSections(r.logTurnIns, here)
+  r.here = Core.TurnInSections(r.logTurnIns, here)
+  r.doneHere = {}
+  for _, e in ipairs(r.here) do
+    if e.complete and e.reason == "turnin" then r.doneHere[e.id] = true end
+  end
+  if not cfg().turninHint then return end
   for _, id in ipairs(Core.TurnInHints(r.here, hinted)) do
     local e
     for _, x in ipairs(r.here) do if x.id == id then e = x end end
@@ -146,19 +151,8 @@ local function addPlaceLines(id)
   if fin then GameTooltip:AddLine(L.TI_LINE:format(placeText(fin.npc, fin.zone)), 0.8, 0.8, 0.8) end
 end
 
-local function turnInEnter(row)
-  local e = row.turnin
-  GameTooltip:SetOwner(row, "ANCHOR_LEFT")
-  GameTooltip:AddLine(Q.Name(e.id) or ("#" .. e.id), 1, 0.82, 0)
-  GameTooltip:AddLine(e.complete and L.TI_DONE or (e.reason == "objective" and L.TI_OBJ_HERE or L.TI_OPEN), 0.6, 0.8, 1)
-  addPlaceLines(e.id)
-  if e.ti and e.ti.src == "db" then GameTooltip:AddLine(L.TI_SRC_DB, 0.5, 0.5, 0.5) end
-  GameTooltip:Show()
-end
-
 local function rowEnter(row)
   if not GameTooltip then return end
-  if rawget(row, "turnin") then turnInEnter(row); return end
   if not row.entry then return end
   local e = row.entry
   GameTooltip:SetOwner(row, "ANCHOR_LEFT")
@@ -169,6 +163,7 @@ local function rowEnter(row)
     GameTooltip:AddDoubleLine(Core.ShortName(char, ns.realm), whenText(char, e.id), 1, 1, 1, 0.7, 0.7, 0.7)
   end
   if last.log and last.log[e.id] then GameTooltip:AddLine(L.TR_IN_LOG, 0.5, 1, 0.5) end
+  if last.doneHere and last.doneHere[e.id] then GameTooltip:AddLine(TURNIN_MARK .. " " .. L.TI_DONE_HERE, 1, 0.82, 0) end
   addPlaceLines(e.id)
   if Q.HasQuestie() then GameTooltip:AddLine(L.TR_CLICK, 0.5, 0.5, 0.5) end
   GameTooltip:Show()
@@ -185,6 +180,7 @@ function T.Menu(owner)
     root:CreateRadio(L.TR_MODE_ALL, function() return cfg().mode == "all" end, function() T.SetMode("all") end)
     root:CreateRadio(L.TR_MODE_ANY, function() return cfg().mode == "any" end, function() T.SetMode("any") end)
     root:CreateCheckbox(L.TR_HIDE_EMPTY, function() return cfg().hideEmpty end, function() cfg().hideEmpty = not cfg().hideEmpty; T.Refresh() end)
+    root:CreateCheckbox(L.TI_OPT, function() return cfg().turninHint end, function() T.SetTurnInHint(not cfg().turninHint) end)
     root:CreateButton(L.TR_HIDE, function() T.SetShown(false) end)
   end)
 end
@@ -226,7 +222,7 @@ local function build()
   syncBtn:SetScript("OnLeave", rowLeave)
 
   rows = {}
-  for i = 1, POOL do
+  for i = 1, MAX_ROWS + 1 do
     local r = CreateFrame("Button", nil, frame)
     r:SetHeight(ROW_H)
     r:SetPoint("TOPLEFT", 14, -HEADER_H - (i - 1) * ROW_H)
@@ -252,68 +248,43 @@ end
 local STATUS_TEXT = {NEED_QUESTIE = "TR_NEED_QUESTIE", LOADING = "TR_LOADING", NO_ZONE = "TR_NO_ZONE",
   NO_FRIENDS = "TR_NO_FRIENDS"}
 
--- Row texts for the turn-in sections: list of {text=, turnin=}.
-local function turnInItems()
-  local items = {}
-  local function add(text, e) items[#items + 1] = {text = text, turnin = e} end
-  local function section(list, titleKey, max, fmt)
-    if not list or #list == 0 then return end
-    add("|cffffd24a" .. L[titleKey] .. "|r")
-    for i = 1, math.min(#list, max) do add(fmt(list[i]), list[i]) end
-    if #list > max then add("|cff8a8f98" .. L.TR_MORE:format(#list - max) .. "|r") end
-  end
-  section(last.here, "TI_HERE", MAX_HERE, function(e)
-    local name = Q.Name(e.id) or ("#" .. e.id)
-    local warn = (e.ti and e.ti.conflict) and (" " .. WARN) or ""
-    if e.reason == "objective" then return name .. "|cff8a8f98 – " .. L.TI_OBJ_HERE .. "|r" end
-    local npc = e.ti and e.ti.npc
-    if e.complete then
-      return "|cff80ff80" .. name .. "|r|cffc8ccd2 – " .. (npc and L.TI_AT:format(npc) or L.TI_AT_HERE) .. "|r" .. warn
-    end
-    return name .. "|cff8a8f98 – " .. L.TI_OPEN .. (npc and (", " .. L.TI_AT:format(npc)) or "") .. "|r" .. warn
-  end)
-  section(last.away, "TI_AWAY", MAX_AWAY, function(e)
-    local warn = e.ti.conflict and (" " .. WARN) or ""
-    return (Q.Name(e.id) or ("#" .. e.id)) .. "|cff8a8f98 – " .. L.TI_IN:format(e.ti.zone) .. "|r" .. warn
-  end)
-  return items
-end
-
 function T.Render()
   if not frame then return end
   local c = cfg()
   local list = last.list or {}
-  local tiItems = turnInItems()
   local empty = #list == 0
-  if not c.shown or (empty and #tiItems == 0 and c.hideEmpty) then frame:Hide(); return end
+  if not c.shown or (empty and c.hideEmpty) then frame:Hide(); return end
   title:SetText((last.zone or "") .. (empty and "" or ("  |cff8a8f98(" .. #list .. ")|r")))
   toggle:SetText(c.collapsed and "+" or "–")
   local n = 0
-  local function put(text, entry, turnin)
-    n = n + 1
-    local r = rows[n]
-    r.entry, r.turnin = entry, turnin
-    r.text:SetText(text)
-    r:Show()
-  end
   if not c.collapsed then
-    for _, it in ipairs(tiItems) do put(it.text, nil, it.turnin) end
-    if #tiItems > 0 and not (empty and last.status == nil) then put("|cffffd24a" .. L.TR_CATCHUP .. "|r") end
     if empty then
-      if #tiItems == 0 or last.status ~= nil then
-        put("|cff8a8f98" .. L[STATUS_TEXT[last.status] or "TR_NOTHING"] .. "|r")
-      end
+      n = 1
+      local r = rows[1]
+      r.entry = nil
+      r.text:SetText("|cff8a8f98" .. L[STATUS_TEXT[last.status] or "TR_NOTHING"] .. "|r")
+      r:Show()
     else
       for i = 1, math.min(#list, MAX_ROWS) do
-        local e = list[i]
+        local e, r = list[i], rows[i]
+        r.entry = e
         local lvl = e.lvl and e.lvl > 0 and ("|c" .. difficultyHex(e.lvl) .. "[" .. e.lvl .. "]|r ") or ""
         local mark = (last.log and last.log[e.id]) and " |cff80ff80•|r" or ""
-        put(lvl .. (Q.Name(e.id) or ("#" .. e.id)) .. mark, e)
+        if last.doneHere and last.doneHere[e.id] then mark = mark .. " " .. TURNIN_MARK end
+        r.text:SetText(lvl .. (Q.Name(e.id) or ("#" .. e.id)) .. mark)
+        r:Show()
+        n = i
       end
-      if #list > MAX_ROWS then put("|cff8a8f98" .. L.TR_MORE:format(#list - MAX_ROWS) .. "|r") end
+      if #list > MAX_ROWS then
+        n = MAX_ROWS + 1
+        local r = rows[n]
+        r.entry = nil
+        r.text:SetText("|cff8a8f98" .. L.TR_MORE:format(#list - MAX_ROWS) .. "|r")
+        r:Show()
+      end
     end
   end
-  for i = n + 1, #rows do rows[i].entry, rows[i].turnin = nil, nil; rows[i]:Hide() end
+  for i = n + 1, #rows do rows[i]:Hide() end
   frame:SetHeight(HEADER_H + n * ROW_H)
   frame:Show()
 end
@@ -363,6 +334,19 @@ function T.SetShown(on)
   end
 end
 function T.SetCollapsed(on) cfg().collapsed = on and true or false; T.Render() end
+-- Chat line when entering the turn-in zone of a finished quest (/qb abgabe an|aus).
+function T.SetTurnInHint(on)
+  cfg().turninHint = on and true or false
+  ns.Print(L.TI_OPT_STATE:format(on and L.TR_ON or L.TR_OFF))
+  T.Refresh()
+end
+function T.SlashTurnIn(arg)
+  arg = (arg or ""):lower()
+  if arg == "an" or arg == "on" then T.SetTurnInHint(true)
+  elseif arg == "aus" or arg == "off" then T.SetTurnInHint(false)
+  elseif arg == "" then T.SetTurnInHint(not cfg().turninHint)
+  else ns.Print(L.TI_OPT_HELP) end
+end
 function T.SetMode(mode) cfg().mode = (mode == "any") and "any" or "all"; T.Refresh() end
 
 function T.Init(db)
