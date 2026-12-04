@@ -1,5 +1,5 @@
--- GruppenStand: who of your friends has done which quest, where they are, what to catch up.
--- Only characters on your own group list (/gs add) are synced, stored, relayed and shown.
+-- Hearthbound: who of your friends has done which quest, where they are, what to catch up.
+-- Only characters on your own group list (/hb add) are synced, stored, relayed and shown.
 local addonName, ns = ...
 local Core, Q, Comm, L = ns.Core, ns.Quests, ns.Comm, ns.L
 
@@ -7,7 +7,7 @@ local GOSSIP_EVERY = 120   -- seconds between digest rounds to online friends
 local f = CreateFrame("Frame")
 local db
 
-local function msg(text) print("|cff7fb8d8GruppenStand:|r " .. text) end
+local function msg(text) print("|cff7fb8d8Hearthbound:|r " .. text) end
 ns.Print = msg
 
 -------------------------------------------------------------------------------------------
@@ -94,10 +94,10 @@ function ns.OnStateChanged(char)
 end
 
 -- Optional companion app: states of friends who were never online at the same time.
--- The app writes them into the small addon GruppenStandData, loaded at login/reload.
--- Without the app GruppenStandData is nil and nothing happens.
+-- The app writes them into the small addon HearthboundData, loaded at login/reload.
+-- Without the app HearthboundData is nil and nothing happens.
 function ns.MergeCompanion()
-  local data = rawget(_G, "GruppenStandData")
+  local data = rawget(_G, "HearthboundData")
   if type(data) ~= "table" then return 0 end
   local changed, bump = Core.MergeExternal(db.chars, ns.MemberKey, ns.me, data)
   if bump then Core.BumpPast(db.chars[ns.me], bump) end
@@ -144,7 +144,7 @@ function ns.MigrateNames()
   db.schema = SCHEMA
 end
 
--- /gs clear: empty the list and the friends' states, keep my own characters.
+-- /hb clear: empty the list and the friends' states, keep my own characters.
 local function clearAll()
   local own = db.own or {}
   for char in pairs(db.chars) do
@@ -157,8 +157,8 @@ local function clearAll()
 end
 
 local function init()
-  GruppenStandDB = GruppenStandDB or {}
-  db = GruppenStandDB
+  HearthboundDB = HearthboundDB or {}
+  db = HearthboundDB
   db.members = db.members or {}
   db.chars = db.chars or {}
   db.seen = db.seen or {}
@@ -212,9 +212,10 @@ end)
 -------------------------------------------------------------------------------------------
 -- Slash commands
 -------------------------------------------------------------------------------------------
-SLASH_GRUPPENSTAND1 = "/gs"
-SLASH_GRUPPENSTAND2 = "/gruppenstand"
-SlashCmdList.GRUPPENSTAND = function(input)
+SLASH_HEARTHBOUND1 = "/hb"
+SLASH_HEARTHBOUND2 = "/gs"           -- old name GruppenStand, kept as alias
+SLASH_HEARTHBOUND3 = "/hearthbound"
+SlashCmdList.HEARTHBOUND = function(input)
   local cmd, arg = (input or ""):match("^(%S*)%s*(.-)%s*$")
   cmd = cmd:lower()
   if cmd == "" then

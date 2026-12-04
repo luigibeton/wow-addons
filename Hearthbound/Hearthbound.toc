@@ -1,11 +1,11 @@
 ## Interface: 16001
-## Title: GruppenStand
+## Title: Hearthbound
 ## Notes: Quest progress of your friend group: who did which quest, where everyone is, what to catch up together.
 ## Notes-deDE: Quest-Stand deiner Freundesgruppe: wer hat welche Quest, wo steht wer, was holt man gemeinsam nach.
 ## Author: Bibi
-## Version: 0.3.0
-## OptionalDeps: QuestieDB, Questie, GruppenStandData
-## SavedVariables: GruppenStandDB
+## Version: 0.4.0
+## OptionalDeps: QuestieDB, Questie, HearthboundData
+## SavedVariables: HearthboundDB
 Locales.lua
 Core.lua
 Quests.lua

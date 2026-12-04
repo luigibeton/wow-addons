@@ -20,13 +20,13 @@ fi
 echo "server: $SERVER"
 
 (cd app && go build -o "$TMP/gsc" .)
-mkwow() { mkdir -p "$1/Interface/AddOns/GruppenStand" "$1/WTF/Account/$2/93/$3"; cp "$ROOT/../GruppenStand/GruppenStand.toc" "$1/Interface/AddOns/GruppenStand/"; }
+mkwow() { mkdir -p "$1/Interface/AddOns/Hearthbound" "$1/WTF/Account/$2/93/$3"; cp "$ROOT/../Hearthbound/Hearthbound.toc" "$1/Interface/AddOns/Hearthbound/"; }
 A="$TMP/pcA/World of Warcraft/_forever_"; B="$TMP/pcB/World of Warcraft/_forever_"
 mkwow "$A" KONTOA Luigi-Beton; mkwow "$B" KONTOB Schoten-Oliver
 CODE=$("$TMP/gsc" -config "$TMP/a.json" -server "$SERVER" -wow "$A" -newcode -once | sed -n 's/^Neuer Gruppencode (new group code): //p')
 echo "Gruppencode: $CODE"
 app() { "$TMP/gsc" -config "$TMP/$1.json" -server "$SERVER" -code "$CODE" -wow "$2" -once; }
-play() { (cd "$ROOT/../GruppenStand" && lua tests/e2e_play.lua "$@"); }
+play() { (cd "$ROOT/../Hearthbound" && lua tests/e2e_play.lua "$@"); }
 
 echo "== 1. Luigi spielt (Schoten offline), loggt aus; App A lädt hoch"
 play "$A" KONTOA "Luigi Beton" - 1 300 Schoten-Oliver | tee "$TMP/a1.txt"

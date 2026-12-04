@@ -1,4 +1,4 @@
--- Window (/gs): group on the left, comparison with the selected friend on the right.
+-- Window (/hb): group on the left, comparison with the selected friend on the right.
 local _, ns = ...
 local Core, Q, L = ns.Core, ns.Quests, ns.L
 local UI = {}
@@ -190,7 +190,7 @@ local function makeTab(key, x)
 end
 
 local function create()
-  frame = CreateFrame("Frame", "GruppenStandFrame", UIParent, "BackdropTemplate")
+  frame = CreateFrame("Frame", "HearthboundFrame", UIParent, "BackdropTemplate")
   frame:SetSize(W, H); frame:SetFrameStrata("HIGH"); frame:SetToplevel(true)
   frame:SetMovable(true); frame:EnableMouse(true); frame:RegisterForDrag("LeftButton"); frame:SetClampedToScreen(true)
   frame:SetScript("OnDragStart", frame.StartMoving)
@@ -200,7 +200,7 @@ local function create()
   backdrop(frame)
   local pos = ns.db.pos
   if pos then frame:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else frame:SetPoint("CENTER") end
-  tinsert(UISpecialFrames, "GruppenStandFrame") -- Escape closes it
+  tinsert(UISpecialFrames, "HearthboundFrame") -- Escape closes it
 
   local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   title:SetPoint("TOPLEFT", 12, -10); title:SetText(L.TITLE)

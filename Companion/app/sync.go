@@ -1,6 +1,6 @@
 package main
 
-// Sync engine: upload own characters, fetch the group, write GruppenStandData.
+// Sync engine: upload own characters, fetch the group, write HearthboundData.
 
 import (
 	"bytes"
@@ -54,7 +54,7 @@ func (e *Engine) do(method, path string, body any, out any) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "GruppenStand-Companion/"+Version)
+	req.Header.Set("User-Agent", "Hearthbound-Companion/"+Version)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -70,7 +70,7 @@ func (e *Engine) do(method, path string, body any, out any) error {
 	return json.Unmarshal(b, out)
 }
 
-// SavedVariablesChanged reports whether any account's GruppenStand.lua changed since the
+// SavedVariablesChanged reports whether any account's Hearthbound.lua changed since the
 // last call. A file is only taken once it is at least `settle` old (the client writes it at
 // logout and /reload).
 func (e *Engine) SavedVariablesChanged(settle time.Duration) bool {
@@ -171,7 +171,7 @@ func (e *Engine) Fetch() (bool, error) {
 	e.LastSync = e.Now()
 	changed, err := WriteData(e.WoW, snaps, e.Now())
 	if changed {
-		e.Log(fmt.Sprintf("GruppenStandData aktualisiert: %d Stände (%s). Wirkt beim nächsten Login oder /reload.",
+		e.Log(fmt.Sprintf("HearthboundData aktualisiert: %d Stände (%s). Wirkt beim nächsten Login oder /reload.",
 			len(snaps), strings.Join(sortedKeys(toSet(snaps)), ", ")))
 	}
 	return changed, err

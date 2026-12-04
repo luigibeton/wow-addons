@@ -1,9 +1,9 @@
-// GruppenStand companion app (default: icon in the notification area / menu bar;
+// Hearthbound Companion (default: icon in the notification area / menu bar;
 // -console: console window with a status line; -once: one sync for scripts and tests):
-// lets friends see each other's GruppenStand progress even if
+// lets friends see each other's Hearthbound progress even if
 // they are never online at the same time. Runs next to WoW (Forever), uploads your own
 // characters after logout or /reload and writes your friends' states into the small addon
-// GruppenStandData, which GruppenStand reads at the next login or /reload.
+// HearthboundData, which Hearthbound reads at the next login or /reload.
 package main
 
 import (
@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const Version = "0.3.1"
+const Version = "0.4.0"
 
 // DefaultServer is the deployed Cloudflare Worker (gruppenstand-sync).
 var DefaultServer = "https://gruppenstand-sync.baeblade.workers.dev"
@@ -38,7 +38,9 @@ func configPath(flagPath string) string {
 	}
 	if exe, err := os.Executable(); err == nil {
 		// Portable mode: a config next to the exe wins.
-		p := filepath.Join(filepath.Dir(exe), "gruppenstand-config.json")
+		dir := filepath.Dir(exe)
+		p := filepath.Join(dir, "hearthbound-config.json")
+		migrateConfig(filepath.Join(dir, "gruppenstand-config.json"), p)
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}
@@ -47,7 +49,26 @@ func configPath(flagPath string) string {
 	if err != nil {
 		dir = "."
 	}
-	return filepath.Join(dir, "GruppenStand", "config.json")
+	p := filepath.Join(dir, "Hearthbound", "config.json")
+	migrateConfig(filepath.Join(dir, "GruppenStand", "config.json"), p)
+	return p
+}
+
+// migrateConfig copies the config of the old app (GruppenStand, up to 0.3.1) once, so the
+// group code, the WoW folder and the autostart choice carry over. The old file stays.
+func migrateConfig(oldPath, newPath string) bool {
+	if _, err := os.Stat(newPath); err == nil {
+		return false
+	}
+	b, err := os.ReadFile(oldPath)
+	if err != nil {
+		return false
+	}
+	var c Config
+	if json.Unmarshal(b, &c) != nil {
+		return false
+	}
+	return saveConfig(newPath, c) == nil
 }
 
 func loadConfig(path string) Config {
@@ -101,7 +122,7 @@ func main() {
 	interactive := !*once
 	tray := !*once && !*console && !*showCode
 	if !tray {
-		fmt.Printf("GruppenStand Begleit-App / companion app %s\n", Version)
+		fmt.Printf("Hearthbound Companion %s\n", Version)
 	}
 
 	path := configPath(*cfgFlag)

@@ -17,7 +17,7 @@ import (
 // --- Lua reader ------------------------------------------------------------------------
 
 const svSample = `
-GruppenStandDB = {
+HearthboundDB = {
 ["members"] = {
 ["Bert-Realm"] = true,
 },
@@ -58,7 +58,7 @@ func TestParseSavedVariables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := vars["GruppenStandDB"].(*Table)
+	db := vars["HearthboundDB"].(*Table)
 	anna := db.Sub("chars").Sub("Anna-Realm")
 	if anna.Num("v") != 3 || anna.Str("q") != "0:2.6" || anna.Str("fac") != "Alliance" {
 		t.Fatalf("anna %+v", anna.Hash)
@@ -198,21 +198,21 @@ func writeSV(t *testing.T, wow, account, own string, chars ...string) {
 	if own != "" {
 		ownPart = "[\"own\"] = {\n[\"" + own + "\"] = true,\n},\n"
 	}
-	src := "\nGruppenStandDB = {\n" + ownPart + "[\"chars\"] = {\n" + strings.Join(chars, "") + "},\n}\n"
-	if err := os.WriteFile(filepath.Join(dir, "GruppenStand.lua"), []byte(src), 0o644); err != nil {
+	src := "\nHearthboundDB = {\n" + ownPart + "[\"chars\"] = {\n" + strings.Join(chars, "") + "},\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "Hearthbound.lua"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func newWoW(t *testing.T) string {
 	wow := filepath.Join(t.TempDir(), "World of Warcraft", "_forever_")
-	os.MkdirAll(filepath.Join(wow, "Interface", "AddOns", "GruppenStand"), 0o755)
-	os.WriteFile(filepath.Join(wow, "Interface", "AddOns", "GruppenStand", "GruppenStand.toc"), []byte("## Interface: 16001\n## Title: GruppenStand\n"), 0o644)
+	os.MkdirAll(filepath.Join(wow, "Interface", "AddOns", "Hearthbound"), 0o755)
+	os.WriteFile(filepath.Join(wow, "Interface", "AddOns", "Hearthbound", "Hearthbound.toc"), []byte("## Interface: 16001\n## Title: Hearthbound\n"), 0o644)
 	return wow
 }
 
 func readData(t *testing.T, wow string) map[string]string {
-	b, err := os.ReadFile(filepath.Join(wow, "Interface", "AddOns", "GruppenStandData", "Data.lua"))
+	b, err := os.ReadFile(filepath.Join(wow, "Interface", "AddOns", "HearthboundData", "Data.lua"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func readData(t *testing.T, wow string) map[string]string {
 		t.Fatal(err)
 	}
 	out := map[string]string{}
-	for k, v := range vars["GruppenStandData"].(*Table).Sub("chars").Hash {
+	for k, v := range vars["HearthboundData"].(*Table).Sub("chars").Hash {
 		out[k] = v.(string)
 	}
 	return out
@@ -268,7 +268,7 @@ func TestTwoAccountsAndAFriend(t *testing.T) {
 	if !strings.HasPrefix(data["Bert-Realm"], "S\tBert-Realm\t4\t") {
 		t.Fatalf("Bert %q", data["Bert-Realm"])
 	}
-	toc, _ := os.ReadFile(filepath.Join(friend, "Interface", "AddOns", "GruppenStandData", "GruppenStandData.toc"))
+	toc, _ := os.ReadFile(filepath.Join(friend, "Interface", "AddOns", "HearthboundData", "HearthboundData.toc"))
 	if !strings.Contains(string(toc), "## Interface: 16001") {
 		t.Fatal(string(toc))
 	}
@@ -286,12 +286,12 @@ func TestTwoAccountsAndAFriend(t *testing.T) {
 
 	// Nothing changed: no new writes, Data.lua stays byte-identical.
 	writes := srv.writes
-	before, _ := os.ReadFile(filepath.Join(mine, "Interface", "AddOns", "GruppenStandData", "Data.lua"))
+	before, _ := os.ReadFile(filepath.Join(mine, "Interface", "AddOns", "HearthboundData", "Data.lua"))
 	a.Now = func() time.Time { return time.Now().Add(time.Hour) }
 	if err := a.Cycle(); err != nil {
 		t.Fatal(err)
 	}
-	after, _ := os.ReadFile(filepath.Join(mine, "Interface", "AddOns", "GruppenStandData", "Data.lua"))
+	after, _ := os.ReadFile(filepath.Join(mine, "Interface", "AddOns", "HearthboundData", "Data.lua"))
 	if srv.writes != writes || string(before) != string(after) {
 		t.Fatal("idle cycle wrote something")
 	}
@@ -300,7 +300,7 @@ func TestTwoAccountsAndAFriend(t *testing.T) {
 	a.SavedVariablesChanged(0)
 	writeSV(t, mine, "ACC1", "Anna-Realm", charSV("Anna-Realm", 4, "0:3.6"))
 	future := time.Now().Add(time.Minute)
-	os.Chtimes(filepath.Join(mine, "WTF", "Account", "ACC1", "SavedVariables", "GruppenStand.lua"), future, future)
+	os.Chtimes(filepath.Join(mine, "WTF", "Account", "ACC1", "SavedVariables", "Hearthbound.lua"), future, future)
 	a.Now = func() time.Time { return future.Add(5 * time.Second) }
 	if !a.SavedVariablesChanged(2 * time.Second) {
 		t.Fatal("change not seen")
@@ -409,5 +409,28 @@ func TestFoldName(t *testing.T) {
 	}
 	if foldName("Zed-Die Aldor") != foldName("Zed-DieAldor") {
 		t.Fatal("realm spaces")
+	}
+}
+
+func TestMigrateOldConfig(t *testing.T) {
+	dir := t.TempDir()
+	oldPath := filepath.Join(dir, "GruppenStand", "config.json")
+	newPath := filepath.Join(dir, "Hearthbound", "config.json")
+	on := false
+	saveConfig(oldPath, Config{Server: "https://x", Code: "GS-ABCD", WoW: `D:\Gaming\World of Warcraft\_forever_`, Autostart: &on})
+	if !migrateConfig(oldPath, newPath) {
+		t.Fatal("not migrated")
+	}
+	c := loadConfig(newPath)
+	if c.Code != "GS-ABCD" || c.WoW != `D:\Gaming\World of Warcraft\_forever_` || c.Server != "https://x" || c.Autostart == nil || *c.Autostart {
+		t.Fatalf("%+v", c)
+	}
+	// existing new config is never overwritten
+	saveConfig(oldPath, Config{Code: "GS-OTHER"})
+	if migrateConfig(oldPath, newPath) || loadConfig(newPath).Code != "GS-ABCD" {
+		t.Fatal("overwrote new config")
+	}
+	if migrateConfig(filepath.Join(dir, "missing.json"), filepath.Join(dir, "n2.json")) {
+		t.Fatal("migrated from nothing")
 	}
 }

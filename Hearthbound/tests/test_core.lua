@@ -1,6 +1,6 @@
--- Run from the GruppenStand folder: lua tests/test_core.lua  (or luajit tests/test_core.lua)
+-- Run from the Hearthbound folder: lua tests/test_core.lua  (or luajit tests/test_core.lua)
 local ns = {}
-assert(loadfile("Core.lua"))("GruppenStand", ns)
+assert(loadfile("Core.lua"))("Hearthbound", ns)
 local C = ns.Core
 
 local passed, failed = 0, 0

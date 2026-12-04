@@ -1,4 +1,4 @@
--- GruppenStand Core: pure logic without any WoW API (unit-tested in tests/test_core.lua).
+-- Hearthbound Core: pure logic without any WoW API (unit-tested in tests/test_core.lua).
 -- Quest sets are tables {[questID] = true}. On the wire and in SavedVariables they are
 -- compressed into a range string (see Encode). Every character state ("snapshot") has a
 -- version counter that only its owner increments, plus a hash of its content.
@@ -454,7 +454,7 @@ function Core.GroupByZone(ids, info)
 end
 
 -------------------------------------------------------------------------------------------
--- Companion app data (GruppenStandData addon, written by the desktop app).
+-- Companion app data (HearthboundData addon, written by the desktop app).
 -- data = {chars = {["Name-Realm"] = <full snapshot wire string, see EncodeFull>}, t = unix}
 -- Merged exactly like gossip: only characters on my list (memberKey maps a name to the list
 -- key or nil), the higher version wins, the hash must match. If the app holds a newer "me"

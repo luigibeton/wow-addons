@@ -1,6 +1,6 @@
-# GruppenStand – Design
+# Hearthbound – Design
 
-Stand 04.12.2026, Version 0.2.0 (LP1 + Begleit-App, Phase C), App 0.3.0 (Infobereich); Addon 0.3.0 / App 0.3.1: Forever-Namen „Vorname Nachname“. Ziel: Freunde, die nicht immer gleichzeitig spielen,
+Stand 04.12.2026, Version 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
 sehen, wer welche Quest schon hat, wo der andere steht, was man aufholen muss und was man
 gemeinsam nachholen kann. Optional mit Questie.
 
@@ -9,11 +9,11 @@ gemeinsam nachholen kann. Optional mit Questie.
 ### 1.1 Client und Interface-Version
 - Installiert auf dem PC: `D:\Gaming\World of Warcraft\_forever_`, `.build.info` meldet Produkt
   `wowf`, Version `1.60.1.71139`. Die vorhandenen Addons (TankList, Questie_Forever.toc,
-  QuestieDB_Forever.toc) tragen `## Interface: 16001`. GruppenStand nutzt dieselbe Nummer.
+  QuestieDB_Forever.toc) tragen `## Interface: 16001`. Hearthbound nutzt dieselbe Nummer.
 - Forever erbt die Addon-Einschränkungen von Midnight (12.0): *secret values* (`issecretvalue`),
   SavedVariables dürfen keine Secrets enthalten (werden zu nil), im Instanzkampf werden
   Chat-Nachrichten zu Secrets. TankList behandelt das mit `open(v) = v ~= nil and not issecretvalue(v)`;
-  GruppenStand übernimmt das Muster für alle Werte aus der Client-API und für eingehende
+  Hearthbound übernimmt das Muster für alle Werte aus der Client-API und für eingehende
   Addon-Nachrichten.
   Quellen: [Patch 12.0.0 API changes](https://warcraft.wiki.gg/wiki/Patch_12.0.0/API_changes/notes),
   [WoW Forever Addon Restrictions (Fan-Seite)](https://wowforevertierlist.com/addons/restrictions).
@@ -80,7 +80,7 @@ Quellen: [SendAddonMessage](https://warcraft.wiki.gg/wiki/API:C_ChatInfo.SendAdd
   nicht im Quelltext geprüft; das Muster übernehmen wir, nur ohne Gilde.
 - **WeakAuras Companion** zeigt das Muster einer optionalen Desktop-App: sie liest/schreibt
   SavedVariables-Dateien außerhalb des Spiels und tauscht Daten über das Netz aus. Für
-  GruppenStand wäre das die Lösung für „Stand sehen, ohne dass beide gleichzeitig online sind“
+  Hearthbound wäre das die Lösung für „Stand sehen, ohne dass beide gleichzeitig online sind“
   über einen Server (siehe offene Punkte). LP1 kommt ohne aus.
 
 ### 1.6 Namen auf WoW Forever (Vorname Nachname)
@@ -120,21 +120,21 @@ Befund auf dem PC des Owners (Bibi): Realm-Ordner `93`, Charakterordner `Luigi-B
   `GetNormalizedRealmName()` (Rückfall `GetRealmName()`), auf Forever `""`.
 - Kanonischer Schlüssel = Form des Absenders: Forever `Luigi Beton` (bzw. `Luigi Beton-<Realm>`,
   falls ein Client doch einen Realm meldet), Retail `Name-Realm` wie bisher.
-- Eingaben (`/gs add`, `/gs remove`, Absender, Systemmeldungen): der eigene Realm wird von
+- Eingaben (`/hb add`, `/hb remove`, Absender, Systemmeldungen): der eigene Realm wird von
   hinten abgeglichen und abgetrennt (auch Realms mit Bindestrich); `Luigi-Beton`, `luigi beton`,
   `LUIGI-BETON` → `Luigi Beton`; ein Vorname allein wird abgelehnt (mehrdeutig).
 - Whisper an `Core.WhisperTarget`: Schlüssel ohne eigenen Realm (`Luigi Beton`, `Bert`).
 - **Migration** (SavedVariables-Schema 2, einmalig beim Login): Einträge in Liste, Ständen,
   `seen` und `own`, die nach der alten Regel gespeichert wurden, werden repariert, wo es eindeutig
   ist (`Luigi-Beton` → `Luigi Beton`), sonst entfernt (z. B. ein Vorname plus eigener Realm); jede
-  Änderung der Liste steht als Chatzeile da. `/gs clear` leert Liste und fremde Stände (eigene
-  Charaktere bleiben), `/gs remove` nimmt jede Schreibweise.
+  Änderung der Liste steht als Chatzeile da. `/hb clear` leert Liste und fremde Stände (eigene
+  Charaktere bleiben), `/hb remove` nimmt jede Schreibweise.
 - App: Charakterordner werden ohne Leerzeichen/Bindestriche verglichen, `93/Luigi-Beton` passt zu
   `Luigi Beton`.
 
 ## 2. Owner-Vorgaben (04.12.)
 1. **Kein Gildenkanal.** Die Gruppe ist eine ausdrückliche Liste von Charakteren
-   (`Name-Realm`), die jeder selbst pflegt (`/gs add`, `/gs remove`, im Fenster sichtbar und
+   (`Name-Realm`), die jeder selbst pflegt (`/hb add`, `/hb remove`, im Fenster sichtbar und
    bearbeitbar).
 2. **Sync nur per Addon-Whisper** an die Charaktere der Liste. Kein öffentlicher Kanal. Ein
    privater Kanal mit Passwort wäre möglich, bringt aber gegenüber Whisper nichts, solange die
@@ -157,7 +157,7 @@ Befund auf dem PC des Owners (Bibi): Realm-Ordner `93`, Charakterordner `Luigi-B
 | `UI.lua` | Fenster |
 | `Locales.lua` | Texte enUS/deDE |
 
-### 3.1 Datenmodell (`GruppenStandDB`, kontoweit)
+### 3.1 Datenmodell (`HearthboundDB`, kontoweit)
 ```
 members = { ["Bert-Realm"] = true, ... }      -- meine Liste (ich selbst implizit dabei)
 chars   = { ["Name-Realm"] = state }           -- nur Listenmitglieder + ich
@@ -174,7 +174,7 @@ durch `.`. Beispiel {1,2,3,10} → `0:2.6`. 500 aufeinanderfolgende IDs brauchen
 Ort, Volk, Klasse, Fraktion ändert. Hält ein Freund eine höhere Version „von mir“ (z. B. nach
 verlorenen SavedVariables), springe ich darüber (`BumpPast`).
 
-### 3.2 Protokoll (Präfix `GrpStand1`, nur `WHISPER`)
+### 3.2 Protokoll (Präfix `Hearthbound1`, nur `WHISPER`)
 | Nachricht | Bedeutung |
 |---|---|
 | `H flag digest` | Hallo/Digest: `Name-Realm,Version,Hash;…` für alle meine Listenmitglieder (ohne Daten: Version 0) |
@@ -251,11 +251,11 @@ Ohne App läuft alles wie in 0.1.0 (Whisper-Gossip). Code: `Companion/` (Server,
   globalen Tabelle `WeakAurasCompanionData` und einem `init.lua`, das bei `ADDON_LOADED` die Daten
   an WeakAuras übergibt. Ordnernamen werden ohne Rücksicht auf Groß-/Kleinschreibung gesucht. Wirkt
   erst nach Login/`/reload`; beim allerersten Mal muss das Spiel neu gestartet werden, damit der
-  neue Addon-Ordner erkannt wird. GruppenStandData folgt genau diesem Muster (ohne init.lua:
-  GruppenStand liest die globale Tabelle selbst bei `PLAYER_LOGIN`).
+  neue Addon-Ordner erkannt wird. HearthboundData folgt genau diesem Muster (ohne init.lua:
+  Hearthbound liest die globale Tabelle selbst bei `PLAYER_LOGIN`).
   Quelle: [WeakAuras-Companion auf GitHub](https://github.com/WeakAuras/WeakAuras-Companion).
 - **SavedVariables:** kontoweit `WTF/Account/<KONTO>/SavedVariables/<Addon>.lua`, je Charakter
-  `WTF/Account/<KONTO>/<Realm>/<Charakter>/SavedVariables/<Addon>.lua`. GruppenStand nutzt nur
+  `WTF/Account/<KONTO>/<Realm>/<Charakter>/SavedVariables/<Addon>.lua`. Hearthbound nutzt nur
   die kontoweite Datei. Der Client schreibt sie beim Ausloggen, Verbindungsabbruch, Beenden und
   `/reload` (nach `PLAYER_LOGOUT`), nicht während des Spiels; ein Absturz verliert die Sitzung.
   Quelle: [Saving variables between game sessions](https://warcraft.wiki.gg/wiki/Saving_variables_between_game_sessions).
@@ -278,14 +278,14 @@ Ohne App läuft alles wie in 0.1.0 (Whisper-Gossip). Code: `Companion/` (Server,
 
 ### 6.2 Ablauf
 ```
-WoW (Logout//reload) ─► SavedVariables/GruppenStand.lua ─► App: eigene Charaktere ─► PUT (verschlüsselt)
-Server (KV) ─► App: GET alle 5 min + beim Start ─► Interface/AddOns/GruppenStandData/Data.lua
-WoW (nächster Login//reload) ─► GruppenStand: MergeExternal wie Gossip (nur eigene Liste)
+WoW (Logout//reload) ─► SavedVariables/Hearthbound.lua ─► App: eigene Charaktere ─► PUT (verschlüsselt)
+Server (KV) ─► App: GET alle 5 min + beim Start ─► Interface/AddOns/HearthboundData/Data.lua
+WoW (nächster Login//reload) ─► Hearthbound: MergeExternal wie Gossip (nur eigene Liste)
 ```
 - **Eigene Charaktere** = `db.own` (das Addon trägt ab 0.2.0 jeden eingeloggten Charakter ein)
   plus die Charakterordner `WTF/Account/<KONTO>/<Realm>/<Name>` als Rückfall. Gossip-Kopien von
   Freunden werden **nicht** hochgeladen. Mehrere Konten auf einem PC werden alle gelesen.
-- **Data.lua:** `GruppenStandData = {t = Unixzeit, chars = {["Name-Realm"] = "<S-Nachricht>"}}`,
+- **Data.lua:** `HearthboundData = {t = Unixzeit, chars = {["Name-Realm"] = "<S-Nachricht>"}}`,
   also genau das Vollstand-Format aus 3.2 (`Core.EncodeFull`). Das Addon prüft Hash und Version
   mit `Core.ApplyFull`, übernimmt nur Charaktere der eigenen Liste und springt bei einem neueren
   „ich“ auf dem Server darüber (`BumpPast`, z. B. nach verlorenen SavedVariables). Die Datei wird
@@ -322,8 +322,8 @@ verfallen nach 180 Tagen (KV-TTL). Kosten bei 5 Freunden: ~1 500 Lesevorgänge/T
   schreiben. Das Addon zeigt trotzdem nur Charaktere der eigenen Liste (Owner-Regel).
 
 ### 6.5 App (`Companion/app`, Go, 0.3.0)
-Eine Datei: `GruppenStand-App.exe` (Windows, GUI-Programm ohne Konsole, `-H=windowsgui`) bzw.
-`GruppenStand-App-mac-*` (Menüleiste). Fremdpakete: `fyne.io/systray` (Infobereich, auf Windows
+Eine Datei: `Hearthbound.exe` (Windows, GUI-Programm ohne Konsole, `-H=windowsgui`) bzw.
+`Hearthbound-mac-*` (Menüleiste). Fremdpakete: `fyne.io/systray` (Infobereich, auf Windows
 ohne cgo) und `github.com/ncruces/zenity` (native Dialoge: Eingabe, Ordnerwahl, Hinweise).
 - **Standard: Symbol im Infobereich** (goldenes „!“ auf dunkelblauer Scheibe, im Code gezeichnet,
   `icon.go`; als ICO mit 16/32-px-DIB, auf dem Mac als PNG). Das exe-Symbol kommt aus
@@ -337,15 +337,15 @@ ohne cgo) und `github.com/ncruces/zenity` (native Dialoge: Eingabe, Ordnerwahl, 
   Konfiguration → `D:\Gaming\World of Warcraft\_forever_` → Registry
   (`HKLM\SOFTWARE\WOW6432Node\Blizzard Entertainment\World of Warcraft`, InstallPath) → übliche
   Ordner auf allen Laufwerken → Ordner der exe → Ordner-Auswahldialog. Abbrechen beendet die App.
-- **Autostart:** `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\GruppenStand = "<exe>"`
+- **Autostart:** `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Hearthbound = "<exe>"`
   (kein Admin), beim ersten Start an, im Menü abschaltbar; bei jedem Start wird der Pfad
-  aufgefrischt (exe verschoben). Mac: LaunchAgent `~/Library/LaunchAgents/de.gruppenstand.companion.plist`.
-- **Nur eine Instanz:** benannter Mutex `Local\GruppenStandCompanion` (Mac: `flock` auf
+  aufgefrischt (exe verschoben). Mac: LaunchAgent `~/Library/LaunchAgents/de.hearthbound.companion.plist`.
+- **Nur eine Instanz:** benannter Mutex `Local\HearthboundCompanion` (Mac: `flock` auf
   `companion.lock`). Ein zweiter Start beendet sich still (Logzeile).
 - **Log:** `companion.log` neben der Konfiguration, höchstens 1 MB, dann nach `companion.log.1`
   (eine alte Generation). Geschrieben werden Start/Ende, Uploads, neue Data.lua, Fehler und eine
   Zeile, wenn sich die Zahl eigener Charaktere oder Freunde ändert.
-- Konfiguration: `%APPDATA%\GruppenStand\config.json` (bzw. `gruppenstand-config.json` neben der
+- Konfiguration: `%APPDATA%\Hearthbound\config.json` (bzw. `hearthbound-config.json` neben der
   exe, falls vorhanden), Feld `autostart`. Schalter: `-console` (altes Konsolenfenster mit
   Statuszeile), `-once`, `-wow`, `-code`, `-server`, `-every`, `-newcode`, `-showcode`.
 - Beobachtet die SavedVariables-Dateien alle 3 s (Änderungszeit + Größe, 2 s Wartezeit), holt die
@@ -369,14 +369,36 @@ ohne cgo) und `github.com/ncruces/zenity` (native Dialoge: Eingabe, Ordnerwahl, 
 
 ### 6.7 Offene Punkte
 - Im Spiel prüfen: ob Forever einen neuen Addon-Ordner erst nach Spielneustart erkennt (bei
-  WeakAuras Companion ja) und ob GruppenStandData standardmäßig aktiv ist.
+  WeakAuras Companion ja) und ob HearthboundData standardmäßig aktiv ist.
 - Die exe ist nicht signiert: SmartScreen warnt beim ersten Start („Trotzdem ausführen“).
 - Tray, Dialoge, Zwischenablage, Mutex und Run-Schlüssel sind auf Windows nur gebaut und per
   `GOOS=windows go vet` geprüft, nicht auf einem Windows-Rechner ausgeführt (der PC war belegt).
   Auf dem Mac lief der Tray-Modus im Rauchtest (Start, Abgleich, zweiter Start beendet sich).
 - Forever-Namen im Spiel bestätigen: `/dump GetUnitName("player", true)`, `/dump UnitFullName("player")`,
-  `/dump GetNormalizedRealmName()`, `/gs status`; ein Whisper-Abgleich mit einem Freund.
+  `/dump GetNormalizedRealmName()`, `/hb status`; ein Whisper-Abgleich mit einem Freund.
 - Die Mac-Binärdateien sind keine .app-Bundles; als Menüleisten-App laufen sie, aus dem Finder
   öffnet macOS aber ein Terminal dazu. Hauptziel ist Windows.
 - KV ist eventuell konsistent; bei vielen gleichzeitigen Uploads wäre D1 oder ein Durable Object
   sauberer. Für eine Freundesgruppe reicht die Selbstheilung.
+
+## 7. Umbenennung in Hearthbound (0.4.0)
+Owner-Entscheidung 04.12.: Addon **Hearthbound**, App **Hearthbound Companion**, Befehl `/hb`
+(Alias `/gs` und `/hearthbound`).
+
+| Was | vorher | jetzt |
+|---|---|---|
+| Addon-Ordner | `GruppenStand`, `GruppenStandData` | `Hearthbound`, `HearthboundData` |
+| SavedVariables / Globale | `GruppenStandDB`, `GruppenStandData`, `GruppenStandFrame` | `HearthboundDB`, `HearthboundData`, `HearthboundFrame` |
+| Addon-Präfix | `GrpStand1` | `Hearthbound1` (12 Zeichen) |
+| exe / Mac | `GruppenStand-App.exe`, `GruppenStand-App-mac-*` | `Hearthbound.exe`, `Hearthbound-mac-*` |
+| Konfiguration, Log | `%APPDATA%\GruppenStand\` | `%APPDATA%\Hearthbound\` (alte `config.json` wird beim ersten Start übernommen: Gruppencode, WoW-Ordner, Autostart) |
+| Mutex | `Local\GruppenStandCompanion` | `Local\HearthboundCompanion` |
+| Autostart | `HKCU\…\Run\GruppenStand` | `HKCU\…\Run\Hearthbound` (alter Eintrag wird entfernt); Mac `de.hearthbound.companion` |
+
+**Bewusst nicht umbenannt** (Daten bleiben kompatibel, nichts neu deployt): der Worker
+`gruppenstand-sync` mit URL und KV-Namespace sowie der HKDF-Salt `GruppenStand/sync/v1` (aus ihm
+werden Gruppen-ID und Schlüssel abgeleitet; ein neuer Salt würde jeden Gruppencode zu einer neuen,
+leeren Gruppe machen). Eine Migration von `GruppenStandDB` gibt es nicht (auf dem PC leer). Wegen
+des neuen Präfixes sprechen 0.3 und 0.4 nicht miteinander per Whisper; über die App schon.
+Alte Ordner GruppenStand/GruppenStandData müssen gelöscht werden, sonst laufen beide Addons und
+beide beanspruchen `/gs`.

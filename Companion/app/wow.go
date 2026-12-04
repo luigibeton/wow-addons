@@ -1,7 +1,7 @@
 package main
 
-// Everything about the WoW folder: finding it, reading GruppenStand's SavedVariables,
-// writing the GruppenStandData addon.
+// Everything about the WoW folder: finding it, reading Hearthbound's SavedVariables,
+// writing the HearthboundData addon.
 
 import (
 	"bytes"
@@ -131,12 +131,12 @@ func Accounts(wow string) []Account {
 		if !e.IsDir() || strings.EqualFold(e.Name(), "SavedVariables") {
 			continue
 		}
-		out = append(out, Account{Name: e.Name(), SVPath: filepath.Join(base, e.Name(), "SavedVariables", "GruppenStand.lua")})
+		out = append(out, Account{Name: e.Name(), SVPath: filepath.Join(base, e.Name(), "SavedVariables", "Hearthbound.lua")})
 	}
 	return out
 }
 
-// Snapshot of one character in GruppenStand's wire format (Core.EncodeFull).
+// Snapshot of one character in Hearthbound's wire format (Core.EncodeFull).
 type Snapshot struct {
 	Name string
 	V    int
@@ -188,7 +188,7 @@ func characterDirs(wow, account string) map[string]bool {
 	return out
 }
 
-// OwnSnapshots reads one account's GruppenStand.lua and returns the snapshots of the
+// OwnSnapshots reads one account's Hearthbound.lua and returns the snapshots of the
 // characters played on this account (db.own, written by the addon since 0.2.0, plus the
 // per-character folders as a fallback).
 func OwnSnapshots(wow string, acc Account) ([]Snapshot, error) {
@@ -200,7 +200,7 @@ func OwnSnapshots(wow string, acc Account) ([]Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	db, _ := vars["GruppenStandDB"].(*Table)
+	db, _ := vars["HearthboundDB"].(*Table)
 	if db == nil {
 		return nil, nil
 	}
@@ -230,7 +230,7 @@ func OwnSnapshots(wow string, acc Account) ([]Snapshot, error) {
 }
 
 // ----------------------------------------------------------------------------------------
-// GruppenStandData addon
+// HearthboundData addon
 // ----------------------------------------------------------------------------------------
 
 func findFolder(parent, name string) string {
@@ -246,7 +246,7 @@ func findFolder(parent, name string) string {
 var interfaceRe = regexp.MustCompile(`(?m)^##\s*Interface:\s*([0-9, ]+)`)
 
 func interfaceVersion(addons string) string {
-	b, err := os.ReadFile(filepath.Join(findFolder(addons, "GruppenStand"), "GruppenStand.toc"))
+	b, err := os.ReadFile(filepath.Join(findFolder(addons, "Hearthbound"), "Hearthbound.toc"))
 	if err == nil {
 		if m := interfaceRe.FindSubmatch(b); m != nil {
 			return strings.TrimSpace(string(m[1]))
@@ -256,7 +256,7 @@ func interfaceVersion(addons string) string {
 }
 
 func DataDir(wow string) string {
-	return findFolder(findFolder(findFolder(wow, "Interface"), "AddOns"), "GruppenStandData")
+	return findFolder(findFolder(findFolder(wow, "Interface"), "AddOns"), "HearthboundData")
 }
 
 func writeIfChanged(path string, data []byte) (bool, error) {
@@ -278,8 +278,8 @@ func RenderData(snaps map[string]string, t time.Time) []byte {
 	}
 	sort.Strings(names)
 	var b bytes.Buffer
-	b.WriteString("-- Written by the GruppenStand companion app. Do not edit.\n")
-	fmt.Fprintf(&b, "GruppenStandData = {\n  t = %d,\n  chars = {\n", t.Unix())
+	b.WriteString("-- Written by the Hearthbound Companion. Do not edit.\n")
+	fmt.Fprintf(&b, "HearthboundData = {\n  t = %d,\n  chars = {\n", t.Unix())
 	for _, n := range names {
 		fmt.Fprintf(&b, "    [%s] = %s,\n", LuaQuote(n), LuaQuote(snaps[n]))
 	}
@@ -298,11 +298,11 @@ func WriteData(wow string, snaps map[string]string, now time.Time) (bool, error)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false, err
 	}
-	toc := fmt.Sprintf("## Interface: %s\n## Title: GruppenStand Data\n"+
-		"## Notes: Written by the GruppenStand companion app. Friends' quest progress for GruppenStand.\n"+
-		"## Notes-deDE: Wird von der GruppenStand-Begleit-App geschrieben. Quest-Stände der Freunde für GruppenStand.\n"+
+	toc := fmt.Sprintf("## Interface: %s\n## Title: Hearthbound Data\n"+
+		"## Notes: Written by the Hearthbound Companion. Friends' quest progress for Hearthbound.\n"+
+		"## Notes-deDE: Wird von Hearthbound Companion geschrieben. Quest-Stände der Freunde für Hearthbound.\n"+
 		"## Author: Bibi\n## Version: %s\n## DefaultState: Enabled\nData.lua\n", interfaceVersion(addons), Version)
-	if _, err := writeIfChanged(filepath.Join(dir, "GruppenStandData.toc"), []byte(toc)); err != nil {
+	if _, err := writeIfChanged(filepath.Join(dir, "HearthboundData.toc"), []byte(toc)); err != nil {
 		return false, err
 	}
 	path := filepath.Join(dir, "Data.lua")
