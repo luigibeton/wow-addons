@@ -11,7 +11,9 @@ local SUIT_SYM = {"\226\153\160", "\226\153\165", "\226\153\166", "\226\153\163"
 local SUIT_COL = {"ffe6e6e6", "ffff5050", "ff5aa0ff", "ff50d070"}                   -- four-colour deck
 local MUTED, YELLOW, GREEN = "ff9a9a9a", "ffffd100", "ff50d070"
 local frame, rows, board, pot, header, mine, mineName, statusText
-local bFold, bCall, bRaise, bPot, bAllin, bHost, bBack, amount
+local bFold, bCall, bRaise, bPot, bAllin, bHost, bBack, bInvite, amount
+local lobby   -- panel shown when I am at no table: open tables of my group, online members, "open table"
+local LOBBY_TABLES, LOBBY_MEMBERS = 4, 8
 
 local function color(c, t) return "|c" .. c .. t .. "|r" end
 local function G() return ns.G end
@@ -90,7 +92,7 @@ local function create()
   end
 
   header = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  header:SetPoint("TOPLEFT", 14, -30); header:SetPoint("RIGHT", -14, 0); header:SetJustifyH("LEFT")
+  header:SetPoint("TOPLEFT", 14, -30); header:SetPoint("RIGHT", -128, 0); header:SetJustifyH("LEFT")
   board = cardString(frame, 22)
   board:SetPoint("TOP", 0, -50)
   pot = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -151,6 +153,49 @@ local function create()
   bHost:SetPoint("BOTTOMRIGHT", -12, 38)
   bBack = button(L.BACK, 110, function() Game.Back() end)
   bBack:SetPoint("RIGHT", bHost, "LEFT", -4, 0)
+  bInvite = button(L.INVITE_BTN, 112, function() Game.Invite() end)
+  bInvite:SetPoint("TOPRIGHT", -10, -26)
+
+  -- Lobby panel
+  local Lobby = ns.Lobby
+  lobby = CreateFrame("Frame", nil, frame)
+  lobby:SetPoint("TOPLEFT", 0, -26); lobby:SetPoint("BOTTOMRIGHT")
+  local function text(template, x, y)
+    local fs = lobby:CreateFontString(nil, "OVERLAY", template); fs:SetPoint("TOPLEFT", x, y); fs:SetJustifyH("LEFT")
+    return fs
+  end
+  lobby.tablesTitle = text("GameFontNormal", 14, -6); lobby.tablesTitle:SetText(L.LOBBY_TABLES)
+  lobby.none = text("GameFontDisableSmall", 14, -28)
+  lobby.tables = {}
+  for i = 1, LOBBY_TABLES do
+    local y = -26 - (i - 1) * 24
+    local r = {label = text("GameFontHighlightSmall", 14, y - 4)}
+    r.label:SetWidth(W - 130); r.label:SetWordWrap(false)
+    r.join = CreateFrame("Button", nil, lobby, "UIPanelButtonTemplate")
+    r.join:SetSize(96, 22); r.join:SetPoint("TOPRIGHT", -12, y); r.join:SetText(L.JOIN_BTN)
+    r.join:SetScript("OnClick", function() if r.host then Lobby.JoinTable(r.host) end end)
+    lobby.tables[i] = r
+  end
+  local yMembers = -34 - LOBBY_TABLES * 24
+  lobby.membersTitle = text("GameFontNormal", 14, yMembers); lobby.membersTitle:SetText(L.ONLINE_TITLE)
+  lobby.hint = text("GameFontHighlightSmall", 14, yMembers - 22); lobby.hint:SetWidth(W - 28); lobby.hint:SetWordWrap(true)
+  lobby.members = {}
+  for i = 1, LOBBY_MEMBERS do
+    local y = yMembers - 18 - (i - 1) * 20
+    local cb = CreateFrame("CheckButton", nil, lobby, "UICheckButtonTemplate")
+    cb:SetSize(20, 20); cb:SetPoint("TOPLEFT", 12, y)
+    cb.label = lobby:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    cb.label:SetPoint("LEFT", cb, "RIGHT", 4, 0); cb.label:SetWidth(W - 60); cb.label:SetJustifyH("LEFT")
+    cb:SetScript("OnClick", function(self) if self.member then Lobby.SetSkip(self.member, not self:GetChecked()) end end)
+    lobby.members[i] = cb
+  end
+  lobby.open = CreateFrame("Button", nil, lobby, "UIPanelButtonTemplate")
+  lobby.open:SetSize(140, 24); lobby.open:SetPoint("BOTTOM", 0, 12); lobby.open:SetText(L.OPEN_BTN)
+  lobby.open:SetScript("OnClick", function()
+    local b = ns.db.blinds or {}
+    Game.Open(b[1], b[2])
+  end)
+  lobby:Hide()
 
   frame:SetScript("OnShow", function() UI.Refresh() end)
   frame:Hide()
@@ -177,8 +222,14 @@ function UI.Refresh()
   local g, Game = G(), ns.Game
   local snap = g.tid and g.snap
   local roster = g.roster or {}
+  bInvite:SetShown(Game.IsHost())
+  if not g.tid then
+    UI.RefreshLobby()
+  else
+    lobby:Hide()
+  end
   if not snap then
-    header:SetText(g.tid and L.WAIT_PLAYERS or L.NO_TABLE_HINT)
+    header:SetText(g.tid and L.WAIT_PLAYERS or "")
     board:SetText(""); pot:SetText(""); mine:SetText(""); mineName:SetText(""); statusText:SetText(g.status or "")
     for _, r in ipairs(rows) do r.mark:SetText(""); r.name:SetText(""); r.chips:SetText(""); r.bet:SetText(""); r.info:SetText("") end
     for _, b in ipairs({bFold, bCall, bRaise, bPot, bAllin, bHost, bBack}) do b:Hide() end
@@ -290,9 +341,46 @@ function UI.Tick()
 end
 
 -------------------------------------------------------------------------------------------
+-- Lobby: open tables of the group and the online members with their tick boxes.
+function UI.RefreshLobby()
+  local Lobby = ns.Lobby
+  lobby:Show()
+  local tables = Lobby.OpenTables()
+  lobby.none:SetText(#tables == 0 and L.LOBBY_NONE or "")
+  for i, r in ipairs(lobby.tables) do
+    local t = tables[i]
+    r.host = t and t.host
+    if t then
+      r.label:SetText(L.LOBBY_TABLE:format(ns.Net.Short(t.host), t.sb, t.bb, t.n))
+      r.label:Show(); r.join:Show()
+    else
+      r.label:Hide(); r.join:Hide()
+    end
+  end
+  local hint = Lobby.Hint()
+  local list = hint and {} or Lobby.List()
+  local shown = {}
+  for _, m in ipairs(list) do if m.online == true then shown[#shown + 1] = m end end
+  if not hint and #shown == 0 then hint = L.NOBODY_ONLINE end
+  lobby.hint:SetText(hint or "")
+  for i, cb in ipairs(lobby.members) do
+    local m = shown[i]
+    cb.member = m and m.name
+    if m then
+      cb:Show(); cb:SetChecked(not m.skip)
+      cb.label:SetText(m.skip and color(MUTED, ns.Net.Short(m.name)) or ns.Net.Short(m.name))
+    else
+      cb:Hide(); cb.label:SetText("")
+    end
+  end
+end
+
+function UI.IsShown() return frame ~= nil and frame:IsShown() and true or false end
+
 function UI.Show()
   if not frame then create() end
   frame:Show()
+  if not ns.G.tid then ns.Lobby.Probe() end
   UI.Refresh()
 end
 

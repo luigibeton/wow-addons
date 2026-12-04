@@ -13,7 +13,7 @@
 --   N tid newDealer      dealer handed over; M (whisper to the new dealer) carries the table
 -- seq orders the dealer's messages, rv is the version of the seat list the snapshot uses.
 local _, ns = ...
-local Engine, Net, L = ns.Engine, ns.Net, ns.L
+local Engine, Net, L, Lobby = ns.Engine, ns.Net, ns.L, ns.Lobby
 local Game = {}
 ns.Game = Game
 
@@ -191,40 +191,36 @@ function Game.Open(sb, bb)
   sendState()
   say(L.OPENED:format(sb, bb))
   if ns.UI then ns.UI.Show() end
+  local hint = Lobby.Hint()
+  if hint then say(hint) else Lobby.Announce(); Game.Invite() end
 end
 
--- Invite one name, or without a name the Questbond friends and my group.
+-- Invite one member of my Questbond group, or without a name all of them (except the
+-- unticked ones and those known to be offline).
 function Game.Invite(name)
   if not G.tid then
     local b = ns.db.blinds or {}
-    Game.Open(b[1], b[2])
+    Game.Open(b[1], b[2])   -- invites the group itself
+    if not name or name == "" then return end
   elseif not Game.IsHost() then
     say(L.NOT_HOST); return
   end
-  local targets = {}
+  local targets
   if name and name ~= "" then
     local key = Net.Norm(name)
     if not key then say(L.BAD_NAME); return end
-    targets[1] = key
+    if not Lobby.IsMember(key) then say(L.NOT_MEMBER:format(short(key))); return end
+    targets = {key}
+    Net.offlineUntil[key] = nil
   else
-    local seen = {}
-    local qb = rawget(_G, "QuestbondDB")
-    if type(qb) == "table" and type(qb.members) == "table" then
-      for char in pairs(qb.members) do
-        local key = Net.Norm(char)
-        if key and key ~= ns.me and not seen[key] then seen[key] = true; targets[#targets + 1] = key end
-      end
-    end
-    for key in pairs(Net.GroupMembers()) do
-      if not seen[key] then seen[key] = true; targets[#targets + 1] = key end
-    end
-    table.sort(targets)
+    local hint = Lobby.Hint()
+    if hint then say(hint); return end
+    targets = Lobby.InviteTargets(function(n) return Engine.SeatOf(G.t, n) ~= nil end)
   end
   local n = 0
   for _, key in ipairs(targets) do
     if key ~= ns.me and not Engine.SeatOf(G.t, key) then
       G.invited[key] = true
-      Net.offlineUntil[key] = nil
       Net.Whisper(key, join({"I", G.tid, G.t.sb, G.t.bb}))
       n = n + 1
     end
@@ -238,6 +234,7 @@ function Game.Close()
   if not Game.IsHost() then say(L.NOT_HOST); return end
   Net.Broadcast(others(), "C\t" .. G.tid)
   reset()
+  Lobby.Announce()
   say(L.CLOSED)
   refresh()
 end
@@ -278,6 +275,7 @@ function Game.DoHandoff(key)
   G.lastHeard = now()
   say(L.HANDOFF:format(short(key)))
   if not stillSeated then reset(); say(L.LEFT) end
+  Lobby.Announce()
   refresh()
 end
 
@@ -287,7 +285,7 @@ local function hostRequest(sender, f)
   local i, seat = Engine.SeatOf(t, sender)
   if kind == "J" then
     if seat then sendState(sender); return end    -- lost track: resend
-    if not (G.invited[sender] or Net.GroupMembers()[sender]) then return end
+    if not Lobby.IsMember(sender) then return end   -- only my Questbond group
     local ok, err = Engine.AddPlayer(t, sender, math.max(0, math.floor(tonumber(f[3]) or 0)))
     if not ok then Net.Whisper(sender, join({"E", G.tid, err})); return end
     G.invited[sender] = nil
@@ -318,7 +316,11 @@ end
 
 -- Turn timer, heartbeat, next hand, dealer silence. Called every second.
 function Game.Tick()
-  if not G.tid then return end
+  Lobby.Tick(ns.UI and ns.UI.IsShown())
+  if not G.tid then
+    if ns.UI then ns.UI.Tick() end
+    return
+  end
   local t0 = now()
   if Game.IsHost() then
     local t = G.t
@@ -534,6 +536,7 @@ local function playerMessage(f)
     G.nextDealAt = now() + Game.DEAL_DELAY
     say(L.YOU_DEAL)
     sendState()
+    Lobby.Announce()
   end
 end
 
@@ -541,8 +544,9 @@ end
 handle = function(sender, msg)
   local f = Net.Fields(msg)
   local kind, tid = f[1], f[2]
+  if sender ~= ns.me and Lobby.Handle(sender, f) then return end
   if kind == "I" then
-    if sender == ns.me then return end
+    if sender == ns.me or not Lobby.IsMember(sender) then return end   -- strangers: dropped
     Game.invite = {tid = tid, host = sender, sb = tonumber(f[3]) or 0, bb = tonumber(f[4]) or 0}
     if not G.tid then
       say(L.INVITE_FROM:format(short(sender), Game.invite.sb, Game.invite.bb))
@@ -557,6 +561,7 @@ handle = function(sender, msg)
   end
   if sender ~= G.host then return end
   G.lastHeard = now()
+  Lobby.Heard(sender)
   playerMessage(f)
 end
 Game.Handle = handle

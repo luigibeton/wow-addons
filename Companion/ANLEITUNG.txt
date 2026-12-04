@@ -1,4 +1,4 @@
-Questbond Launcher 0.8.1 (Addons Questbond, TankList und Tavern Hold'em für WoW Forever)
+Questbond Launcher 0.8.2 (Addons Questbond, TankList und Tavern Hold'em für WoW Forever)
 Download: https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe
 
 DEUTSCH
@@ -21,8 +21,9 @@ DEUTSCH
    der Freunde, die offline sind, kommen an. Wer gleichzeitig online ist, gleicht ohnehin live ab.
    Der Tracker zeigt oben „Hier abgeben“: Quests aus deinem Log, die du in dieser Zone abgibst
    (fertige zuerst); betrittst du die Abgabezone einer fertigen Quest, kommt einmal eine Chatzeile.
-7. Poker (Tavern Hold'em, nur Spielchips): einer tippt /poker invite, die anderen klicken
-   „Mitspielen“. /poker zeigt den Tisch, /poker help alle Befehle.
+7. Poker (Tavern Hold'em, nur Spielchips, spielt mit eurer Questbond-Gruppe): /poker öffnet das
+   Fenster, „Tisch eröffnen“ lädt alle Online-Freunde der Gruppe ein (Häkchen weg = nicht einladen),
+   die anderen klicken „Mitspielen“ oder im Fenster bei „Tisch von …“ auf „Beitreten“.
 
 Wer Hearthbound oder GruppenStand hatte: Den Launcher vor dem ersten Login mit Questbond starten.
 Er übernimmt Gruppencode und Gruppenliste, installiert Questbond als Ersatz für das alte Addon (der
@@ -47,8 +48,9 @@ ENGLISH
    online at the same time sync live anyway.
    On top, the tracker shows "Turn in here": quests from your log that you turn in in this zone
    (finished first); entering the turn-in zone of a finished quest prints one chat line.
-7. Poker (Tavern Hold'em, play chips only): one player types /poker invite, the others click
-   "Join". /poker shows the table, /poker help lists all commands.
+7. Poker (Tavern Hold'em, play chips only, plays with your Questbond group): /poker opens the window,
+   "Open a table" invites everyone of the group who is online (untick to leave someone out); the
+   others click "Join" in the invitation or next to "… 's table" in the window.
 
 If you had Hearthbound or GruppenStand: start the launcher before your first login with Questbond.
 It takes over the group code and group list, installs Questbond in place of the old addon (the only

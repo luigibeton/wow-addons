@@ -1,7 +1,7 @@
 -- Protocol simulation: loads the whole addon into three (plus) fake WoW Forever clients
 -- ("First Surname" names, no realm) that talk over a fake addon-message bus (whisper, party).
 -- Run from the TavernHoldem folder: luajit tests/test_sim.lua (or lua 5.2+)
-local FILES = {"Locales.lua", "Engine.lua", "Net.lua", "Game.lua", "UI.lua", "Main.lua"}
+local FILES = {"Locales.lua", "Engine.lua", "Net.lua", "Lobby.lua", "Game.lua", "UI.lua", "Main.lua"}
 
 local clock = 0
 local bus = {}
@@ -24,6 +24,8 @@ local function noopObj()
     if k == "Click" then return function() local fn = rawget(t, "_OnClick"); if fn then fn(t) end end end
     if k == "SetEnabled" then return function(_, v) rawset(t, "_enabled", v) end end
     if k == "IsEnabled" then return function() return rawget(t, "_enabled") end end
+    if k == "SetChecked" then return function(_, v) rawset(t, "_checked", v) end end
+    if k == "GetChecked" then return function() return rawget(t, "_checked") end end
     return function() return noopObj() end
   end})
 end
@@ -170,36 +172,81 @@ local function printedMatching(c, pat)
 end
 
 math.randomseed(1234)
-local A = newClient("Anna", "Beton", {questbond = {members = {["Bert Kiesel"] = true, ["Cora Lehm"] = true, ["Otto Fern"] = true}}})
-local B = newClient("Bert", "Kiesel", {locale = "deDE"})
-local C = newClient("Cora", "Lehm")
+-- The circle is each player's Questbond group list. Anna has Bert, Cora, Dora and Otto (offline).
+-- Xeno is a stranger: he has Anna on his list, but Anna does not have him. Emil has no Questbond.
+local function qb(...) local m = {} for _, n in ipairs({...}) do m[n] = true end return {members = m} end
+local A = newClient("Anna", "Beton", {questbond = qb("Bert Kiesel", "Cora Lehm", "Dora Ton", "Otto Fern")})
+local B = newClient("Bert", "Kiesel", {locale = "deDE", questbond = qb("Anna Beton", "Cora Lehm")})
+local C = newClient("Cora", "Lehm", {questbond = qb("Anna Beton", "Bert Kiesel")})
+local D = newClient("Dora", "Ton", {questbond = qb("Anna Beton")})
+local X = newClient("Xeno", "Fremd", {questbond = qb("Anna Beton", "Bert Kiesel")})
+local Em = newClient("Emil", "Ohne", {})
 online["Otto Fern"] = false   -- Questbond friend, offline
 
 check("identity Forever", A.ns.me == "Anna Beton" and B.ns.me == "Bert Kiesel")
 check("new player 1000 chips", A.ns.db.chips["Anna Beton"] == 1000)
 
 -------------------------------------------------------------------------------------------
--- Open, invite the Questbond friends (Otto offline), join.
+-- Lobby: who of my Questbond group is online; strangers are dropped.
 -------------------------------------------------------------------------------------------
+run(11)   -- everyone probes the group 10 s after login
+local function onlineNames(c)
+  local t = {}
+  for _, m in ipairs(c.ns.Lobby.List()) do if m.online == true then t[#t + 1] = m.name end end
+  return table.concat(t, ",")
+end
+check("Anna sees her online group", onlineNames(A) == "Bert Kiesel,Cora Lehm,Dora Ton", onlineNames(A))
+check("Otto offline (bounce hidden)", A.ns.Lobby.Online("Otto Fern") == false and (A.notFoundShown or 0) == 0)
+check("stranger not in Anna's list", A.ns.Lobby.seen["Xeno Fremd"] == nil and not A.ns.Lobby.IsMember("Xeno Fremd"))
+check("stranger gets no answer from Anna", X.ns.Lobby.seen["Anna Beton"] == nil)
+check("without Questbond: hint, empty circle", Em.ns.Lobby.Hint() ~= nil and next((Em.ns.Lobby.Circle())) == nil)
+slash(Em, "open")
+check("without Questbond: hint in chat", printedMatching(Em, "install Questbond") == 1)
+slash(Em, "close")
+
+-------------------------------------------------------------------------------------------
+-- Anna unticks Dora and opens a table: Bert and Cora get an invitation, Dora does not.
+-------------------------------------------------------------------------------------------
+slash(A, "")                                   -- window (lobby)
+A.ns.Lobby.SetSkip("Dora Ton", true)
+slash(A, "invite Xeno Fremd")
+check("invite by name only for group members", printedMatching(A, "not in your Questbond group") == 1)
 slash(A, "open 10 20")
 check("A hosts", A.ns.Game.IsHost() and engine(A).bb == 20)
-slash(A, "invite")
 run(2)
 check("B got an invitation", B.ns.Game.invite and B.ns.Game.invite.host == "Anna Beton")
-check("offline whisper error hidden", (A.notFoundShown or 0) == 0)
+check("C got an invitation", C.ns.Game.invite and C.ns.Game.invite.host == "Anna Beton")
+check("unticked Dora not invited", D.ns.Game.invite == nil)
+check("stranger not invited", X.ns.Game.invite == nil)
+check("unticked stays saved", A.ns.db.skip["Dora Ton"] == true)
+check("Dora sees Anna's table in the lobby", #D.ns.Lobby.OpenTables() == 1 and D.ns.Lobby.OpenTables()[1].host == "Anna Beton")
+check("stranger sees no table", #X.ns.Lobby.OpenTables() == 0)
+-- A forged invitation from the stranger is dropped.
+X.ns.Net.Whisper("Bert Kiesel", "I\tzzzzzz\t1\t2")
+run(1)
+check("invitation from a stranger dropped", B.ns.Game.invite.host == "Anna Beton")
 slash(B, "join")
 slash(C, "join")
 run(3)
 check("three seated", #engine(A).seats == 3)
 check("B sees the roster", G(B).roster and #G(B).roster == 3 and G(B).roster[1] == "Anna Beton")
 check("C sees the roster", G(C).roster and #G(C).roster == 3)
-local X = newClient("Xeno", "Fremd")
-X.ns.Game.invite = {tid = G(A).tid, host = "Anna Beton", sb = 10, bb = 20}   -- forged: never invited
+-- Dora joins from the lobby without an invitation, then leaves again.
+D.ns.Lobby.JoinTable("Anna Beton")
+run(2)
+check("Dora joined from the lobby", #engine(A).seats == 4 and D.ns.Game.SeatIndex("Dora Ton") ~= nil)
+slash(D, "leave")
+run(2)
+check("Dora left", #engine(A).seats == 3)
+-- The stranger tries to join with a forged invitation: dropped.
+X.ns.Game.invite = {tid = G(A).tid, host = "Anna Beton", sb = 10, bb = 20}
 slash(X, "join")
 run(2)
-check("uninvited stranger not seated", #engine(A).seats == 3)
+check("stranger not seated", #engine(A).seats == 3)
 slash(X, "leave")
 online["Xeno Fremd"] = false
+online["Dora Ton"] = false
+online["Emil Ohne"] = false
 
 -------------------------------------------------------------------------------------------
 -- First hand: auto deal, hole cards private, consistent views.
@@ -457,9 +504,9 @@ run(1)
 check("closed", not B.ns.Game.AtTable())
 
 -- Dealer leaves mid-game: the table goes to the next player.
-slash(C, "open 5 10")
-C.ns.G.invited["Anna Beton"] = true
-A.ns.Game.invite = {tid = G(C).tid, host = "Cora Lehm", sb = 5, bb = 10}
+slash(C, "open 5 10")   -- invites Anna and Bert automatically
+run(2)
+check("automatic invitation", A.ns.Game.invite and A.ns.Game.invite.host == "Cora Lehm")
 slash(A, "join")
 run(10)
 check("new table plays", engine(C).phase ~= "idle")

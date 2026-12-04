@@ -2,7 +2,14 @@
 local _, ns = ...
 local L = {
   TITLE = "Tavern Hold'em",
-  HELP = "/poker open [small big] - open a table (you deal)  |  invite [Name] - invite a player, without a name: Questbond friends and your group  |  join - accept the last invitation  |  leave  |  host Name - hand the dealer over  |  rebuy - back to 1000 chips at 0  |  pause - stop/continue dealing  |  close  |  letters - card letters instead of suit symbols",
+  HELP = "/poker - window with the open tables of your Questbond group  |  open [small big] - open a table (you deal, your group is invited)  |  invite [Name] - invite your Questbond group again, or one member  |  join - accept the last invitation  |  leave  |  host Name - hand the dealer over  |  rebuy - back to 1000 chips at 0  |  pause - stop/continue dealing  |  close  |  letters - card letters instead of suit symbols",
+  NEED_QUESTBOND = "Tavern Hold'em plays with your Questbond group: install Questbond (launcher) and add your friends with /qb add First Surname.",
+  NEED_MEMBERS = "Your Questbond group is empty: add your friends with /qb add First Surname.",
+  NOT_MEMBER = "%s is not in your Questbond group (/qb add).",
+  NOBODY_ONLINE = "Nobody from your Questbond group is online right now (or they have no Tavern Hold'em yet).",
+  LOBBY_TABLES = "Open tables", LOBBY_NONE = "No open table in your group.",
+  LOBBY_TABLE = "%s's table   blinds %d/%d, %d seated", JOIN_BTN = "Join",
+  ONLINE_TITLE = "Online in your group (ticked = invited)", OPEN_BTN = "Open a table", INVITE_BTN = "Invite group",
   OPENED = "Table open, blinds %d/%d. Invite with /poker invite Name.",
   ALREADY = "You are already at a table (/poker leave).",
   NOT_HOST = "Only the dealer can do that.",
@@ -48,7 +55,14 @@ local L = {
 }
 if GetLocale and GetLocale() == "deDE" then
   local de = {
-    HELP = "/poker open [klein groß] - Tisch eröffnen (du gibst)  |  invite [Name] - Spieler einladen, ohne Namen: Questbond-Freunde und deine Gruppe  |  join - letzte Einladung annehmen  |  leave - aufstehen  |  host Name - Dealer übergeben  |  rebuy - bei 0 wieder 1000 Chips  |  pause - Geben anhalten/weiter  |  close - Tisch schließen  |  letters - Kartenbuchstaben statt Farbsymbole",
+    HELP = "/poker - Fenster mit den offenen Tischen deiner Questbond-Gruppe  |  open [klein groß] - Tisch eröffnen (du gibst, deine Gruppe wird eingeladen)  |  invite [Name] - Questbond-Gruppe erneut einladen, oder ein Mitglied  |  join - letzte Einladung annehmen  |  leave - aufstehen  |  host Name - Dealer übergeben  |  rebuy - bei 0 wieder 1000 Chips  |  pause - Geben anhalten/weiter  |  close - Tisch schließen  |  letters - Kartenbuchstaben statt Farbsymbole",
+    NEED_QUESTBOND = "Tavern Hold'em spielt mit deiner Questbond-Gruppe: Questbond installieren (Launcher) und Freunde eintragen mit /qb add Vorname Nachname.",
+    NEED_MEMBERS = "Deine Questbond-Gruppe ist leer: Freunde eintragen mit /qb add Vorname Nachname.",
+    NOT_MEMBER = "%s ist nicht in deiner Questbond-Gruppe (/qb add).",
+    NOBODY_ONLINE = "Gerade ist niemand aus deiner Questbond-Gruppe online (oder hat Tavern Hold'em noch nicht).",
+    LOBBY_TABLES = "Offene Tische", LOBBY_NONE = "Kein offener Tisch in deiner Gruppe.",
+    LOBBY_TABLE = "Tisch von %s   Blinds %d/%d, %d am Tisch", JOIN_BTN = "Beitreten",
+    ONLINE_TITLE = "Online in deiner Gruppe (Häkchen = wird eingeladen)", OPEN_BTN = "Tisch eröffnen", INVITE_BTN = "Gruppe einladen",
     OPENED = "Tisch eröffnet, Blinds %d/%d. Einladen mit /poker invite Name.",
     ALREADY = "Du sitzt schon an einem Tisch (/poker leave).",
     NOT_HOST = "Das darf nur der Dealer.",

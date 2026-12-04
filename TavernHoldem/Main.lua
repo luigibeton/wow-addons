@@ -12,6 +12,7 @@ local function init()
   TavernHoldemDB = TavernHoldemDB or {}
   local db = TavernHoldemDB
   db.chips = db.chips or {}             -- per character, 1000 for a new player
+  db.skip = db.skip or {}               -- group members unticked in the window (not invited)
   ns.db = db
   local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or ""
   if not Net.open(realm) or realm == "" then realm = GetRealmName and GetRealmName() or "" end
@@ -25,6 +26,7 @@ local function init()
   Net.Init()
   Net.OnOffline = Game.OnOffline
   C_Timer.NewTicker(1, Game.Tick)
+  C_Timer.After(10, function() ns.Lobby.Probe(true) end)   -- who of my group is online, open tables
 end
 
 f:RegisterEvent("PLAYER_LOGIN")
