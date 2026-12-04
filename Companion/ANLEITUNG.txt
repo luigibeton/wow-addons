@@ -1,4 +1,4 @@
-Hearthbound + Hearthbound Companion (0.4.0)
+Hearthbound + Hearthbound Companion (Addon 0.5.0, App 0.4.0)
 
 Wer GruppenStand schon hatte: alte Ordner GruppenStand und GruppenStandData löschen, alte App beenden.
 If you had GruppenStand before: delete the old folders GruppenStand and GruppenStandData, quit the old app.

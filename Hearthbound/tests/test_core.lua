@@ -346,5 +346,61 @@ test("repair keys from the old name rule", function()
   assert(#C.RepairKeys(r, function(k) return C.ParseName(k, "Realm", false) end) == 0 and r["Bert-Realm"])
 end)
 
+-- Tracker selection ------------------------------------------------------------------------
+local function zinfo(t) return function(id) local q = t[id]; if q then q.id = id end; return q end end
+local me = {quests = set({1}), lvl = 10, race = 1, class = 1}   -- human warrior
+local others = {
+  {char = "Luigi Beton", quests = set({1, 2, 3, 4, 5, 6, 7, 8, 9})},
+  {char = "Schoten Oliver", quests = set({2, 3, 5, 6, 7, 8, 9, 10})},
+}
+local facts = zinfo({
+  [2] = {lvl = 8, req = 6},
+  [3] = {lvl = 14, req = 12},                 -- level too high for me
+  [5] = {lvl = 9, req = 5, races = 2},        -- orc only (other faction / race)
+  [6] = {lvl = 9, req = 5, classes = 2},      -- paladin only
+  [7] = {lvl = 9, req = 5, pre = {99}},       -- prerequisite missing
+  [8] = {lvl = 9, req = 5, excl = {1}},       -- either-or: I did quest 1
+  [9] = {lvl = 7, req = 4},
+  [10] = {lvl = 5, req = 1},                  -- only Schoten has it
+})
+
+test("tracker: everyone has it, I can do it", function()
+  local list, dropped = C.ZoneCatchUp(me, others, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, facts)
+  local ids = {}
+  for _, e in ipairs(list) do ids[#ids + 1] = e.id end
+  assert(eqList(ids, {9, 2}), table.concat(ids, ","))           -- sorted by level: 9 (7), 2 (8)
+  assert(dropped == 5, dropped)                                  -- 3, 5, 6, 7, 8
+  assert(eqList(list[1].holders, {"Luigi Beton", "Schoten Oliver"}))
+end)
+
+test("tracker: at least one has it", function()
+  local list = C.ZoneCatchUp(me, others, {2, 4, 9, 10}, facts, {mode = "any"})
+  local ids = {}
+  for _, e in ipairs(list) do ids[#ids + 1] = e.id .. ":" .. #e.holders end
+  assert(eqList(ids, {"4:1", "10:1", "9:2", "2:2"}), table.concat(ids, ","))   -- 4 unknown to Questie: level 0
+end)
+
+test("tracker: level slack, keep filter, no others, without Questie", function()
+  assert(#C.ZoneCatchUp(me, others, {3}, facts, {slack = 2}) == 1)
+  assert(#C.ZoneCatchUp(me, others, {2, 9}, facts, {keep = function(id) return id ~= 2 end}) == 1)
+  assert(#C.ZoneCatchUp(me, {}, {2, 9}, facts) == 0)
+  local list = C.ZoneCatchUp(me, others, {2, 3, 5}, function() return nil end)
+  assert(#list == 3)                                             -- no facts: nothing excluded
+end)
+
+test("when a quest was added", function()
+  local st = {}
+  C.UpdateOwn(st, {quests = set({1, 2}), log = {}, lvl = 5, t = 1000})
+  C.UpdateOwn(st, {quests = set({1, 2, 3}), log = {}, lvl = 5, t = 2000})
+  local w, exact = C.WhenAdded(st, 3)
+  assert(w == 2000 and exact == true)
+  w, exact = C.WhenAdded(st, 1)
+  assert(w == 1000 and exact == false)
+  -- a friend's state learned as one full snapshot, then a delta
+  local fr = {}
+  C.ApplyFull(fr, {v = st.v, h = st.h, q = st.q, t = 2000, lvl = 5, log = ""})
+  assert(select(1, C.WhenAdded(fr, 3)) == 2000 and select(2, C.WhenAdded(fr, 3)) == false)
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

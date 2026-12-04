@@ -10,7 +10,7 @@ assert(wow and account and name and realm and q1 and q2, "usage")
 if realm == "-" then realm = "" end
 local first, surname = name:match("^(%S+) (%S+)$")
 first = first or name
-local FILES = {"Locales.lua", "Core.lua", "Quests.lua", "Comm.lua", "Main.lua", "UI.lua"}
+local FILES = {"Locales.lua", "Core.lua", "Quests.lua", "Comm.lua", "Main.lua", "UI.lua", "Tracker.lua"}
 local sep = package.config:sub(1, 1)
 local svDir = table.concat({wow, "WTF", "Account", account, "SavedVariables"}, sep)
 local svPath = svDir .. sep .. "Hearthbound.lua"

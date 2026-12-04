@@ -134,14 +134,33 @@ Core.HIST_MAX = 30
 local META = {"t", "lvl", "map", "race", "class", "fac", "log"}
 Core.META = META
 
-local function pushHist(st, from, to, add, rem)
+-- w = server time of the newer snapshot: the added quests were done by then (tooltip
+-- "when"). first = time of the oldest snapshot we know: quests already in it are older.
+local function pushHist(st, from, to, add, rem, w)
   st.hist = st.hist or {}
   if from and from > 0 and from < to then
-    st.hist[#st.hist + 1] = {f = from, t = to, a = Core.Encode(add), r = Core.Encode(rem)}
+    st.hist[#st.hist + 1] = {f = from, t = to, a = Core.Encode(add), r = Core.Encode(rem), w = w}
     while #st.hist > Core.HIST_MAX do table.remove(st.hist, 1) end
   else
     st.hist = {}
+    st.first = w
   end
+end
+
+-- When did this character complete quest id? Returns time, exact: exact = true means "by
+-- then, after the snapshot before" (from the history); false means "before then" (the quest
+-- was already in the oldest snapshot we know). nil if unknown.
+function Core.WhenAdded(st, id)
+  if not st or not st.q then return nil end
+  local hist = st.hist or {}
+  for i = #hist, 1, -1 do
+    local e = hist[i]
+    if e.a and e.a ~= "" then
+      local a = Core.Decode(e.a)
+      if a and a[id] then return e.w, true end
+    end
+  end
+  return st.first, false
 end
 
 -- Owner side: update own snapshot from fresh game data. Increments the version only when
@@ -158,7 +177,7 @@ function Core.UpdateOwn(st, fresh)
   local add, rem = Core.Delta(oldSet, fresh.quests)
   local from = st.v or 0
   local to = from + 1
-  pushHist(st, from, to, add, rem)
+  pushHist(st, from, to, add, rem, st.t)
   for k, v in pairs(candidate) do st[k] = v end
   st.v, st.h = to, h
   return true
@@ -210,7 +229,7 @@ function Core.ApplyFull(st, snap)
   if Core.StateHash(test) ~= snap.h then return false end
   local oldSet = Core.Decode(st.q or "") or {}
   local add, rem = Core.Delta(oldSet, newSet)
-  pushHist(st, st.v, snap.v, add, rem)
+  pushHist(st, st.v, snap.v, add, rem, snap.t)
   st.q, st.v, st.h = snap.q, snap.v, snap.h
   copyMeta(st, snap)
   return true
@@ -228,7 +247,7 @@ function Core.ApplyDelta(st, d)
   local test = {q = q}
   copyMeta(test, d)
   if Core.StateHash(test) ~= d.h then return "need_full" end
-  pushHist(st, st.v, d.v, add, rem)
+  pushHist(st, st.v, d.v, add, rem, d.t)
   st.q, st.v, st.h = q, d.v, d.h
   copyMeta(st, d)
   return "ok"
@@ -438,6 +457,38 @@ function Core.Together(a, b, candidates, info, slack)
   end
   sort(list)
   return list
+end
+
+-- Tracker: quests of one zone that the others already did and I did not.
+-- me = {quests=set, lvl=, race=, class=}; others = list of {char=, quests=set} (only
+-- characters whose state is known); candidates = quest ids of the zone.
+-- opts.mode "all" (default): every other has it; "any": at least one has it.
+-- With quest facts (Questie) only quests I can do now are kept: level (opts.slack levels of
+-- tolerance), race/faction, class, prerequisites, no either-or alternative done.
+-- opts.keep(id) can drop more (e.g. not obtainable). Returns list of {id=, holders={char,...}}
+-- sorted by quest level, then id, and the number of quests dropped as not doable.
+function Core.ZoneCatchUp(me, others, candidates, info, opts)
+  opts = opts or {}
+  local out, dropped = {}, 0
+  if #others == 0 then return out, 0 end
+  local need = (opts.mode == "any") and 1 or #others
+  for _, id in ipairs(candidates) do
+    if not me.quests[id] then
+      local holders = {}
+      for _, o in ipairs(others) do if o.quests[id] then holders[#holders + 1] = o.char end end
+      if #holders >= need then
+        local qi = info(id)
+        if (qi and not Core.Doable(qi, me, opts.slack or 0)) or (opts.keep and not opts.keep(id)) then
+          dropped = dropped + 1
+        else
+          sort(holders)
+          out[#out + 1] = {id = id, holders = holders, lvl = qi and (qi.lvl and qi.lvl > 0 and qi.lvl or qi.req) or 0}
+        end
+      end
+    end
+  end
+  sort(out, function(x, y) if x.lvl ~= y.lvl then return x.lvl < y.lvl end return x.id < y.id end)
+  return out, dropped
 end
 
 -- Group a list of quest ids by zone key via info; unknown zone -> 0.

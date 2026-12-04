@@ -37,6 +37,7 @@ local function addMember(name)
   db.members[key] = true
   membersCache = nil
   msg(L.ADDED:format(key))
+  if ns.Tracker then ns.Tracker.Refresh() end
   Comm.offlineUntil[key] = nil
   Comm.SendDigest(key, true)
   if ns.UI then ns.UI.Refresh() end
@@ -51,6 +52,7 @@ local function removeMember(name)
   db.seen[key] = nil
   membersCache = nil
   msg(L.REMOVED:format(key))
+  if ns.Tracker then ns.Tracker.Refresh() end
   if ns.UI then ns.UI.Refresh() end
 end
 ns.RemoveMember = removeMember
@@ -91,6 +93,7 @@ function ns.OnStateChanged(char)
   -- Something new arrived: pass it on to the others later (gossip relay) and redraw.
   ns.ScheduleGossip(20)
   if ns.UI then ns.UI.Refresh() end
+  if ns.Tracker then ns.Tracker.Refresh() end
 end
 
 -- Optional companion app: states of friends who were never online at the same time.
@@ -153,6 +156,7 @@ local function clearAll()
   for _, t in ipairs({db.members, db.seen}) do for k in pairs(t) do t[k] = nil end end
   membersCache = nil
   msg(L.CLEARED)
+  if ns.Tracker then ns.Tracker.Refresh() end
   if ns.UI then ns.UI.Refresh() end
 end
 
@@ -182,6 +186,7 @@ local function init()
   for char in pairs(db.chars) do if not members[char] then db.chars[char] = nil end end
   ns.MergeCompanion()
   Comm.Init()
+  if ns.Tracker then ns.Tracker.Init(db) end
   C_Timer.After(8, function() refreshOwn(); ns.GossipRound(true) end)
   C_Timer.NewTicker(GOSSIP_EVERY, function() ns.GossipRound(false) end)
 end
@@ -192,20 +197,27 @@ f:SetScript("OnEvent", function(_, ev, ...)
     if init() == false then return end
     for _, e in ipairs({"QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_LOG_UPDATE",
       "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD", "CHAT_MSG_ADDON",
-      "QUEST_DATA_LOAD_RESULT", "GROUP_ROSTER_UPDATE"}) do
+      "QUEST_DATA_LOAD_RESULT", "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED"}) do
       pcall(f.RegisterEvent, f, e)
     end
+  elseif ev == "PLAYER_REGEN_ENABLED" then
+    if ns.Tracker then ns.Tracker.OnEvent(ev) end
   elseif ev == "CHAT_MSG_ADDON" then
     Comm.OnAddonMessage(...)
   elseif ev == "QUEST_DATA_LOAD_RESULT" then
     local id, ok = ...
-    if Q.OnQuestLoaded(id, ok) and ns.UI then ns.UI.RefreshSoon() end
+    if Q.OnQuestLoaded(id, ok) then
+      if ns.UI then ns.UI.RefreshSoon() end
+      if ns.Tracker then ns.Tracker.Refresh() end
+    end
   elseif ev == "GROUP_ROSTER_UPDATE" then
     ns.ScheduleGossip(5)
   elseif ev == "QUEST_TURNED_IN" or ev == "PLAYER_LEVEL_UP" then
     scheduleRefresh(1.5)
+    if ns.Tracker then ns.Tracker.OnEvent(ev) end
   else
     scheduleRefresh(3)
+    if ns.Tracker then ns.Tracker.OnEvent(ev) end
   end
 end)
 
@@ -223,6 +235,7 @@ SlashCmdList.HEARTHBOUND = function(input)
   elseif cmd == "add" and arg ~= "" then addMember(arg)
   elseif (cmd == "remove" or cmd == "del") and arg ~= "" then removeMember(arg)
   elseif cmd == "clear" then clearAll()
+  elseif cmd == "tracker" then if ns.Tracker then ns.Tracker.Slash(arg) end
   elseif cmd == "list" then
     local t = {}
     for char in pairs(db.members) do t[#t + 1] = char end

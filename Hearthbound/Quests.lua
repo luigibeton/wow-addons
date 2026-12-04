@@ -206,3 +206,54 @@ function Q.Obtainable(id)
   for i = 1, 3 do if type(sb[i]) == "table" and next(sb[i]) then return true end end
   return false
 end
+
+-------------------------------------------------------------------------------------------
+-- Current zone as Questie area ID (Questie's quests carry area IDs in zoneOrSort, the
+-- player's position is a uiMapID). Order: Questie's own answer (handles caves and dungeon
+-- entrances), Questie's ZoneDB, then by name against the zone index.
+-------------------------------------------------------------------------------------------
+local function questieModule(name)
+  local loader = rawget(_G, "QuestieLoader")
+  if not loader or not loader.ImportModule then return nil end
+  local ok, m = pcall(loader.ImportModule, loader, name)
+  if ok then return m end
+end
+
+function Q.CurrentArea()
+  local qp = questieModule("QuestiePlayer")
+  if qp and qp.GetCurrentZoneId then
+    local ok, id = pcall(qp.GetCurrentZoneId, qp)
+    if ok and type(id) == "number" and id > 0 then return id end
+  end
+  local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  if not open(map) or not map then return nil end
+  local zdb = questieModule("ZoneDB")
+  if zdb and zdb.GetAreaIdByUiMapId then
+    local ok, id = pcall(zdb.GetAreaIdByUiMapId, zdb, map)
+    if ok and type(id) == "number" and id > 0 then return id end
+  end
+  local name, idx = Q.MapName(map), zoneIndex
+  if name and idx then
+    for area in pairs(idx) do
+      if area > 0 and Q.AreaName(area) == name then return area end
+    end
+  end
+  return nil
+end
+
+-- Name of the current zone for the tracker header.
+function Q.CurrentZoneName(area)
+  local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  return (area and Q.AreaName(area)) or (open(map) and Q.MapName(map)) or ns.L.UNKNOWN_ZONE
+end
+
+-- Open Questie's Journey on the quests of a zone (Questie has no public call for a single
+-- quest and none for map points without coordinates). Returns true if Questie took it.
+function Q.OpenInQuestie(area)
+  local qj = questieModule("QuestieJourney")
+  if qj and qj.OpenSource and area then
+    local ok = pcall(qj.OpenSource, "zone:" .. area)
+    return ok
+  end
+  return false
+end

@@ -1,6 +1,6 @@
 -- Simulation: loads the whole addon into three fake WoW clients and lets them talk over a
 -- fake whisper bus. Run from the Hearthbound folder: lua tests/test_sim.lua  (Lua 5.2+)
-local FILES = {"Locales.lua", "Core.lua", "Quests.lua", "Comm.lua", "Main.lua", "UI.lua"}
+local FILES = {"Locales.lua", "Core.lua", "Quests.lua", "Comm.lua", "Main.lua", "UI.lua", "Tracker.lua"}
 
 local clock = 0
 local bus = {}            -- pending deliveries {to=, from=, prefix=, text=}
@@ -57,7 +57,23 @@ local function newClient(name, realm, quests, opts)
   env.CreateFrame = function() local fr = noopObj(); c.frames[#c.frames + 1] = fr; return fr end
   env.ChatFrame_AddMessageEventFilter = function(ev, fn) c.filters[ev] = fn end
   env.C_Map = {GetBestMapForUnit = function() return c.map end, GetMapInfo = function(id) return {name = "Map" .. id} end,
-    GetAreaInfo = function(id) return "Area" .. id end}
+    GetAreaInfo = function(id) return (opts.areaNames or {})[id] or ("Area" .. id) end}
+  env.InCombatLockdown = function() return c.combat or false end
+  if opts.questie then
+    -- Fake QuestieDB: facts[id] = {zone=, lvl=, req=, races=, classes=, pre=, excl=}
+    local facts = opts.questie
+    local ids = {}
+    for id in pairs(facts) do ids[#ids + 1] = id end
+    table.sort(ids)
+    local function field(k) return function(id) return facts[id] and facts[id][k] end end
+    env.LibQuestieDB = {RequireContract = function() return true end}
+    env.QuestDB = {name = function(id) return "Quest " .. id end, Exists = function(id) return facts[id] ~= nil end,
+      zoneOrSort = field("zone"), requiredLevel = field("req"), questLevel = field("lvl"),
+      requiredRaces = field("races"), requiredClasses = field("classes"), preQuestGroup = field("pre"),
+      preQuestSingle = field("preAny"), exclusiveTo = field("excl"), breadcrumbForQuestId = field("bc"),
+      startedBy = function(id) return facts[id] and not facts[id].noStart and {{1}} or nil end,
+      GetAllIds = function() return ids end}
+  end
   env.C_QuestLog = {
     GetAllCompletedQuestIDs = function() local t = {} for id in pairs(c.quests) do t[#t + 1] = id end table.sort(t) return t end,
     GetNumQuestLogEntries = function() return 0 end, GetInfo = function() return nil end,
@@ -277,6 +293,90 @@ run(40)
 check("realm with hyphen: keys", P.ns.me == "Pia Pfeffer-Beta-Realm" and Q2.ns.db.members["Pia Pfeffer-Beta-Realm"])
 check("realm with hyphen: sync", P.ns.db.chars["Quirin Quast-Beta-Realm"] and Q2.ns.db.chars["Pia Pfeffer-Beta-Realm"]
   and P.ns.db.chars["Quirin Quast-Beta-Realm"].h == Q2.ns.db.chars["Quirin Quast-Beta-Realm"].h)
+
+-------------------------------------------------------------------------------------------
+-- Tracker: quests of the current zone that everyone else has and I do not.
+-------------------------------------------------------------------------------------------
+local Z = 12                                   -- Questie area of the zone, uiMapID 1433 has its name
+local facts = {
+  [100] = {zone = Z, lvl = 3, req = 1},       -- everyone has it, me too
+  [101] = {zone = Z, lvl = 6, req = 4},       -- both friends have it, I can do it -> listed
+  [102] = {zone = Z, lvl = 32, req = 30},     -- both have it, level too high for me
+  [103] = {zone = Z, lvl = 6, req = 4, races = 2},     -- both have it, other race/faction
+  [104] = {zone = Z, lvl = 7, req = 5},       -- only Rita has it ("any" mode)
+  [105] = {zone = Z, lvl = 5, req = 3, pre = {999}},   -- both have it, prerequisite missing
+  [106] = {zone = Z, lvl = 5, req = 3, excl = {100}},  -- both have it, either-or with 100 (done)
+  [107] = {zone = Z, lvl = 5, req = 3, noStart = true},-- both have it, not obtainable
+  [108] = {zone = Z, lvl = 4, req = 2},       -- both have it -> listed
+  [200] = {zone = 40, lvl = 5, req = 1},      -- both have it, other zone
+}
+local function qs(list) local t = {} for _, id in ipairs(list) do t[id] = true end return t end
+local TQ = newClient("Tara", "", qs({100}), {level = 10, surname = "Quell", map = 1433,
+  questie = facts, areaNames = {[Z] = "Map1433", [40] = "Map1429"}})
+local TR = newClient("Rita", "", qs({100, 101, 102, 103, 104, 105, 106, 107, 108, 200}), {level = 40, surname = "Rot"})
+local TS = newClient("Sven", "", qs({100, 101, 102, 103, 105, 106, 107, 108, 200}), {level = 40, surname = "Stein"})
+slash(TQ, "add Rita Rot"); slash(TQ, "add Sven Stein")
+slash(TR, "add Tara Quell"); slash(TS, "add Tara Quell")
+run(60)
+local function trackerIds(c)
+  local t = {}
+  for _, e in ipairs(c.ns.Tracker.Last().list or {}) do t[#t + 1] = e.id end
+  return table.concat(t, ",")
+end
+local last = TQ.ns.Tracker.Last()
+check("tracker: zone found", last.area == Z and last.status == nil and last.others == 2)
+check("tracker: everyone has it, doable", trackerIds(TQ) == "108,101")
+check("tracker: holders", #TQ.ns.Tracker.Last().list[1].holders == 2)
+check("tracker: excluded counted", last.dropped == 5)
+slash(TQ, "tracker any"); run(2)
+check("tracker: at least one has it", trackerIds(TQ) == "108,101,104")
+slash(TQ, "tracker all"); run(2)
+-- zone change: the list follows the zone
+TQ.map = 1429; fire(TQ, "ZONE_CHANGED_NEW_AREA"); run(2)
+check("tracker: other zone", TQ.ns.Tracker.Last().area == 40 and trackerIds(TQ) == "200"
+  and TQ.ns.Tracker.Last().zone == "Map1429")
+-- in combat nothing is rebuilt; after combat it is
+TQ.map = 1433; TQ.combat = true; fire(TQ, "ZONE_CHANGED_NEW_AREA"); run(2)
+check("tracker: no rebuild in combat", TQ.ns.Tracker.Last().area == 40)
+TQ.combat = false; fire(TQ, "PLAYER_REGEN_ENABLED"); run(2)
+check("tracker: rebuilt after combat", TQ.ns.Tracker.Last().area == Z and trackerIds(TQ) == "108,101")
+-- I complete 101: it disappears
+TQ.quests[101] = true; fire(TQ, "QUEST_TURNED_IN", 101); run(2)
+check("tracker: own completion removes it", trackerIds(TQ) == "108")
+-- hide / show, settings saved
+slash(TQ, "tracker off"); run(1)
+check("tracker: off", TQ.ns.db.tracker.shown == false and TQ.ns.Tracker.Last().status == "OFF")
+slash(TQ, "tracker on"); slash(TQ, "tracker lock"); run(2)
+check("tracker: on and locked", TQ.ns.db.tracker.shown and TQ.ns.db.tracker.locked and trackerIds(TQ) == "108")
+-- tooltip on a row and the right-click menu (fake GameTooltip / MenuUtil)
+local tipLines = {}
+TQ.env.GameTooltip = {SetOwner = function() end, Show = function() end, Hide = function() end,
+  AddLine = function(_, t) tipLines[#tipLines + 1] = t end,
+  AddDoubleLine = function(_, a, b) tipLines[#tipLines + 1] = a .. "|" .. b end}
+local entered = false
+for _, fr in ipairs(TQ.frames) do
+  local h = rawget(fr, "_OnEnter")
+  if h and rawget(fr, "entry") then h(fr); entered = true; break end
+end
+local tip = table.concat(tipLines, "\n")
+check("tracker tooltip: name and holders with time", entered and tip:find("Quest 108", 1, true)
+  and tip:find("Rita Rot|", 1, true) and tip:find("Sven Stein|", 1, true))
+local items = {}
+local root = {CreateTitle = function() end,
+  CreateCheckbox = function(_, text, isSel, set) items[text] = {isSel, set} end,
+  CreateRadio = function(_, text, isSel, set) items[text] = {isSel, set} end,
+  CreateButton = function(_, text, fn) items[text] = {nil, fn} end}
+TQ.env.MenuUtil = {CreateContextMenu = function(owner, gen) gen(owner, root) end}
+TQ.ns.Tracker.Menu(nil)
+local Lq = TQ.ns.L
+check("tracker menu: lock state shown", items[Lq.TR_LOCK] and items[Lq.TR_LOCK][1]() == true)
+items[Lq.TR_LOCK][2](); items[Lq.TR_MODE_ANY][2](); run(2)
+check("tracker menu: unlock and mode", TQ.ns.db.tracker.locked == false and TQ.ns.db.tracker.mode == "any")
+items[Lq.TR_HIDE][2]()
+check("tracker menu: hide", TQ.ns.db.tracker.shown == false)
+
+-- without Questie: a hint, no error
+check("tracker without Questie", A.ns.Tracker.Last().status == "NEED_QUESTIE")
 
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

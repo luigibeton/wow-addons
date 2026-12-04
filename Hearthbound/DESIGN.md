@@ -1,6 +1,6 @@
 # Hearthbound – Design
 
-Stand 04.12.2026, Version 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
+Stand 04.12.2026, Version 0.5.0 (Zonen-Tracker, Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
 sehen, wer welche Quest schon hat, wo der andere steht, was man aufholen muss und was man
 gemeinsam nachholen kann. Optional mit Questie.
 
@@ -402,3 +402,42 @@ leeren Gruppe machen). Eine Migration von `GruppenStandDB` gibt es nicht (auf de
 des neuen Präfixes sprechen 0.3 und 0.4 nicht miteinander per Whisper; über die App schon.
 Alte Ordner GruppenStand/GruppenStandData müssen gelöscht werden, sonst laufen beide Addons und
 beide beanspruchen `/gs`.
+
+## 8. Zonen-Tracker (0.5.0)
+Owner 04.12.: „ein kleines sichtbares Ding, das die Quests in der aktuellen Area listet, die alle
+anderen aus der Gruppe schon haben, aber man selber nicht“. Datei `Tracker.lua`.
+
+- **Auswahl** (`Core.ZoneCatchUp`, rein und getestet): Kandidaten sind die Quests der aktuellen
+  Zone aus Questies Zonenindex (`zoneOrSort` = Area-ID). Gelistet wird, was ich nicht erledigt habe
+  und **alle** anderen Listenmitglieder mit bekanntem Stand erledigt haben (umschaltbar: mindestens
+  einer). Mit Questie nur, was ich jetzt machen kann (`Core.Doable`: Stufe, Volk/Fraktion über
+  `requiredRaces`, Klasse, Vorquests, Entweder-oder/Breadcrumb) und was einen Startpunkt hat
+  (`Q.Obtainable`). Mein Stand kommt live aus dem Client, der der Freunde aus den gespeicherten
+  Ständen (Gossip oder App). Sortiert nach Questlevel.
+- **Aktuelle Zone** (`Q.CurrentArea`): zuerst `QuestiePlayer:GetCurrentZoneId()` (Questie
+  behandelt Höhlen und Instanzeingänge), dann `ZoneDB:GetAreaIdByUiMapId(C_Map.GetBestMapForUnit)`,
+  sonst Namensvergleich mit dem Zonenindex. Wechsel über `ZONE_CHANGED_NEW_AREA`.
+  Quelle: Questie-Quelltext (`Modules/QuestiePlayer.lua`, `Database/Zones/zoneDB.lua`).
+- **Anzeige:** schlicht wie der Quest-Tracker, ohne Hintergrund: Kopfzeile mit Zone und Zahl,
+  Zeilen „[Stufe] Questname“ (Stufe in Schwierigkeitsfarbe, Name lokalisiert, grüner Punkt =
+  im eigenen Questlog), höchstens 12 Zeilen plus „+ n weitere“. Tooltip: Name, Stufe, wer sie hat
+  und wann („bis 04.12. 21:03“ aus dem Verlauf, „vor …“, wenn sie schon im ältesten bekannten
+  Stand war; dafür tragen Verlaufseinträge jetzt die Zeit `w` des Stands, `Core.WhenAdded`).
+- **Bedienung:** Ziehen an Kopf oder Zeilen (Position in `HearthboundDB.tracker.pos`), Linksklick
+  auf den Kopf klappt ein/aus, Rechtsklick öffnet das Menü (`MenuUtil.CreateContextMenu`): sperren,
+  einklappen, „alle haben sie“ / „mindestens einer“, ausblenden wenn leer, ausblenden. Klick auf
+  eine Quest öffnet Questies Journey auf der Zone (`QuestieJourney.OpenSource("zone:<id>")`;
+  Questie hat keinen öffentlichen Aufruf für eine einzelne Quest und keinen Kartenpunkt ohne
+  Koordinaten, daher nichts weiter). `/hb tracker [on|off|lock|unlock|all|any|empty|reset]`.
+- **Leer:** „Nichts aufzuholen hier“, oder ausgeblendet (Option). Ohne Questie: „Braucht Questie
+  für Zonen“; während der Zonenindex in Scheiben gebaut wird: „Lade Questdaten …“.
+- **Kampf:** keine Neuberechnung und kein Neuaufbau, solange `InCombatLockdown()`; danach
+  (`PLAYER_REGEN_ENABLED`) einmal. Aktualisierungen werden 0,3 s gebündelt; Questsets der Freunde
+  werden je Hash zwischengespeichert. Die Rahmen sind nicht geschützt (kein Taint-Risiko).
+- **Tests:** `test_core.lua` (+4: alle/mindestens einer, Ausschlüsse Stufe, Volk, Klasse,
+  Vorquest, Entweder-oder, Filter, ohne Questie, Zeitpunkt), `test_sim.lua` (+16 mit nachgebautem
+  QuestieDB: Zone, Ausschlüsse, Modus, Zonenwechsel, Kampfsperre, eigene Erledigung, an/aus,
+  Tooltip, Menü, ohne Questie).
+- **Offen:** im Spiel prüfen, dass `MenuUtil` auf Forever vorhanden ist (sonst Hinweis auf
+  `/hb tracker`), wie die Kopfzeile neben Questies Tracker aussieht, und ob Questies Journey sich
+  per Klick öffnet.
