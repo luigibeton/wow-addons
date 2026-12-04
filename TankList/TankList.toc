@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: TankList
+## Notes: Enemy list like FFXIV's enmity list: every enemy fighting your group, its health, your threat and who has it.
+## Author: Bibi
+## Version: 1.0.0
+## SavedVariables: TankListDB
+TankList.lua
