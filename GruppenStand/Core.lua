@@ -489,16 +489,124 @@ function Core.MergeExternal(chars, memberKey, me, data)
   return changed, bump
 end
 
--- Name helpers: "Name-Realm" normalization (realm without spaces, as WoW sends it).
-function Core.NormalizeName(name, myRealm)
-  if not name or name == "" then return nil end
-  name = name:gsub("%s", "")
-  local n, r = name:match("^([^%-]+)%-(.+)$")
-  if not n then n, r = name, myRealm end
-  if not r or r == "" then return nil end
-  -- First letter upper case (UTF-8 aware enough: only touch ASCII).
-  n = n:sub(1, 1):upper() .. n:sub(2):lower()
-  return n .. "-" .. r
+-------------------------------------------------------------------------------------------
+-- Names.
+-- Retail/Classic: "Name-Realm"; names have neither spaces nor hyphens, the realm comes from
+--   GetNormalizedRealmName().
+-- WoW Forever: every character has a first name and a surname ("Luigi Beton"). The client
+--   returns the surname where other versions return the realm (UnitName/UnitFullName give
+--   "Luigi", "Beton"), GetUnitName("player", true) gives "Luigi Beton", the realm APIs give ""
+--   on live realms, and addon senders / whisper targets are "Luigi Beton" without realm.
+--   The WTF folder spells it "<number>/Luigi-Beton". Forever names contain no hyphens, so a
+--   hyphen there is the folder's separator (or a realm suffix, matched from the end).
+-- The canonical key is what the sender field looks like: "Name-Realm" on retail,
+-- "First Surname" on Forever (plus "-Realm" if a Forever client ever reports a realm).
+-------------------------------------------------------------------------------------------
+local function squash(x) return ((x or ""):gsub("[%s%-]", ""):lower()) end
+local function cap(w) return w:sub(1, 1):upper() .. w:sub(2):lower() end   -- ASCII only
+local function trim(x) return (x:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")) end
+
+-- Parse user input, senders, system messages or stored keys into the canonical key.
+-- myRealm: normalized own realm ("" on Forever). surnames: true on a first+surname client.
+function Core.ParseName(input, myRealm, surnames)
+  if type(input) ~= "string" then return nil end
+  local s = trim(input)
+  if s == "" then return nil end
+  myRealm = myRealm or ""
+  local realm
+  -- 1. Own realm at the end ("-Realm", realms may contain hyphens or spaces): cut it off.
+  if myRealm ~= "" then
+    local want = squash(myRealm)
+    for j = #s, 1, -1 do
+      if s:sub(j, j) == "-" and squash(s:sub(j + 1)) == want then
+        realm, s = myRealm, trim(s:sub(1, j - 1))
+        break
+      end
+    end
+  end
+  local name
+  if surnames then
+    local full, other = s:match("^([^%-]+ [^%-]+)%-(.+)$")            -- "First Surname-Realm"
+    if full then name, realm = full, realm or other:gsub("[%s]", "")
+    elseif s:find(" ", 1, true) then name = s                          -- "First Surname"
+    else
+      local f, l, rest = s:match("^([^%-]+)%-([^%-]+)%-?(.*)$")         -- "First-Surname[-Realm]"
+      if not f then return nil end                                     -- first name alone: ambiguous
+      name = f .. " " .. l
+      if rest ~= "" then realm = realm or rest:gsub("[%s]", "") end
+    end
+    name = trim(name):gsub("[^ ]+", cap)
+  else
+    local n, r = s:match("^([^%-]+)%-(.+)$")
+    if n then name, realm = n, realm or r else name = s end
+    name = cap((name:gsub("%s", "")))
+    if realm then realm = realm:gsub("%s", "") end
+  end
+  if name == "" then return nil end
+  realm = realm or myRealm
+  if realm ~= "" then return name .. "-" .. realm end
+  if not surnames then return nil end   -- retail needs a realm
+  return name
 end
+
+-- Own identity from the client. full = GetUnitName("player", true), first/second =
+-- UnitFullName("player"), realm = normalized realm. Returns key, surnames.
+function Core.Identity(full, first, second, realm)
+  realm = realm or ""
+  local name, surnames
+  if type(full) == "string" and full:find(" ", 1, true) then
+    name, surnames = full, true
+  elseif type(first) == "string" and type(second) == "string" and second ~= "" and squash(second) ~= squash(realm) then
+    name, surnames = first .. " " .. second, true
+  else
+    name, surnames = first or full, false
+  end
+  if type(name) ~= "string" then return nil, surnames end
+  return Core.ParseName(name, realm, surnames), surnames
+end
+
+-- Whisper target for a key: the own realm is dropped ("Luigi Beton", "Bert" for Bert-MyRealm),
+-- other realms stay ("Bob-OtherRealm").
+function Core.WhisperTarget(key, myRealm)
+  if myRealm and myRealm ~= "" and key:sub(-#myRealm - 1) == "-" .. myRealm then
+    return key:sub(1, -#myRealm - 2)
+  end
+  return key
+end
+
+-- Short display name: retail "Name", Forever "First Surname".
+function Core.ShortName(key, myRealm)
+  local w = Core.WhisperTarget(key or "?", myRealm)
+  return w:match("^(.-)%-[^ ]*$") or w
+end
+
+-- Repair the keys of a table after the naming rules changed. Older versions split
+-- "Luigi-Beton" into name "Luigi" + realm "Beton" and dropped spaces ("Luigi Beton" ->
+-- "Luigibeton"). normalize(key) gives the new key or nil if the key cannot be read
+-- unambiguously (e.g. a first name alone); such entries are removed.
+-- merge(kept, moved) picks the value on collisions (default: keep the existing one).
+-- Returns a sorted list of changes {old = key, new = key or nil}.
+function Core.RepairKeys(t, normalize, merge)
+  local changes = {}
+  if type(t) ~= "table" then return changes end
+  for k, v in pairs(t) do
+    if type(k) == "string" then
+      local nk = normalize(k)
+      if nk ~= k then changes[#changes + 1] = {old = k, new = nk, v = v} end
+    end
+  end
+  sort(changes, function(x, y) return x.old < y.old end)
+  for _, c in ipairs(changes) do t[c.old] = nil end
+  for _, c in ipairs(changes) do
+    if c.new then
+      if t[c.new] == nil then t[c.new] = c.v elseif merge then t[c.new] = merge(t[c.new], c.v) end
+    end
+    c.v = nil
+  end
+  return changes
+end
+
+-- Compatibility wrapper (retail rules).
+function Core.NormalizeName(name, myRealm) return Core.ParseName(name, myRealm, false) end
 
 return Core

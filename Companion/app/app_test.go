@@ -358,3 +358,56 @@ func TestFindWoWHelpers(t *testing.T) {
 		t.Fatal("wrote into a non-WoW folder")
 	}
 }
+
+// WoW Forever: realm folder "93", character folders "First-Surname", addon keys
+// "First Surname" (no realm).
+func TestForeverNames(t *testing.T) {
+	_, ts := newFakeServer()
+	defer ts.Close()
+	g, _ := NewGroup(NewGroupCode())
+
+	mine := newWoW(t)
+	for _, c := range []string{"Luigi-Beton", "Schoten-Oliver"} {
+		os.MkdirAll(filepath.Join(mine, "WTF", "Account", "KONTO1", "93", c), 0o755)
+	}
+	// Old SavedVariables without "own": only the folders say which characters are mine.
+	// "Pia Pfeffer" is a friend known by gossip and must not be uploaded.
+	writeSV(t, mine, "KONTO1", "", charSV("Luigi Beton", 2, "0:4"), charSV("Schoten Oliver", 7, "9"), charSV("Pia Pfeffer", 3, "1"))
+
+	friend := newWoW(t)
+	os.MkdirAll(filepath.Join(friend, "WTF", "Account", "KONTO2", "93", "Martini-Bierpong"), 0o755)
+	writeSV(t, friend, "KONTO2", "Martini Bierpong", charSV("Martini Bierpong", 1, "0"))
+
+	a := NewEngine(ts.URL, mine, g)
+	if err := a.Cycle(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(a.Own, ",") != "Luigi Beton,Schoten Oliver" {
+		t.Fatalf("own %v", a.Own)
+	}
+	b := NewEngine(ts.URL, friend, g)
+	if err := b.Cycle(); err != nil {
+		t.Fatal(err)
+	}
+	data := readData(t, friend)
+	if !strings.HasPrefix(data["Luigi Beton"], "S\tLuigi Beton\t2\t") || !strings.HasPrefix(data["Schoten Oliver"], "S\tSchoten Oliver\t7\t") {
+		t.Fatalf("friend data %q", data)
+	}
+	if _, ok := data["Pia Pfeffer"]; ok {
+		t.Fatal("gossip copy uploaded")
+	}
+	if strings.Join(b.Friends, ",") != "Luigi Beton,Schoten Oliver" || strings.Join(b.Own, ",") != "Martini Bierpong" {
+		t.Fatalf("friend view own=%v friends=%v", b.Own, b.Friends)
+	}
+}
+
+func TestFoldName(t *testing.T) {
+	for _, s := range []string{"Luigi Beton", "Luigi-Beton", "luigi-beton", "LUIGI BETON"} {
+		if foldName(s) != "luigibeton" {
+			t.Fatal(s)
+		}
+	}
+	if foldName("Zed-Die Aldor") != foldName("Zed-DieAldor") {
+		t.Fatal("realm spaces")
+	}
+}

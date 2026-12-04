@@ -46,7 +46,7 @@ local RES_THROTTLE = E.AddonMessageThrottle or 3
 local RES_LOCKDOWN = E.AddOnMessageLockdown or E.AddonMessageLockdown
 
 local function sendOne(item)
-  local ok, res = pcall(C_ChatInfo.SendAddonMessage, Comm.PREFIX, item.text, "WHISPER", item.target)
+  local ok, res = pcall(C_ChatInfo.SendAddonMessage, Comm.PREFIX, item.text, "WHISPER", Core.WhisperTarget(item.target, ns.realm))
   if not ok then return "drop" end
   if res == nil or res == true or res == 0 then return "sent" end
   if res == RES_THROTTLE or (RES_LOCKDOWN and res == RES_LOCKDOWN) then return "retry" end
@@ -91,7 +91,7 @@ local function systemFilter(_, _, msg, ...)
   if not notFoundPattern then return false end
   local name = msg:match(notFoundPattern)
   if not name then return false end
-  local key = Core.NormalizeName(name, ns.realm)
+  local key = ns.Norm(name)
   local sentAt = key and recentWhisper[key]
   if sentAt and now() - sentAt < 15 then
     Comm.offlineUntil[key] = now() + OFFLINE_RETRY
@@ -110,7 +110,7 @@ end
 
 -- Is a friend probably online? (group, friend list). Unknown -> nil (we probe by whisper).
 function Comm.KnownOnline(char)
-  local short = Ambiguate and Ambiguate(char, "none") or char
+  local short = Core.WhisperTarget(char, ns.realm)
   if UnitExists(short) then
     local c = UnitIsConnected(short)
     if open(c) then return c and true or false end
@@ -183,7 +183,7 @@ end
 function Comm.OnAddonMessage(prefix, text, channel, sender)
   if prefix ~= Comm.PREFIX or channel ~= "WHISPER" then return end
   if not open(text) or not open(sender) then return end
-  local who = ns.MemberKey(Core.NormalizeName(sender, ns.realm))
+  local who = ns.MemberKey(ns.Norm(sender))
   if not who or who == ns.me then return end -- strangers are ignored
   Comm.offlineUntil[who] = nil
   Comm.lastHeard[who] = time()

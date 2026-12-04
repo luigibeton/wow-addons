@@ -159,9 +159,16 @@ func EncodeFull(name string, st *Table) string {
 
 var fieldOK = regexp.MustCompile(`^[0-9a-z.:]*$`)
 
-// characterDirs lists "Name-Realm" for the per-character folders of an account
-// (WTF/Account/<ACC>/<Realm>/<Name>/). Realm folders may contain spaces; the addon
-// removes them.
+// foldName compares character names across spellings: "Luigi Beton", "Luigi-Beton",
+// "luigi-beton" and "Bert-Die Aldor" / "Bert-DieAldor" all fold to the same text.
+func foldName(s string) string {
+	return strings.ToLower(strings.NewReplacer(" ", "", "-", "").Replace(s))
+}
+
+// characterDirs lists the folded names of the per-character folders of an account
+// (WTF/Account/<ACC>/<Realm>/<Name>/). Retail: realm "Die Aldor", folder "Zed" ->
+// "Zed-DieAldor". WoW Forever: realm folder "93", folder "Luigi-Beton" for "Luigi Beton"
+// (the realm APIs return nothing there, so the key is the name alone).
 func characterDirs(wow, account string) map[string]bool {
 	out := map[string]bool{}
 	base := filepath.Join(wow, "WTF", "Account", account)
@@ -173,7 +180,8 @@ func characterDirs(wow, account string) map[string]bool {
 		chars, _ := os.ReadDir(filepath.Join(base, r.Name()))
 		for _, c := range chars {
 			if c.IsDir() {
-				out[strings.ToLower(c.Name()+"-"+strings.ReplaceAll(r.Name(), " ", ""))] = true
+				out[foldName(c.Name())] = true
+				out[foldName(c.Name()+"-"+r.Name())] = true
 			}
 		}
 	}
@@ -199,7 +207,7 @@ func OwnSnapshots(wow string, acc Account) ([]Snapshot, error) {
 	own := characterDirs(wow, acc.Name)
 	if o := db.Sub("own"); o != nil {
 		for k := range o.Hash {
-			own[strings.ToLower(k)] = true
+			own[foldName(k)] = true
 		}
 	}
 	var out []Snapshot
@@ -209,7 +217,7 @@ func OwnSnapshots(wow string, acc Account) ([]Snapshot, error) {
 	}
 	for name, v := range chars.Hash {
 		st, _ := v.(*Table)
-		if st == nil || !own[strings.ToLower(name)] || st.Num("v") < 1 || st.Str("h") == "" {
+		if st == nil || !own[foldName(name)] || st.Num("v") < 1 || st.Str("h") == "" {
 			continue
 		}
 		if !fieldOK.MatchString(st.Str("q")) || !fieldOK.MatchString(st.Str("log")) || strings.ContainsAny(name+st.Str("fac"), "\t\n") {

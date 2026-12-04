@@ -1,6 +1,6 @@
 # GruppenStand – Design
 
-Stand 04.12.2026, Version 0.2.0 (LP1 + Begleit-App, Phase C), App 0.3.0 (Infobereich). Ziel: Freunde, die nicht immer gleichzeitig spielen,
+Stand 04.12.2026, Version 0.2.0 (LP1 + Begleit-App, Phase C), App 0.3.0 (Infobereich); Addon 0.3.0 / App 0.3.1: Forever-Namen „Vorname Nachname“. Ziel: Freunde, die nicht immer gleichzeitig spielen,
 sehen, wer welche Quest schon hat, wo der andere steht, was man aufholen muss und was man
 gemeinsam nachholen kann. Optional mit Questie.
 
@@ -82,6 +82,55 @@ Quellen: [SendAddonMessage](https://warcraft.wiki.gg/wiki/API:C_ChatInfo.SendAdd
   SavedVariables-Dateien außerhalb des Spiels und tauscht Daten über das Netz aus. Für
   GruppenStand wäre das die Lösung für „Stand sehen, ohne dass beide gleichzeitig online sind“
   über einen Server (siehe offene Punkte). LP1 kommt ohne aus.
+
+### 1.6 Namen auf WoW Forever (Vorname Nachname)
+Jeder Forever-Charakter hat Vor- und Nachnamen (je 2–12 Buchstaben, keine Bindestriche, keine
+Leerzeichen innerhalb eines Teils; die Kombination ist in der Region eindeutig, der Vorname
+allein nicht). Auf Live-Realms gilt laut übereinstimmenden Berichten von Addon-Autoren:
+
+| API / Ort | Retail | WoW Forever (live) |
+|---|---|---|
+| `GetRealmName()`, `GetNormalizedRealmName()` | Realm | `""` (`GetRealmID()` = 0) |
+| `UnitName("player")`, `UnitFullName("player")` | Name (, Realm) | `"Luigi", "Beton"` – Nachname an Stelle des Realms |
+| `GetUnitName("player", true)` | Name | `"Luigi Beton"` |
+| Absender in `CHAT_MSG_ADDON` | `Name-Realm` | `"Luigi Beton"` (Leerzeichen, kein Realm) |
+| Whisper-Ziel | `Name` / `Name-Realm` | `"Luigi Beton"` erreicht den Charakter |
+| `UnitGUID("player")` | `Player-<Server>-…` | `Player-6941-…` (einziger realm-ähnlicher Wert) |
+| WTF-Ordner | `<Realm>/<Name>` | `93/Luigi-Beton` (Zahl, Bindestrich) |
+
+In der Beta lieferte der Client noch einen Realm (z. B. `ClassicBetaPvE2`), der Absender kam
+trotzdem ohne Realm. Quellen: [Warcraft Tavern: Namensregeln](https://www.warcrafttavern.com/forever/guides/names/),
+[Lore Forever: Namensregeln](https://loreforeverwow.com/guides/wow-forever-character-name-rules),
+[forever-core #999 (Realm leer, WTF `93/Hel-Io`)](https://github.com/cjber/forever-core/issues/999),
+[AllTheThings #2630 (API-Tabelle)](https://github.com/ATTWoWAddon/AllTheThings/issues/2630),
+[Guild-Finder-Forever #29](https://github.com/PhenomDevel/Guild-Finder-Forever/pull/29) und
+[#82 (Whisper an „Phenom Shira“)](https://github.com/PhenomDevel/Guild-Finder-Forever/pull/82),
+[innkeepers-ledger #75 (Absender „First Surname“)](https://github.com/jprons02/innkeepers-ledger/issues/75),
+[dgks #27](https://github.com/linman0x90/dgks/pull/27), [WoWForeverRace #34](https://github.com/Offroads/WoWForeverRace/pull/34).
+Befund auf dem PC des Owners (Bibi): Realm-Ordner `93`, Charakterordner `Luigi-Beton`,
+`Martini-Bierpong`, `Schoten-Oliver`.
+
+**Folge für 0.1/0.2:** `UnitName` lieferte nur „Luigi“, der Realm war leer, `NormalizeName` gab
+`nil` – `ns.me` war leer und das Addon brach beim Login ab. `/gs add Luigi-Beton` speicherte
+„Luigi“ mit Realm „Beton“ (Schlüssel `Luigi-Beton`), `/gs add Luigi Beton` wurde abgelehnt.
+
+**Regel ab 0.3.0 (`Core.ParseName`, `Core.Identity`):**
+- Eigene Identität: `GetUnitName("player", true)` mit Leerzeichen → Nachnamen-Client; sonst
+  `UnitFullName`: ist der zweite Wert nicht der Realm, ist er der Nachname. Realm getrennt aus
+  `GetNormalizedRealmName()` (Rückfall `GetRealmName()`), auf Forever `""`.
+- Kanonischer Schlüssel = Form des Absenders: Forever `Luigi Beton` (bzw. `Luigi Beton-<Realm>`,
+  falls ein Client doch einen Realm meldet), Retail `Name-Realm` wie bisher.
+- Eingaben (`/gs add`, `/gs remove`, Absender, Systemmeldungen): der eigene Realm wird von
+  hinten abgeglichen und abgetrennt (auch Realms mit Bindestrich); `Luigi-Beton`, `luigi beton`,
+  `LUIGI-BETON` → `Luigi Beton`; ein Vorname allein wird abgelehnt (mehrdeutig).
+- Whisper an `Core.WhisperTarget`: Schlüssel ohne eigenen Realm (`Luigi Beton`, `Bert`).
+- **Migration** (SavedVariables-Schema 2, einmalig beim Login): Einträge in Liste, Ständen,
+  `seen` und `own`, die nach der alten Regel gespeichert wurden, werden repariert, wo es eindeutig
+  ist (`Luigi-Beton` → `Luigi Beton`), sonst entfernt (z. B. ein Vorname plus eigener Realm); jede
+  Änderung der Liste steht als Chatzeile da. `/gs clear` leert Liste und fremde Stände (eigene
+  Charaktere bleiben), `/gs remove` nimmt jede Schreibweise.
+- App: Charakterordner werden ohne Leerzeichen/Bindestriche verglichen, `93/Luigi-Beton` passt zu
+  `Luigi Beton`.
 
 ## 2. Owner-Vorgaben (04.12.)
 1. **Kein Gildenkanal.** Die Gruppe ist eine ausdrückliche Liste von Charakteren
@@ -325,6 +374,8 @@ ohne cgo) und `github.com/ncruces/zenity` (native Dialoge: Eingabe, Ordnerwahl, 
 - Tray, Dialoge, Zwischenablage, Mutex und Run-Schlüssel sind auf Windows nur gebaut und per
   `GOOS=windows go vet` geprüft, nicht auf einem Windows-Rechner ausgeführt (der PC war belegt).
   Auf dem Mac lief der Tray-Modus im Rauchtest (Start, Abgleich, zweiter Start beendet sich).
+- Forever-Namen im Spiel bestätigen: `/dump GetUnitName("player", true)`, `/dump UnitFullName("player")`,
+  `/dump GetNormalizedRealmName()`, `/gs status`; ein Whisper-Abgleich mit einem Freund.
 - Die Mac-Binärdateien sind keine .app-Bundles; als Menüleisten-App laufen sie, aus dem Finder
   öffnet macOS aber ein Terminal dazu. Hauptziel ist Windows.
 - KV ist eventuell konsistent; bei vielen gleichzeitigen Uploads wäre D1 oder ein Durable Object

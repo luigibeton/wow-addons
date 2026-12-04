@@ -19,7 +19,7 @@ local function backdrop(fr, a)
 end
 
 local function shortName(char)
-  return (char and char:match("^([^%-]+)")) or "?"
+  return ns.Core.ShortName(char, ns.realm)
 end
 
 local function seenText(char)

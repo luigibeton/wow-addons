@@ -4,8 +4,12 @@
 -- SavedVariables back like the client does at logout. Nobody else is online: whispers go
 -- nowhere. Run from the GruppenStand folder:
 --   lua tests/e2e_play.lua <wowdir> <account> <Name> <Realm> <firstQuest> <lastQuest> [member,...]
+-- WoW Forever: Name "Luigi Beton" and Realm "-" (the client reports no realm).
 local wow, account, name, realm, q1, q2, members = ...
 assert(wow and account and name and realm and q1 and q2, "usage")
+if realm == "-" then realm = "" end
+local first, surname = name:match("^(%S+) (%S+)$")
+first = first or name
 local FILES = {"Locales.lua", "Core.lua", "Quests.lua", "Comm.lua", "Main.lua", "UI.lua"}
 local sep = package.config:sub(1, 1)
 local svDir = table.concat({wow, "WTF", "Account", account, "SavedVariables"}, sep)
@@ -34,7 +38,10 @@ env.issecretvalue = function() return false end
 env.GetTime = function() return clock end
 env.time = function() return 1765000000 + math.floor(clock) end
 env.GetServerTime = env.time
-env.UnitName = function(u) if u == "player" then return name end end
+env.UnitName = function(u) if u == "player" then return first, surname end end
+env.UnitFullName = function(u) if u == "player" then return first, surname or realm end end
+env.GetUnitName = function(u) if u == "player" then return name end end
+env.GetRealmName = function() return realm end
 env.UnitLevel = function() return 20 end
 env.UnitRace = function() return "Human", "Human", 1 end
 env.UnitClass = function() return "Warrior", "WARRIOR", 1 end

@@ -24,7 +24,9 @@ local function noopObj()
 end
 
 local function newClient(name, realm, quests, opts)
-  local c = {name = name, full = name .. "-" .. realm, timers = {}, frames = {}, printed = {}, filters = {}}
+  -- opts.surname: WoW Forever client ("Luigi Beton"): the sender and whisper form is the full
+-- name without realm, UnitName/UnitFullName return the surname as second value.
+  local c = {name = name, realm = realm, full = opts.surname and (name .. " " .. opts.surname) or (name .. "-" .. realm), timers = {}, frames = {}, printed = {}, filters = {}}
   local env = setmetatable({}, {__index = _G})
   env._G = env
   env.GetLocale = function() return opts.locale or "enUS" end
@@ -35,7 +37,9 @@ local function newClient(name, realm, quests, opts)
   env.GetTime = function() return clock end
   env.time = function() return 1700000000 + math.floor(clock) end
   env.GetServerTime = env.time
-  env.UnitName = function(u) if u == "player" then return name end end
+  env.UnitName = function(u) if u == "player" then return name, opts.surname end end
+  env.UnitFullName = function(u) if u == "player" then return name, opts.surname or realm end end
+  env.GetUnitName = function(u) if u == "player" then return opts.surname and c.full or name end end
   env.UnitLevel = function() return c.level end
   env.UnitRace = function() return "Human", "Human", 1 end
   env.UnitClass = function() return "Warrior", "WARRIOR", 1 end
@@ -107,8 +111,12 @@ local function step(dt)
   end
   local deliver = bus; bus = {}
   for _, m in ipairs(deliver) do
-    local target = clients[m.to]
     local from = clients[m.from]
+    -- Like the client: a whisper to "Bert" means "Bert" on the sender's own realm.
+    if not clients[m.to] and from and from.realm ~= "" and clients[m.to .. "-" .. from.realm] then
+      m.to = m.to .. "-" .. from.realm
+    end
+    local target = clients[m.to]
     if target and online[m.to] then
       fire(target, "CHAT_MSG_ADDON", m.prefix, m.text, m.channel, m.from)
     elseif from then
@@ -211,6 +219,63 @@ run(30)
 check("D still has A after a gossip round with A offline", D.ns.db.chars["Anna-Realm"].v == A.ns.db.chars["Anna-Realm"].v)
 check("app data message printed", table.concat(D.printed, "\n"):find("Companion app %(2023%-11%-1%d %d%d:%d%d%): states updated: 1%.") ~= nil)
 check("B without app has no companion info", B.ns.companion == nil)
+
+-------------------------------------------------------------------------------------------
+-- WoW Forever names: "First Surname", realm APIs return "", senders carry no realm.
+-------------------------------------------------------------------------------------------
+local L1 = newClient("Luigi", "", set(1, 50), {level = 15, surname = "Beton"})
+local S1 = newClient("Schoten", "", set(40, 80), {level = 16, surname = "Oliver"})
+local M1 = newClient("Martini", "", set(1, 5), {level = 3, surname = "Bierpong"})
+local LB = newClient("Luigi", "", set(1, 2), {level = 2, surname = "Bierpong"})  -- same first name, stranger
+check("Forever identity", L1.ns.me == "Luigi Beton" and L1.ns.surnames == true and L1.ns.realm == "")
+slash(L1, "add Schoten-Oliver")      -- folder spelling
+slash(L1, "add martini bierpong")    -- lower case, space
+slash(S1, "add Luigi Beton")
+slash(M1, "add luigi-beton")
+slash(LB, "add Luigi Beton")
+slash(L1, "add Luigi")               -- first name alone is ambiguous: rejected
+check("Forever list keys", L1.ns.db.members["Schoten Oliver"] and L1.ns.db.members["Martini Bierpong"]
+  and not L1.ns.db.members["Luigi"] and not L1.ns.db.members["Schoten-Oliver"])
+run(40)
+check("Forever: L has S", L1.ns.db.chars["Schoten Oliver"] and L1.ns.db.chars["Schoten Oliver"].h == S1.ns.db.chars["Schoten Oliver"].h)
+check("Forever: S has L", S1.ns.db.chars["Luigi Beton"] and S1.ns.db.chars["Luigi Beton"].h == L1.ns.db.chars["Luigi Beton"].h)
+check("Forever: M has L", M1.ns.db.chars["Luigi Beton"] ~= nil)
+check("Forever: same first name is a stranger", L1.ns.db.chars["Luigi Bierpong"] == nil and LB.ns.db.chars["Luigi Beton"] == nil)
+check("Forever: whisper targets without realm", (L1.sent or 0) > 0)
+
+-- Data from 0.1/0.2 (old rule: "Luigi-Beton" = name "Luigi" + realm "Beton") is repaired
+-- once at login, ambiguous entries are removed, each list change is printed.
+local old = {members = {["Luigi-Beton"] = true, ["Luigi"] = true, ["Martini-Bierpong"] = true},
+  seen = {["Luigi-Beton"] = 5},
+  chars = {["Luigi-Beton"] = {v = 3, h = "x", q = "0"}, ["Martini-Bierpong"] = {v = 1, h = "y", q = "0"}},
+  own = {["Schoten-Oliver"] = true}}
+local S2 = newClient("Schoten", "", set(1, 3), {surname = "Olivia", db = old})
+local said = table.concat(S2.printed, "\n")
+check("migration members", old.members["Luigi Beton"] and old.members["Martini Bierpong"]
+  and not old.members["Luigi-Beton"] and not old.members["Luigi"])
+check("migration chars", old.chars["Luigi Beton"] and old.chars["Luigi Beton"].v == 3 and old.chars["Luigi-Beton"] == nil)
+check("migration own/seen", old.own["Schoten Oliver"] and old.seen["Luigi Beton"] == 5 and old.schema == 2)
+check("migration chat lines", said:find("Luigi%-Beton %-> Luigi Beton") and said:find("removed: Luigi %(") ~= nil)
+-- second login: nothing to repair, no chat lines
+local function copy(t) if type(t) ~= "table" then return t end local r = {} for k, v in pairs(t) do r[k] = copy(v) end return r end
+local S3 = newClient("Schoten", "", set(1, 3), {surname = "Oliver3", db = copy(old)})
+check("migration runs once", not table.concat(S3.printed, "\n"):find("repaired"))
+-- /gs clear keeps own characters, empties list and friends
+slash(S2, "clear")
+check("clear", next(old.members) == nil and old.chars["Luigi Beton"] == nil and old.chars["Schoten Olivia"] ~= nil)
+-- /gs remove with any spelling
+slash(L1, "remove schoten-oliver")
+check("remove with folder spelling", L1.ns.db.members["Schoten Oliver"] == nil and L1.ns.db.chars["Schoten Oliver"] == nil)
+
+-- A Forever client that does report a realm with a hyphen (beta style): senders still come
+-- without realm; keys get the realm, whispers drop it again.
+local P = newClient("Pia", "Beta-Realm", set(1, 9), {surname = "Pfeffer"})
+local Q2 = newClient("Quirin", "Beta-Realm", set(5, 20), {surname = "Quast"})
+slash(P, "add Quirin Quast-Beta-Realm"); slash(Q2, "add pia-pfeffer")
+run(40)
+check("realm with hyphen: keys", P.ns.me == "Pia Pfeffer-Beta-Realm" and Q2.ns.db.members["Pia Pfeffer-Beta-Realm"])
+check("realm with hyphen: sync", P.ns.db.chars["Quirin Quast-Beta-Realm"] and Q2.ns.db.chars["Pia Pfeffer-Beta-Realm"]
+  and P.ns.db.chars["Quirin Quast-Beta-Realm"].h == Q2.ns.db.chars["Quirin Quast-Beta-Realm"].h)
 
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

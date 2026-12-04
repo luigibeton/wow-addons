@@ -274,5 +274,77 @@ test("merge companion: newer me on the server bumps my version", function()
   assert(bump2 == nil)
 end)
 
+test("names: retail", function()
+  local P = function(x, r) return C.ParseName(x, r or "Realm", false) end
+  assert(P("anna") == "Anna-Realm" and P("Anna-Realm") == "Anna-Realm" and P("ANNA-realm") == "Anna-Realm")
+  assert(P("Bob-Other Realm") == "Bob-OtherRealm")
+  assert(P("Bert-Azjol-Nerub", "Azjol-Nerub") == "Bert-Azjol-Nerub")   -- realm with hyphen, matched from the end
+  assert(P("Bert", "Azjol-Nerub") == "Bert-Azjol-Nerub")
+  assert(P("Bert") == "Bert-Realm" and P("  ") == nil and P(nil) == nil)
+  assert(C.ParseName("Bert", "", false) == nil)                         -- retail needs a realm
+end)
+
+test("names: WoW Forever (no realm)", function()
+  local P = function(x) return C.ParseName(x, "", true) end
+  for _, v in ipairs({"Luigi Beton", "luigi beton", "Luigi-Beton", "LUIGI-BETON", "  Luigi   Beton "}) do
+    assert(P(v) == "Luigi Beton", v .. " -> " .. tostring(P(v)))
+  end
+  assert(P("Schoten-Oliver") == "Schoten Oliver" and P("Martini Bierpong") == "Martini Bierpong")
+  assert(P("Luigi") == nil)                                             -- first name alone: ambiguous
+  assert(P("Luigi Beton-93") == "Luigi Beton-93")                       -- explicit other realm kept
+  assert(P("Luigi-Beton-93") == "Luigi Beton-93")
+end)
+
+test("names: Forever client with a realm", function()
+  local P = function(x) return C.ParseName(x, "Beta-Realm", true) end
+  assert(P("Luigi Beton") == "Luigi Beton-Beta-Realm")
+  assert(P("Luigi-Beton") == "Luigi Beton-Beta-Realm")
+  assert(P("Luigi Beton-Beta-Realm") == "Luigi Beton-Beta-Realm")
+  assert(P("Luigi-Beton-Beta-Realm") == "Luigi Beton-Beta-Realm")
+  assert(P("Luigi Beton-Beta Realm") == "Luigi Beton-Beta-Realm")
+  assert(C.ParseName("Luigi Beton-93", "93", true) == "Luigi Beton-93")
+  assert(C.ParseName("Luigi-Beton", "93", true) == "Luigi Beton-93")
+end)
+
+test("identity", function()
+  local k, sur = C.Identity("Luigi Beton", "Luigi", "Beton", "")
+  assert(k == "Luigi Beton" and sur)
+  k, sur = C.Identity(nil, "Luigi", "Beton", "")                        -- without GetUnitName
+  assert(k == "Luigi Beton" and sur)
+  k, sur = C.Identity("Anna", "Anna", "Realm", "Realm")                 -- retail: second value is the realm
+  assert(k == "Anna-Realm" and not sur)
+  k, sur = C.Identity("Bert", "Bert", "AzjolNerub", "Azjol-Nerub")
+  assert(k == "Bert-Azjol-Nerub" and not sur)
+  k, sur = C.Identity("Bert", "Bert", nil, "Realm")
+  assert(k == "Bert-Realm" and not sur)
+  k = C.Identity(nil, nil, nil, "")
+  assert(k == nil)
+end)
+
+test("whisper target and short name", function()
+  assert(C.WhisperTarget("Luigi Beton", "") == "Luigi Beton")
+  assert(C.WhisperTarget("Bert-Realm", "Realm") == "Bert" and C.WhisperTarget("Bob-Other", "Realm") == "Bob-Other")
+  assert(C.WhisperTarget("Luigi Beton-Beta-Realm", "Beta-Realm") == "Luigi Beton")
+  assert(C.ShortName("Luigi Beton", "") == "Luigi Beton" and C.ShortName("Bert-Realm", "Realm") == "Bert")
+  assert(C.ShortName("Bob-Other", "Realm") == "Bob")
+end)
+
+test("repair keys from the old name rule", function()
+  local norm = function(k) return C.ParseName(k, "", true) end
+  local t = {["Luigi-Beton"] = {v = 2}, ["Luigi Beton"] = {v = 5}, ["Schoten-Oliver"] = {v = 1}, ["Luigi"] = {v = 9}}
+  local ch = C.RepairKeys(t, norm, function(a, b) return a.v >= b.v and a or b end)
+  assert(t["Luigi Beton"].v == 5 and t["Schoten Oliver"].v == 1 and t["Luigi-Beton"] == nil and t["Luigi"] == nil)
+  assert(#ch == 3 and ch[1].old == "Luigi" and ch[1].new == nil and ch[2].new == "Luigi Beton" and ch[3].new == "Schoten Oliver")
+  -- with a realm: "Martini-Beta-Realm" is a first name + own realm -> ambiguous, removed;
+  -- "Luigi-Beton" (realm "Beton" is no known realm) -> surname.
+  local norm2 = function(k) return C.ParseName(k, "Beta-Realm", true) end
+  local m = {["Martini-Beta-Realm"] = true, ["Luigi-Beton"] = true, ["Pia Pfeffer-Beta-Realm"] = true}
+  C.RepairKeys(m, norm2)
+  assert(m["Luigi Beton-Beta-Realm"] and m["Pia Pfeffer-Beta-Realm"] and not m["Martini-Beta-Realm"])
+  -- retail keys stay untouched
+  local r = {["Bert-Realm"] = true}
+  assert(#C.RepairKeys(r, function(k) return C.ParseName(k, "Realm", false) end) == 0 and r["Bert-Realm"])
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

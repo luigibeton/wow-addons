@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"os/exec"
 	"unsafe"
 
@@ -16,6 +17,9 @@ const runValue = "GruppenStand"
 const autostartLabel = "Mit Windows starten"
 
 var instanceMutex windows.Handle
+
+// lockFile is only used on macOS/Linux (flock); declared here so the tests build everywhere.
+var lockFile *os.File
 
 // SingleInstance returns false if another copy is already running (named mutex per user
 // session; released by Windows when the process ends).

@@ -1,4 +1,4 @@
-GruppenStand – Begleit-App / companion app (0.3.0)
+GruppenStand – Begleit-App / companion app (App 0.3.1, Addon 0.3.0)
 
 DEUTSCH
 1. Ordner GruppenStand und GruppenStandData nach ...\World of Warcraft\_forever_\Interface\AddOns kopieren.
@@ -12,7 +12,8 @@ DEUTSCH
    Gruppencode kopieren/eingeben, „Mit Windows starten“ an/aus, Beenden.
 5. Nach dem Ausloggen (oder /reload) lädt sie deinen Stand hoch, alle 5 Minuten holt sie die Stände der
    Freunde. Im Spiel sichtbar nach dem nächsten Login oder /reload. Beim allerersten Mal WoW neu starten.
-6. Im Spiel wie gewohnt jeden Freund eintragen: /gs add Name-Realm. Die App ändert deine Liste nicht.
+6. Im Spiel jeden Freund eintragen: /gs add Vorname Nachname (z. B. /gs add Luigi Beton). Die App
+   ändert deine Liste nicht. Alte, falsch gespeicherte Einträge repariert das Addon beim Login.
 
 ENGLISH
 1. Copy the folders GruppenStand and GruppenStandData to ...\World of Warcraft\_forever_\Interface\AddOns.
@@ -26,4 +27,5 @@ ENGLISH
    Windows on/off, quit ("Beenden").
 5. After logout (or /reload) it uploads your progress; every 5 minutes it fetches your friends'. You
    see them in game after the next login or /reload. Restart WoW once the very first time.
-6. In game, add each friend as usual: /gs add Name-Realm. The app does not change your list.
+6. In game, add each friend: /gs add First Surname (e.g. /gs add Luigi Beton). The app does not
+   change your list. Old, wrongly stored entries are repaired by the addon at login.

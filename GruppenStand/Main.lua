@@ -31,7 +31,7 @@ function ns.MemberKey(name)
 end
 
 local function addMember(name)
-  local key = Core.NormalizeName(name, ns.realm)
+  local key = ns.Norm(name)
   if not key then msg(L.HELP); return end
   key = ns.MemberKey(key) or key
   db.members[key] = true
@@ -44,7 +44,7 @@ end
 ns.AddMember = addMember
 
 local function removeMember(name)
-  local key = ns.MemberKey(Core.NormalizeName(name, ns.realm) or name)
+  local key = ns.MemberKey(name) or ns.MemberKey(ns.Norm(name) or name)
   if not key or key == ns.me or not db.members[key] then msg(L.NOT_FOUND:format(name or "?")); return end
   db.members[key] = nil
   db.chars[key] = nil      -- we keep data only for characters on the list
@@ -112,6 +112,50 @@ end
 -------------------------------------------------------------------------------------------
 -- Events
 -------------------------------------------------------------------------------------------
+-- Normalized realm ("" on WoW Forever, whose realms have no name).
+function ns.ReadRealm()
+  local r = GetNormalizedRealmName and GetNormalizedRealmName()
+  if not Q.open(r) or r == "" then r = GetRealmName and GetRealmName() end
+  if not Q.open(r) then r = "" end
+  return (r:gsub("[%s]", ""))
+end
+
+-- Any spelling of a character ("Luigi Beton", "luigi-beton", "Bert", "Bert-Realm") -> key.
+function ns.Norm(name) return Core.ParseName(name, ns.realm, ns.surnames) end
+
+-- SavedVariables schema. 2 = names per Core.ParseName (WoW Forever "First Surname").
+local SCHEMA = 2
+
+-- One-time repair of entries stored by 0.1/0.2 with the old name rule, which split
+-- "Luigi-Beton" into name "Luigi" + realm "Beton". Repaired where unambiguous, otherwise
+-- removed; every change of the group list is reported in chat.
+function ns.MigrateNames()
+  if (db.schema or 1) >= SCHEMA then return end
+  local newer = function(a, b)
+    return ((type(b) == "table" and b.v or 0) > (type(a) == "table" and a.v or 0)) and b or a
+  end
+  for _, c in ipairs(Core.RepairKeys(db.members, ns.Norm)) do
+    if c.new then msg(L.REPAIRED:format(c.old, c.new)) else msg(L.DROPPED:format(c.old)) end
+  end
+  local n = #Core.RepairKeys(db.chars, ns.Norm, newer)
+  Core.RepairKeys(db.seen, ns.Norm)
+  Core.RepairKeys(db.own, ns.Norm)
+  if n > 0 and ns.debug then msg("chars repaired: " .. n) end
+  db.schema = SCHEMA
+end
+
+-- /gs clear: empty the list and the friends' states, keep my own characters.
+local function clearAll()
+  local own = db.own or {}
+  for char in pairs(db.chars) do
+    if char ~= ns.me and not own[char] then db.chars[char] = nil end
+  end
+  for _, t in ipairs({db.members, db.seen}) do for k in pairs(t) do t[k] = nil end end
+  membersCache = nil
+  msg(L.CLEARED)
+  if ns.UI then ns.UI.Refresh() end
+end
+
 local function init()
   GruppenStandDB = GruppenStandDB or {}
   db = GruppenStandDB
@@ -119,11 +163,16 @@ local function init()
   db.chars = db.chars or {}
   db.seen = db.seen or {}
   db.names = db.names or {}
+  db.own = db.own or {}
   db.names[ns.locale] = db.names[ns.locale] or {}
   ns.db = db
   ns.nameCache = db.names[ns.locale]
-  ns.realm = GetNormalizedRealmName and GetNormalizedRealmName() or (GetRealmName() or ""):gsub("%s", "")
-  ns.me = Core.NormalizeName(UnitName("player"), ns.realm)
+  ns.realm = ns.ReadRealm()
+  local full = GetUnitName and GetUnitName("player", true)
+  local first, second = (UnitFullName or UnitName)("player")
+  ns.me, ns.surnames = Core.Identity(Q.open(full) and full or nil, first, second, ns.realm)
+  if not ns.me then msg(L.NO_NAME); return false end
+  ns.MigrateNames()
   db.chars[ns.me] = db.chars[ns.me] or {}
   -- Characters played on this account: the companion app uploads only these.
   db.own = db.own or {}
@@ -140,7 +189,7 @@ end
 f:RegisterEvent("PLAYER_LOGIN")
 f:SetScript("OnEvent", function(_, ev, ...)
   if ev == "PLAYER_LOGIN" then
-    init()
+    if init() == false then return end
     for _, e in ipairs({"QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_LOG_UPDATE",
       "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD", "CHAT_MSG_ADDON",
       "QUEST_DATA_LOAD_RESULT", "GROUP_ROSTER_UPDATE"}) do
@@ -172,6 +221,7 @@ SlashCmdList.GRUPPENSTAND = function(input)
     if ns.UI then ns.UI.Toggle() end
   elseif cmd == "add" and arg ~= "" then addMember(arg)
   elseif (cmd == "remove" or cmd == "del") and arg ~= "" then removeMember(arg)
+  elseif cmd == "clear" then clearAll()
   elseif cmd == "list" then
     local t = {}
     for char in pairs(db.members) do t[#t + 1] = char end
