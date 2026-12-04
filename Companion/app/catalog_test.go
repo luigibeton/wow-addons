@@ -225,9 +225,9 @@ func TestLauncherAPI(t *testing.T) {
 	_, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0"), "TankList.zip": addonZip("TankList", "1.1.0")},
 		map[string]string{"Questbond": "0.7.0", "TankList": "1.1.0"})
 	off := false
-	h := &fakeHost{cfg: Config{WoW: wow, Code: "GS-ABCD-EFGH-IJKL", AutoUpdate: &off, AddonsInit: true}}
+	h := &fakeHost{cfg: Config{WoW: wow, Code: "GS-ABCD-EFGH-IJKL", AutoUpdate: &off, KnownAddons: []string{"Questbond", "TankList"}}}
 	l := NewLauncher(h, ts.URL+"/latest", "", func(string) {})
-	l.Check() // AddonsInit + auto-update off: nothing installed
+	l.Check() // auto-update off: nothing installed
 	srv := httptest.NewServer(l.Handler())
 	defer srv.Close()
 	port := strings.TrimPrefix(srv.URL, "http://127.0.0.1:")
@@ -298,20 +298,163 @@ func TestLauncherAPI(t *testing.T) {
 	})
 }
 
-func TestLauncherFirstStartInstallsAll(t *testing.T) {
+// Owner 05.12.: addons are only installed after a click, also at the very first start and
+// with auto-update on (the default). New catalog addons show up as "new".
+func TestLauncherFirstStartInstallsNothing(t *testing.T) {
 	wow, addons := mkWoW(t)
-	_, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0"), "TankList.zip": addonZip("TankList", "1.1.0")},
+	f, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0"), "TankList.zip": addonZip("TankList", "1.1.0")},
 		map[string]string{"Questbond": "0.7.0", "TankList": "1.1.0"})
-	off := false
-	h := &fakeHost{cfg: Config{WoW: wow, AutoUpdate: &off}} // even with auto-update off
+	h := &fakeHost{cfg: Config{WoW: wow}} // first start, auto-update on (default)
 	l := NewLauncher(h, ts.URL+"/latest", "", func(string) {})
-	if done := l.Check(); len(done) != 2 || !h.cfg.AddonsInit {
-		t.Fatalf("%v %+v", done, h.cfg)
+	if done := l.Check(); len(done) != 0 {
+		t.Fatalf("installed by itself: %v", done)
 	}
-	for _, a := range []string{"Questbond", "TankList"} {
-		if _, err := os.Stat(filepath.Join(addons, a, a+".toc")); err != nil {
-			t.Fatal(a)
+	if e, _ := os.ReadDir(addons); len(e) != 0 {
+		t.Fatalf("AddOns not empty: %v", e)
+	}
+	st := l.State()
+	if st.Questbond || !st.AutoUpdate || st.Takeover != "" || len(st.Addons) != 2 {
+		t.Fatalf("%+v", st)
+	}
+	for _, a := range st.Addons {
+		if a.State != StMissing || a.New {
+			t.Fatalf("first catalog: %+v", a)
 		}
+	}
+	if strings.Join(h.cfg.KnownAddons, ",") != "Questbond,TankList" && strings.Join(h.cfg.KnownAddons, ",") != "TankList,Questbond" {
+		t.Fatalf("baseline %v", h.cfg.KnownAddons)
+	}
+	// Click on "Install": now it is there, and the sync is started.
+	l.addonOp("install", "Questbond")
+	if _, err := os.Stat(filepath.Join(addons, "Questbond", "Questbond.toc")); err != nil || h.syncs != 1 || !l.State().Questbond {
+		t.Fatalf("install: %v syncs=%d", err, h.syncs)
+	}
+	// Auto-update: only what is installed. A new catalog addon (Poker) is "new", not installed.
+	f.files["Questbond.zip"] = addonZip("Questbond", "0.8.0")
+	f.files["Poker.zip"] = addonZip("Poker", "0.1.0")
+	withCatalog(f, map[string]string{"Questbond": "0.8.0", "TankList": "1.1.0", "Poker": "0.1.0"})
+	if done := l.Check(); len(done) != 1 || done[0] != "Questbond 0.8.0" {
+		t.Fatalf("%v", done)
+	}
+	for _, a := range []string{"TankList", "Poker"} {
+		if _, err := os.Stat(filepath.Join(addons, a)); err == nil {
+			t.Fatalf("%s installed by itself", a)
+		}
+	}
+	news := map[string]bool{}
+	for _, a := range l.State().Addons {
+		news[a.Name] = a.New
+	}
+	if !news["Poker"] || news["TankList"] || news["Questbond"] {
+		t.Fatalf("new: %v", news)
+	}
+	// The window showed it: known from now on, the hint stays for this run.
+	l.seen(l.State().Addons)
+	if !containsFold(h.cfg.KnownAddons, "Poker") || !news["Poker"] {
+		t.Fatal(h.cfg.KnownAddons)
+	}
+	l2 := NewLauncher(h, ts.URL+"/latest", "", func(string) {})
+	l2.Check()
+	for _, a := range l2.State().Addons {
+		if a.New {
+			t.Fatalf("still new after a restart: %+v", a)
+		}
+	}
+	// "Update all" never installs a missing addon.
+	f.files["Questbond.zip"] = addonZip("Questbond", "0.9.0")
+	withCatalog(f, map[string]string{"Questbond": "0.9.0", "TankList": "1.1.0", "Poker": "0.1.0"})
+	off := false
+	h.cfg.AutoUpdate = &off
+	l2.Check()
+	l2.addonOp("update-all", "")
+	if got := states(l2.catalog(), wow); !strings.Contains(got, "Questbond=current") || !strings.Contains(got, "Poker=missing") || !strings.Contains(got, "TankList=missing") {
+		t.Fatal(got)
+	}
+}
+
+// Hearthbound / GruppenStand installed: Questbond is wanted and installed by itself (also with
+// auto-update off), the window explains it. Not for a foreign addon of that name.
+func TestLauncherTakeover(t *testing.T) {
+	for _, c := range []struct {
+		old, toc string
+		want     bool
+	}{
+		{"Hearthbound", "## Title: Hearthbound\n## Author: Bibi\n", true},
+		{"GruppenStand", "## Title: |cff7fb8d8GruppenStand|r\n", true},
+		{"Hearthbound", "## Title: Hearthbound Reloaded\n## Author: Someone\n", false},
+	} {
+		wow, addons := mkWoW(t)
+		mkAddon(t, addons, c.old, c.toc)
+		_, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0"), "TankList.zip": addonZip("TankList", "1.1.0")},
+			map[string]string{"Questbond": "0.7.0", "TankList": "1.1.0"})
+		off := false
+		h := &fakeHost{cfg: Config{WoW: wow, AutoUpdate: &off}}
+		l := NewLauncher(h, ts.URL+"/latest", "", func(string) {})
+		done := l.Check()
+		st := l.State()
+		if !c.want {
+			if len(done) != 0 || st.Takeover != "" || st.Questbond {
+				t.Fatalf("%s: foreign addon taken over: %v", c.toc, done)
+			}
+			continue
+		}
+		if len(done) != 1 || done[0] != "Questbond 0.7.0" || st.Takeover != c.old || !st.Questbond || h.syncs != 1 {
+			t.Fatalf("%s: %v %+v", c.old, done, st)
+		}
+		if _, err := os.Stat(filepath.Join(addons, "TankList")); err == nil {
+			t.Fatal("TankList installed by the takeover")
+		}
+		// The cleanup removes the old addon now; no second takeover after a removal.
+		CleanupOldFiles(wow, filepath.Join(t.TempDir(), "config.json"))
+		if OldQuestbond(wow) != "" {
+			t.Fatal("old addon still there")
+		}
+		l.addonOp("remove", "Questbond")
+		l.Check()
+		if l.State().Questbond {
+			t.Fatal("Questbond came back after a removal")
+		}
+		l.action("dismiss-takeover", "", false)
+		if l.State().Takeover != "" {
+			t.Fatal("dismiss")
+		}
+	}
+}
+
+// The sync only runs with Questbond installed; removing Questbond also removes QuestbondData.
+func TestSyncNeedsQuestbond(t *testing.T) {
+	wow, addons := mkWoW(t)
+	g, err := NewGroup(NewGroupCode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++; w.Write([]byte(`{"chars":{}}`)) }))
+	defer srv.Close()
+	e := NewEngine(srv.URL, wow, g)
+	if err := e.Cycle(); err != ErrNoQuestbond || hits != 0 {
+		t.Fatalf("%v hits=%d", err, hits)
+	}
+	if _, err := os.Stat(filepath.Join(addons, "QuestbondData")); err == nil {
+		t.Fatal("QuestbondData written without Questbond")
+	}
+	_, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0")}, map[string]string{"Questbond": "0.7.0"})
+	u := NewUpdater(ts.URL+"/latest", wow, "")
+	c := load(t, u)
+	if _, err := u.Install(c, "Questbond"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Cycle(); err != nil || hits == 0 {
+		t.Fatalf("%v hits=%d", err, hits)
+	}
+	if _, err := os.Stat(filepath.Join(addons, "QuestbondData", "Data.lua")); err != nil {
+		t.Fatal("QuestbondData not written")
+	}
+	if err := u.Remove(c, "Questbond"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(addons, "QuestbondData")); err == nil {
+		t.Fatal("QuestbondData left without Questbond")
 	}
 }
 

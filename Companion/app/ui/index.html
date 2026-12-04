@@ -18,6 +18,7 @@
   }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; background: var(--bg); color: var(--text);
   font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; }
 header { display: flex; align-items: center; gap: 12px; padding: 16px 24px;
@@ -49,6 +50,7 @@ button:disabled { opacity: .45; cursor: default; }
 .addon .actions { grid-row: 1 / span 3; grid-column: 2; display: flex; gap: 8px; align-items: center; }
 .chip { font-size: 11.5px; font-weight: 600; border-radius: 999px; padding: 2px 9px; background: var(--chip); color: var(--muted); }
 .chip.ok { color: var(--ok); } .chip.update { color: var(--warn); } .chip.missing { color: var(--muted); }
+.chip.new { background: var(--accent); color: var(--accent-ink); }
 details { grid-column: 1 / -1; margin-top: 4px; }
 summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
 pre { white-space: pre-wrap; font: 12.5px/1.5 inherit; margin: 6px 0 0; color: var(--text); }
@@ -101,6 +103,7 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
 
   <section>
     <h2 data-t="groupTitle"></h2>
+    <div class="row" id="noQB" hidden><span class="spacer" data-t="noQB"></span><button class="primary" id="installQB"></button></div>
     <div class="grid2">
       <div class="k" data-t="code"></div>
       <div><span class="code" id="code"></span>&nbsp; <button id="copyCode"></button> <button id="changeCode"></button></div>
@@ -137,7 +140,12 @@ const T = {
     catErr: "Release nicht erreichbar: {0}", ok: "OK", copied: "Kopiert", noCat: "Noch kein Katalog geladen.",
     dev: "Wird nie verändert (.git oder Verknüpfung).",
     cleaned: "Altes Hearthbound entfernt", details: "Details",
-    oldExe: "Die alte Hearthbound.exe bzw. GruppenStand-App.exe liegt noch dort, wo du sie hingelegt hast: einfach löschen."
+    oldExe: "Die alte Hearthbound.exe bzw. GruppenStand-App.exe liegt noch dort, wo du sie hingelegt hast: einfach löschen.",
+    st_new: "Neu", installQB: "Questbond installieren",
+    noQB: "Questbond installieren, um mit Freunden abzugleichen.",
+    firstStart: "Noch kein Addon installiert. Der Launcher installiert nichts von selbst: Klick bei einem Addon auf „Installieren“.",
+    takeover: "Questbond ersetzt {0}",
+    takeoverWhy: "Du hattest {0}, den Vorgänger von Questbond. Deshalb hat der Launcher Questbond automatisch installiert und entfernt {0}. Das ist der einzige Fall, in dem er ein Addon von selbst installiert."
   },
   en: {
     check: "Check for updates", updateAll: "Update all", pickWoW: "Change …",
@@ -155,7 +163,12 @@ const T = {
     catErr: "Release not reachable: {0}", ok: "OK", copied: "Copied", noCat: "No catalog loaded yet.",
     dev: "Never changed (.git or link).",
     cleaned: "Old Hearthbound removed", details: "Details",
-    oldExe: "The old Hearthbound.exe or GruppenStand-App.exe is still where you put it: just delete it."
+    oldExe: "The old Hearthbound.exe or GruppenStand-App.exe is still where you put it: just delete it.",
+    st_new: "New", installQB: "Install Questbond",
+    noQB: "Install Questbond to sync with your friends.",
+    firstStart: "No addon installed yet. The launcher installs nothing by itself: click “Install” on an addon.",
+    takeover: "Questbond replaces {0}",
+    takeoverWhy: "You had {0}, the predecessor of Questbond. So the launcher installed Questbond automatically and removes {0}. This is the only case in which it installs an addon by itself."
   }
 };
 const lang = (navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
@@ -166,7 +179,7 @@ const token = new URLSearchParams(location.search).get("t") || "";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
-for (const id of ["check", "updateAll", "pickWoW", "copyCode", "changeCode", "syncNow", "openLog"]) $(id).textContent = t(id);
+for (const id of ["check", "updateAll", "pickWoW", "copyCode", "changeCode", "syncNow", "openLog", "installQB"]) $(id).textContent = t(id);
 
 function when(ts) {
   if (!ts || ts.startsWith("0001")) return t("none");
@@ -188,6 +201,7 @@ $("updateAll").onclick = () => act("update-all");
 $("pickWoW").onclick = () => act("pick-wow");
 $("changeCode").onclick = () => act("change-code");
 $("syncNow").onclick = () => act("sync");
+$("installQB").onclick = () => act("install", "Questbond");
 $("openLog").onclick = () => act("open-log");
 $("copyCode").onclick = async () => { if (await act("copy-code")) { $("copyCode").textContent = t("copied"); setTimeout(() => $("copyCode").textContent = t("copyCode"), 1500); } };
 $("autoUpdate").onchange = e => act("auto-update", "", e.target.checked);
@@ -215,7 +229,9 @@ function render(s) {
   if (s.catErr) b += `<div class="banner err">${esc(t("catErr", s.catErr))}</div>`;
   if (s.cleaned && s.cleaned.length) b += `<div class="banner"><div class="spacer"><b>${esc(t("cleaned"))}</b><br><span class="muted">${esc(t("oldExe"))}</span>
     <details><summary>${t("details")}</summary><pre>${esc(s.cleaned.join("\n"))}</pre></details></div><button data-dismiss-cleaned>${t("ok")}</button></div>`;
+  if (s.takeover) b += `<div class="banner"><div class="spacer"><b>${esc(t("takeover", s.takeover))}</b><br><span class="muted">${esc(t("takeoverWhy", s.takeover))}</span></div><button data-dismiss-takeover>${t("ok")}</button></div>`;
   b += notice(s.notice);
+  if (s.wowOk && s.release && !busy && !s.notice && s.addons.length && s.addons.every(a => a.state === "missing")) b += `<div class="banner">${esc(t("firstStart"))}</div>`;
   if (s.news && !s.notice) b += `<div class="banner">${esc(t("news"))}</div>`;
   $("banners").innerHTML = b ? `<div style="display:grid;gap:8px">${b}</div>` : "";
 
@@ -230,7 +246,7 @@ function render(s) {
     if (mine) btns = `<span class="spin"></span>`;
     const ver = (a.installed ? `${t("installed")} ${esc(a.installed)} · ` : "") + `${t("available")} ${esc(a.version)}`;
     return `<div class="addon">
-      <div class="name">${esc(a.title)} <span class="chip ${chip}">${t("st_" + a.state)}</span></div>
+      <div class="name">${esc(a.title)} <span class="chip ${chip}">${t("st_" + a.state)}</span>${a.new ? ` <span class="chip new">${t("st_new")}</span>` : ""}</div>
       <div class="actions">${btns}</div>
       <div class="notes">${esc(notes || "")}${a.state === "dev" ? " " + esc(t("dev")) : ""}</div>
       <div class="ver">${ver}</div>
@@ -239,6 +255,14 @@ function render(s) {
   }).join("") : `<div class="empty">${busy ? `<span class="spin"></span> ${t("checking")}` : t("noCat")}</div>`;
   for (const btn of document.querySelectorAll("button[data-op]")) btn.disabled = busy || !s.wowOk;
 
+  const qbCat = s.addons.some(a => a.name === "Questbond");
+  $("noQB").hidden = s.questbond;
+  $("installQB").hidden = !qbCat;
+  $("installQB").disabled = busy || !s.wowOk;
+  $("syncNow").disabled = !s.questbond;
+  for (const id of ["lastUp", "lastSync", "own", "friends"]) {
+    $(id).hidden = !s.questbond; $(id).previousElementSibling.hidden = !s.questbond;
+  }
   $("code").textContent = s.code || t("none");
   $("lastUp").textContent = when(s.sync.lastUp);
   $("lastSync").textContent = when(s.sync.lastSync);
@@ -254,6 +278,7 @@ document.addEventListener("click", e => {
   if (op) return act(op.dataset.op, op.dataset.name);
   if (e.target.closest("button[data-dismiss]")) return act("dismiss");
   if (e.target.closest("button[data-dismiss-cleaned]")) return act("dismiss-cleaned");
+  if (e.target.closest("button[data-dismiss-takeover]")) return act("dismiss-takeover");
   if (e.target.closest("button[data-restart]")) return act("restart");
 });
 

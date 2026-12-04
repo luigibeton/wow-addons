@@ -64,6 +64,21 @@ func isOurOldAddon(dir, name string, titles []string) bool {
 		strings.Contains(strings.ToLower(strings.ReplaceAll(title, " ", "")), strings.ToLower(name))
 }
 
+// OldQuestbond returns the name of an installed predecessor of Questbond (Hearthbound,
+// GruppenStand; ours, no developer checkout), or "".
+func OldQuestbond(wow string) string {
+	if !IsWoWDir(wow) {
+		return ""
+	}
+	addons := addonsDir(wow)
+	for _, a := range oldAddons {
+		if !a.data && isOurOldAddon(findFolder(addons, a.name), a.name, a.titles) {
+			return a.name
+		}
+	}
+	return ""
+}
+
 // removeDir moves the folder out of AddOns first (gone at once for WoW), then deletes it.
 func removeDir(dir, trash string) error {
 	if err := os.MkdirAll(trash, 0o755); err != nil {

@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const Version = "0.7.2"
+const Version = "0.7.3"
 
 // DefaultServer is the deployed Cloudflare Worker (gruppenstand-sync).
 var DefaultServer = "https://gruppenstand-sync.baeblade.workers.dev"
@@ -32,8 +32,11 @@ type Config struct {
 	Autostart *bool `json:"autostart,omitempty"`
 	// AutoUpdate: update installed addons by themselves (nil = on).
 	AutoUpdate *bool `json:"autoUpdate,omitempty"`
-	// AddonsInit: the very first start installed every catalog addon; from then on an addon
-	// the user removed stays removed.
+	// KnownAddons: catalog addons the user has seen in the window. A catalog addon not in
+	// it is shown as "new" (nil = nothing seen yet: the first catalog is the baseline).
+	KnownAddons []string `json:"knownAddons,omitempty"`
+	// AddonsInit: set by 0.7.0-0.7.1 after their first start (which installed everything); only
+	// read so that an updated launcher does not open its window like at a first start.
 	AddonsInit bool `json:"addonsInit,omitempty"`
 }
 

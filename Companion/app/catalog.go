@@ -155,6 +155,7 @@ type AddonStatus struct {
 	CatalogAddon
 	Installed string `json:"installed"` // installed TOC version ("" = none)
 	State     string `json:"state"`
+	New       bool   `json:"new"` // not installed and new in the catalog since the user last looked
 }
 
 func addonsDir(wow string) string { return findFolder(findFolder(wow, "Interface"), "AddOns") }
@@ -270,12 +271,21 @@ func (u *Updater) Remove(c *Catalog, name string) error {
 		return fmt.Errorf("Ordner gesperrt (WoW offen?): %w", err)
 	}
 	u.Log(fmt.Sprintf("%s entfernt", a.Name))
+	if strings.EqualFold(a.Name, "Questbond") {
+		// QuestbondData (written by the sync) is useless without Questbond.
+		if d, ok, dev, _ := localState(u.WoW, "QuestbondData"); ok && !dev {
+			if os.Rename(d, filepath.Join(tmp, "data")) == nil {
+				u.Log("QuestbondData entfernt")
+			}
+		}
+	}
 	return nil
 }
 
-// AutoUpdate updates installed addons with a newer catalog version. With installMissing
-// (very first start) it also installs every addon that is not there yet; later, an addon
-// the user removed stays removed. Returns "Name Version" of what it installed.
+// AutoUpdate updates installed addons with a newer catalog version. A missing addon is only
+// installed with installMissing (the explicit "-once -update" of the command line); the
+// launcher never installs a missing addon by itself, only after a click on "Install"
+// (exception: Takeover). Returns "Name Version" of what it installed.
 func (u *Updater) AutoUpdate(c *Catalog, installMissing bool) ([]string, error) {
 	var done []string
 	var firstErr error
@@ -293,4 +303,36 @@ func (u *Updater) AutoUpdate(c *Catalog, installMissing bool) ([]string, error) 
 		}
 	}
 	return done, firstErr
+}
+
+// Takeover is the only case in which the launcher installs an addon by itself: Questbond is
+// not installed, but its predecessor Hearthbound or GruppenStand is (ours, no developer
+// checkout). Whoever had it wants Questbond; the cleanup then removes the old addon. Returns
+// the old addon's name and the installed version ("" = nothing to do).
+func (u *Updater) Takeover(c *Catalog) (old, ver string, err error) {
+	if c.Find("Questbond") == nil || !IsWoWDir(u.WoW) {
+		return "", "", nil
+	}
+	if _, exists, _, _ := localState(u.WoW, "Questbond"); exists {
+		return "", "", nil
+	}
+	old = OldQuestbond(u.WoW)
+	if old == "" {
+		return "", "", nil
+	}
+	ver, err = u.Install(c, "Questbond")
+	if err == nil {
+		u.Log(fmt.Sprintf("Questbond ersetzt %s (Nachfolger, automatisch installiert)", old))
+	}
+	return old, ver, err
+}
+
+// QuestbondInstalled: the Questbond folder is there (also a developer checkout). Only then the
+// launcher syncs and writes QuestbondData.
+func QuestbondInstalled(wow string) bool {
+	if !IsWoWDir(wow) {
+		return false
+	}
+	_, exists, _, _ := localState(wow, "Questbond")
+	return exists
 }

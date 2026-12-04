@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -180,9 +181,17 @@ func (e *Engine) Fetch() (bool, error) {
 	return changed, err
 }
 
+// ErrNoQuestbond: the sync only runs while Questbond is installed (nothing to upload, and
+// QuestbondData would be written for nobody).
+var ErrNoQuestbond = errors.New("Questbond ist nicht installiert")
+
 // Cycle = upload, fetch (also learns server versions), upload again if the fetch showed the
 // server is behind (lost or not yet visible write), fetch once more if that uploaded.
 func (e *Engine) Cycle() error {
+	if !QuestbondInstalled(e.WoW) {
+		e.LastErr = ""
+		return ErrNoQuestbond
+	}
 	_, err1 := e.Upload()
 	_, err2 := e.Fetch()
 	if err2 == nil {

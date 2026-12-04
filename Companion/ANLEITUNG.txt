@@ -1,4 +1,4 @@
-Questbond Launcher 0.7.2 (Addons Questbond und TankList für WoW Forever)
+Questbond Launcher 0.7.3 (Addons Questbond und TankList für WoW Forever)
 Download: https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe
 
 DEUTSCH
@@ -6,34 +6,41 @@ DEUTSCH
    Warnt Windows („Unbekannter Herausgeber“): „Weitere Informationen“ → „Trotzdem ausführen“.
 2. Gruppencode eingeben (wer die Gruppe anlegt: „Neuen erzeugen“, Code nur an Freunde schicken).
    Findet der Launcher WoW nicht, wählst du einmal den Ordner _forever_ aus.
-3. Das Launcher-Fenster öffnet sich und installiert Questbond und TankList. WoW danach neu starten.
-   Im Fenster: Installieren, Aktualisieren, Entfernen, „Alle aktualisieren“, WoW-Ordner ändern,
-   Gruppencode und Abgleich. Der Launcher aktualisiert sich auch selbst („Jetzt neu starten“).
+3. Das Launcher-Fenster öffnet sich. Er installiert nichts von selbst: Klick bei Questbond (und
+   TankList, wenn du es willst) auf „Installieren“. WoW danach neu starten. Im Fenster außerdem:
+   Aktualisieren, Entfernen, „Alle aktualisieren“, WoW-Ordner ändern, Gruppencode und Abgleich.
+   Der Launcher aktualisiert sich auch selbst („Jetzt neu starten“).
 4. Fenster zu: er läuft weiter als Symbol (goldenes „!“) im Infobereich, startet mit Windows,
-   gleicht eure Quest-Stände ab und hält die Addons aktuell. Klick aufs Symbol öffnet das Fenster.
+   gleicht eure Quest-Stände ab (nur mit installiertem Questbond) und hält die installierten Addons
+   aktuell („Addons automatisch aktualisieren“). Neue Addons erscheinen im Fenster mit „Neu“ und
+   kommen erst nach einem Klick auf „Installieren“. Klick aufs Symbol öffnet das Fenster.
 5. Im Spiel jeden Freund eintragen: /qb add Vorname Nachname (z. B. /qb add Luigi Beton).
 6. Während des Spiels: Knopf „Jetzt synchronisieren“ im Questbond-Fenster oder im Tracker (oder
    /qb reload, nicht im Kampf). Der Bildschirm lädt kurz neu; deine Quests gehen hoch, die Stände
    der Freunde, die offline sind, kommen an. Wer gleichzeitig online ist, gleicht ohnehin live ab.
 
 Wer Hearthbound oder GruppenStand hatte: Den Launcher vor dem ersten Login mit Questbond starten.
-Er übernimmt Gruppencode und Gruppenliste, beendet die alte App und räumt ihre Ordner, Daten und den
-Autostart selbst weg. Nur die alte Hearthbound.exe / GruppenStand-App.exe selbst von Hand löschen.
+Er übernimmt Gruppencode und Gruppenliste, installiert Questbond als Ersatz für das alte Addon (der
+einzige Fall, in dem er selbst etwas installiert), beendet die alte App und räumt ihre Ordner, Daten
+und den Autostart selbst weg. Nur die alte Hearthbound.exe / GruppenStand-App.exe selbst von Hand löschen.
 
 ENGLISH
 1. Put QuestbondLauncher.exe anywhere and double-click it (nothing to unpack; "More info" → "Run anyway").
 2. Enter the group code (or "Neuen erzeugen" to create one; share it with friends only). Pick your
    _forever_ folder if the launcher cannot find WoW.
-3. The launcher window opens and installs Questbond and TankList. Restart WoW once. The window can
-   install, update and remove addons, change the WoW folder and the group code; the launcher also
-   updates itself ("Restart now").
+3. The launcher window opens. It installs nothing by itself: click "Install" on Questbond (and
+   TankList if you want it), then restart WoW once. The window can also update and remove addons,
+   change the WoW folder and the group code; the launcher also updates itself ("Restart now").
 4. Closing the window keeps it running as an icon (gold "!") in the notification area: it starts with
-   Windows, syncs your quest progress and keeps the addons up to date. Click the icon to open the window.
+   Windows, syncs your quest progress (only with Questbond installed) and keeps the installed addons
+   up to date. New addons show up marked "New" and are only installed when you click "Install".
+   Click the icon to open the window.
 5. In game, add each friend: /qb add First Surname.
 6. While playing: "Sync now" in the Questbond window or tracker (or /qb reload, not in combat). The
    screen reloads briefly; your quests go up and offline friends' states come in. Friends who are
    online at the same time sync live anyway.
 
 If you had Hearthbound or GruppenStand: start the launcher before your first login with Questbond.
-It takes over the group code and group list, ends the old app and removes its folders, data and
+It takes over the group code and group list, installs Questbond in place of the old addon (the only
+case in which it installs something by itself), ends the old app and removes its folders, data and
 autostart by itself. Only delete the old Hearthbound.exe / GruppenStand-App.exe by hand.

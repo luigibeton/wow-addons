@@ -29,6 +29,8 @@ jobs:
       - name: Go tests
         working-directory: Companion/app
         run: go test ./... && GOOS=windows go vet ./... # macOS: built with cgo in build-mac
+      - name: Launcher E2E (empty WoW folder: nothing installed until the click on Install)
+        run: Companion/test_launcher_e2e.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -71,9 +73,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: '${{ runner.temp }}/out/QuestbondLauncher.exe', if-no-files-found: error }
 
-  # Windows smoke test: the exe starts, installs the addons of the current release into a
-  # fake WoW folder and serves the launcher page; Edge (same engine as WebView2) takes
-  # screenshots in German and English.
+  # Windows smoke test: the exe starts with an empty fake WoW folder and the current release,
+  # installs nothing by itself, installs Questbond after a click on "Install" (API call) and
+  # serves the launcher page; Edge (same engine as WebView2) takes screenshots in German and English.
   screenshot-windows:
     needs: build-windows
     if: ${{ !failure() && !cancelled() }} # check-version is skipped on branch pushes
@@ -95,6 +97,16 @@ jobs:
           }
           $s | ConvertTo-Json -Depth 5
           if (-not $s.release) { throw "launcher did not load the catalog" }
+          if (Get-ChildItem "$wow\Interface\AddOns") { throw "addons installed without a click" }
+          Invoke-RestMethod -Method Post -Headers @{ 'X-Token' = 'shot' } -ContentType 'application/json' `
+            -Body '{"action":"install","name":"Questbond"}' http://127.0.0.1:8765/api/action
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep 1
+            $s = Invoke-RestMethod -Headers @{ 'X-Token' = 'shot' } http://127.0.0.1:8765/api/state
+            if ($s.questbond -and -not $s.busy) { break }
+          }
+          if (-not (Test-Path "$wow\Interface\AddOns\Questbond\Questbond.toc")) { throw "Questbond not installed after the click" }
+          if (Test-Path "$wow\Interface\AddOns\TankList") { throw "TankList installed without a click" }
           Get-ChildItem "$wow\Interface\AddOns"
           $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
           New-Item -ItemType Directory -Force shots | Out-Null

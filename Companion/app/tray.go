@@ -308,8 +308,8 @@ func (t *tray) onReady() {
 	t.mQ = systray.AddMenuItem("Beenden", "")
 	go t.clicks()
 	go t.loop()
-	if !t.config().AddonsInit {
-		t.openWindow() // first start: show what gets installed
+	if c := t.config(); c.KnownAddons == nil && !c.AddonsInit {
+		t.openWindow() // first start: the user picks the addons to install
 	}
 }
 
@@ -409,7 +409,7 @@ func (t *tray) loop() {
 			systray.Quit()
 		}
 	}()
-	t.checkUpdates(false) // first start: installs every addon of the catalog
+	t.checkUpdates(false) // updates installed addons only (Questbond replaces Hearthbound)
 	nextUpd := time.Now().Add(updateEvery)
 	e := t.newEngine()
 	next := t.cycle(e)
@@ -444,10 +444,17 @@ func (t *tray) loop() {
 }
 
 // cycle syncs once, updates the menu and returns when the next regular sync is due.
+// Without Questbond there is no sync; the window offers to install it.
 func (t *tray) cycle(e *Engine) time.Time {
 	err := e.Cycle()
 	next := time.Now().Add(t.every)
-	if err != nil {
+	noQB := errors.Is(err, ErrNoQuestbond)
+	if noQB {
+		if t.lastSum != "noqb" {
+			t.log.Printf("Questbond nicht installiert: kein Abgleich")
+			t.lastSum = "noqb"
+		}
+	} else if err != nil {
 		t.log.Printf("Abgleich fehlgeschlagen: %v", err)
 		next = time.Now().Add(min(t.every, time.Minute))
 	}
@@ -461,9 +468,9 @@ func (t *tray) cycle(e *Engine) time.Time {
 	}
 	t.mu.Lock()
 	t.status = SyncStatus{LastUp: e.LastUp, LastSync: e.LastSync, Own: append([]string(nil), e.Own...),
-		Friends: append([]string(nil), e.Friends...), Err: e.LastErr}
+		Friends: append([]string(nil), e.Friends...), Err: e.LastErr, NoQuestbond: noQB}
 	t.mu.Unlock()
-	t.render(e)
+	t.render(e, noQB)
 	return next
 }
 
@@ -492,7 +499,19 @@ func friendsLine(names []string) string {
 	return s + ")"
 }
 
-func (t *tray) render(e *Engine) {
+func (t *tray) render(e *Engine, noQB bool) {
+	if noQB {
+		t.mUp.Hide()
+		t.mFetch.Hide()
+		t.mErr.Hide()
+		t.mSync.Disable()
+		t.mFriends.SetTitle("Questbond installieren, um mit Freunden abzugleichen")
+		systray.SetTooltip("Questbond Launcher – Questbond nicht installiert")
+		return
+	}
+	t.mUp.Show()
+	t.mFetch.Show()
+	t.mSync.Enable()
 	t.mUp.SetTitle("Zuletzt hochgeladen: " + when(e.LastUp))
 	t.mFetch.SetTitle("Zuletzt geholt: " + when(e.LastSync))
 	t.mFriends.SetTitle(friendsLine(e.Friends))

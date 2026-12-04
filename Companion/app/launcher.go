@@ -31,6 +31,8 @@ type SyncStatus struct {
 	Own      []string  `json:"own"`
 	Friends  []string  `json:"friends"`
 	Err      string    `json:"err"`
+	// NoQuestbond: Questbond is not installed, so there is no sync.
+	NoQuestbond bool `json:"noQuestbond"`
 }
 
 // Host is what the launcher needs from the tray (tests use a fake).
@@ -66,6 +68,8 @@ type Launcher struct {
 	news     bool   // something was installed since the start: /reload in game
 	appReady string // downloaded app version, active after a restart
 	cleaned  []string
+	takeover string          // "Hearthbound" etc.: Questbond was installed as its successor
+	fresh    map[string]bool // catalog addons that are new since the last catalog the user saw
 
 	token string
 	url   string
@@ -89,8 +93,10 @@ func (l *Launcher) set(f func()) {
 	l.mu.Unlock()
 }
 
-// Check reads the newest release, updates addons if allowed and fetches a newer app.
-// Called at start, every 30 minutes and from the window. Returns what was installed.
+// Check reads the newest release, updates installed addons if allowed and fetches a newer
+// app. Called at start, every 30 minutes and from the window. It never installs a missing
+// addon, except Questbond as the successor of Hearthbound / GruppenStand (Takeover).
+// Returns what was installed.
 func (l *Launcher) Check() []string {
 	l.op.Lock()
 	defer l.op.Unlock()
@@ -107,16 +113,46 @@ func (l *Launcher) Check() []string {
 		l.set(func() { l.catErr, l.checked = err.Error(), time.Now() })
 		return nil
 	}
-	l.set(func() { l.cat, l.catErr, l.checked = c, "", time.Now() })
-	var done []string
 	cfg := l.host.Config()
-	if IsWoWDir(cfg.WoW) && (cfg.autoUpdate() || !cfg.AddonsInit) {
-		done, err = u.AutoUpdate(c, !cfg.AddonsInit)
-		if !cfg.AddonsInit && err == nil {
-			l.host.Update(func(c *Config) { c.AddonsInit = true })
+	l.set(func() {
+		l.cat, l.catErr, l.checked = c, "", time.Now()
+		if cfg.KnownAddons == nil {
+			return // first catalog: the baseline, nothing is "new"
 		}
-		l.installed(done, err)
+		for _, a := range c.Addons {
+			if !containsFold(cfg.KnownAddons, a.Name) {
+				if l.fresh == nil {
+					l.fresh = map[string]bool{}
+				}
+				l.fresh[strings.ToLower(a.Name)] = true
+			}
+		}
+	})
+	if cfg.KnownAddons == nil {
+		names := []string{}
+		for _, a := range c.Addons {
+			names = append(names, a.Name)
+		}
+		l.host.Update(func(c *Config) { c.KnownAddons = names })
 	}
+	var done []string
+	if IsWoWDir(cfg.WoW) {
+		if old, v, err := u.Takeover(c); old != "" {
+			if err != nil {
+				l.log("Questbond als Ersatz für " + old + ": " + err.Error())
+			} else {
+				done = append(done, "Questbond "+v)
+				l.set(func() { l.takeover = old })
+				l.host.SyncNow()
+			}
+		}
+	}
+	if IsWoWDir(cfg.WoW) && cfg.autoUpdate() {
+		upd, uerr := u.AutoUpdate(c, false)
+		done = append(done, upd...)
+		err = uerr
+	}
+	l.installed(done, err)
 	if v, err := u.DownloadApp(r); err != nil {
 		l.log("App-Update: " + err.Error())
 	} else if v != "" {
@@ -168,6 +204,9 @@ func (l *Launcher) addonOp(action, name string) {
 			l.installed(nil, err)
 		} else {
 			l.installed([]string{name + " " + v}, nil)
+			if strings.EqualFold(name, "Questbond") {
+				l.host.SyncNow() // the sync starts once Questbond is there
+			}
 		}
 	case "update-all":
 		done, err := u.AutoUpdate(c, false)
@@ -195,7 +234,9 @@ type launcherState struct {
 	Notice     string        `json:"notice"`
 	News       bool          `json:"news"`
 	AppReady   string        `json:"appReady"`
-	Cleaned    []string      `json:"cleaned"` // removed leftovers of Hearthbound / GruppenStand
+	Cleaned    []string      `json:"cleaned"`   // removed leftovers of Hearthbound / GruppenStand
+	Takeover   string        `json:"takeover"`  // Questbond installed by itself as successor of this addon
+	Questbond  bool          `json:"questbond"` // Questbond installed: the group sync runs
 	AutoUpdate bool          `json:"autoUpdate"`
 	Autostart  bool          `json:"autostart"`
 	Code       string        `json:"code"` // masked
@@ -215,8 +256,10 @@ func (l *Launcher) State() launcherState {
 	l.mu.Lock()
 	s := launcherState{Version: Version, WoW: cfg.WoW, WoWOk: IsWoWDir(cfg.WoW), Checked: l.checked,
 		CatErr: l.catErr, Busy: l.busy, Notice: l.notice, News: l.news, AppReady: l.appReady,
-		AutoUpdate: cfg.autoUpdate(), Code: maskCode(cfg.Code), Cleaned: append([]string{}, l.cleaned...)}
+		AutoUpdate: cfg.autoUpdate(), Code: maskCode(cfg.Code), Cleaned: append([]string{}, l.cleaned...),
+		Takeover: l.takeover, Questbond: QuestbondInstalled(cfg.WoW)}
 	c := l.cat
+	fresh := l.fresh
 	l.mu.Unlock()
 	s.Autostart = l.host.Autostart()
 	s.Sync = l.host.Sync()
@@ -230,8 +273,38 @@ func (l *Launcher) State() launcherState {
 				s.Addons = append(s.Addons, AddonStatus{CatalogAddon: a, State: StMissing})
 			}
 		}
+		for i := range s.Addons {
+			s.Addons[i].New = s.Addons[i].State == StMissing && fresh[strings.ToLower(s.Addons[i].Name)]
+		}
 	}
 	return s
+}
+
+// seen remembers the addons the window has shown, so they are not "new" at the next start
+// (in this run they keep the hint).
+func (l *Launcher) seen(addons []AddonStatus) {
+	cfg := l.host.Config()
+	if cfg.KnownAddons == nil {
+		return // the first check sets the baseline
+	}
+	var add []string
+	for _, a := range addons {
+		if !containsFold(cfg.KnownAddons, a.Name) {
+			add = append(add, a.Name)
+		}
+	}
+	if len(add) > 0 {
+		l.host.Update(func(c *Config) { c.KnownAddons = append(c.KnownAddons, add...) })
+	}
+}
+
+func containsFold(list []string, s string) bool {
+	for _, x := range list {
+		if strings.EqualFold(x, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // Handler: GET / (page, ?t=token), GET /api/state, POST /api/action {action, name, on}.
@@ -241,7 +314,9 @@ func (l *Launcher) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(l.State())
+		st := l.State()
+		l.seen(st.Addons)
+		_ = json.NewEncoder(w).Encode(st)
 	})
 	mux.HandleFunc("/api/action", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -319,6 +394,8 @@ func (l *Launcher) action(action, name string, on bool) error {
 		l.set(func() { l.notice = "" })
 	case "dismiss-cleaned":
 		l.set(func() { l.cleaned = nil })
+	case "dismiss-takeover":
+		l.set(func() { l.takeover = "" })
 	default:
 		return fmt.Errorf("unbekannte Aktion %q", action)
 	}
