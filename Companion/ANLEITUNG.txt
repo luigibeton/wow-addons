@@ -12,8 +12,9 @@ DEUTSCH
    Der Launcher aktualisiert sich auch selbst („Jetzt neu starten“).
 4. Fenster zu: er läuft weiter als Symbol (goldenes „!“) im Infobereich, startet mit Windows,
    gleicht eure Quest-Stände ab (nur mit installiertem Questbond) und hält die installierten Addons
-   aktuell („Addons automatisch aktualisieren“). Neue Addons erscheinen im Fenster mit „Neu“ und
-   kommen erst nach einem Klick auf „Installieren“. Klick aufs Symbol öffnet das Fenster.
+   aktuell („Addons automatisch aktualisieren“). Neue Addons erscheinen von selbst im Fenster mit
+   „Neu“ (Prüfung alle 5 Minuten und beim Öffnen des Fensters, dazu einmal eine Benachrichtigung)
+   und kommen erst nach einem Klick auf „Installieren“. Klick aufs Symbol öffnet das Fenster.
 5. Im Spiel jeden Freund eintragen: /qb add Vorname Nachname (z. B. /qb add Luigi Beton).
 6. Während des Spiels: Knopf „Jetzt synchronisieren“ im Questbond-Fenster oder im Tracker (oder
    /qb reload, nicht im Kampf). Der Bildschirm lädt kurz neu; deine Quests gehen hoch, die Stände
@@ -37,7 +38,8 @@ ENGLISH
    and remove addons, change the WoW folder and the group code; the launcher also updates itself ("Restart now").
 4. Closing the window keeps it running as an icon (gold "!") in the notification area: it starts with
    Windows, syncs your quest progress (only with Questbond installed) and keeps the installed addons
-   up to date. New addons show up marked "New" and are only installed when you click "Install".
+   up to date. New addons show up by themselves marked "New" (checked every 5 minutes and when the
+   window opens, plus one notification) and are only installed when you click "Install".
    Click the icon to open the window.
 5. In game, add each friend: /qb add First Surname.
 6. While playing: "Sync now" in the Questbond window or tracker (or /qb reload, not in combat). The

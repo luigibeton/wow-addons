@@ -70,6 +70,8 @@ type Launcher struct {
 	cleaned  []string
 	takeover string          // "Hearthbound" etc.: Questbond was installed as its successor
 	fresh    map[string]bool // catalog addons that are new since the last catalog the user saw
+	relCache *ReleaseCache   // ETag of the releases API (Refresh every 5 minutes)
+	lastRef  time.Time       // last catalog refresh (throttles the refresh on opening the window)
 
 	token string
 	url   string
@@ -78,12 +80,13 @@ type Launcher struct {
 func NewLauncher(host Host, api, exe string, log func(string)) *Launcher {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
-	return &Launcher{host: host, api: api, exe: exe, log: log, token: hex.EncodeToString(b)}
+	return &Launcher{host: host, api: api, exe: exe, log: log, token: hex.EncodeToString(b), relCache: &ReleaseCache{}}
 }
 
 func (l *Launcher) updater() *Updater {
 	u := NewUpdater(l.api, l.host.Config().WoW, l.exe)
 	u.Log = l.log
+	u.Cache = l.relCache
 	return u
 }
 
@@ -103,38 +106,14 @@ func (l *Launcher) Check() []string {
 	l.set(func() { l.busy = "*" })
 	defer l.set(func() { l.busy = "" })
 	u := l.updater()
-	r, err := u.Latest()
-	var c *Catalog
-	if err == nil {
-		c, err = u.Catalog(r)
-	}
+	r, c, err := l.loadCatalog(u)
 	if err != nil {
 		l.log("Update-Prüfung: " + err.Error())
 		l.set(func() { l.catErr, l.checked = err.Error(), time.Now() })
 		return nil
 	}
+	l.applyCatalog(c)
 	cfg := l.host.Config()
-	l.set(func() {
-		l.cat, l.catErr, l.checked = c, "", time.Now()
-		if cfg.KnownAddons == nil {
-			return // first catalog: the baseline, nothing is "new"
-		}
-		for _, a := range c.Addons {
-			if !containsFold(cfg.KnownAddons, a.Name) {
-				if l.fresh == nil {
-					l.fresh = map[string]bool{}
-				}
-				l.fresh[strings.ToLower(a.Name)] = true
-			}
-		}
-	})
-	if cfg.KnownAddons == nil {
-		names := []string{}
-		for _, a := range c.Addons {
-			names = append(names, a.Name)
-		}
-		l.host.Update(func(c *Config) { c.KnownAddons = names })
-	}
 	var done []string
 	if IsWoWDir(cfg.WoW) {
 		if old, v, err := u.Takeover(c); old != "" {
@@ -163,6 +142,97 @@ func (l *Launcher) Check() []string {
 		}
 	}
 	return done
+}
+
+// loadCatalog reads the newest release and its catalog; an unchanged release (304) keeps the
+// catalog already loaded without downloading addons.json again.
+func (l *Launcher) loadCatalog(u *Updater) (*Release, *Catalog, error) {
+	r, err := u.Latest()
+	if err != nil {
+		return nil, nil, err
+	}
+	if cur := l.catalog(); cur != nil && cur.rel == r {
+		return r, cur, nil
+	}
+	c, err := u.Catalog(r)
+	return r, c, err
+}
+
+// applyCatalog shows a catalog: addons not seen before are marked "new" at once, and each new
+// addon is announced once with a notification ("Neues Addon verfügbar: Tavern Hold'em"). The
+// very first catalog is the baseline: nothing is new.
+func (l *Launcher) applyCatalog(c *Catalog) {
+	cfg := l.host.Config()
+	var announce []string
+	l.set(func() {
+		l.cat, l.catErr, l.checked, l.lastRef = c, "", time.Now(), time.Now()
+		if cfg.KnownAddons == nil {
+			return
+		}
+		for _, a := range c.Addons {
+			if !containsFold(cfg.KnownAddons, a.Name) {
+				if l.fresh == nil {
+					l.fresh = map[string]bool{}
+				}
+				l.fresh[strings.ToLower(a.Name)] = true
+				if !containsFold(cfg.AnnouncedAddons, a.Name) {
+					announce = append(announce, a.Name)
+				}
+			}
+		}
+	})
+	if cfg.KnownAddons == nil {
+		names := []string{}
+		for _, a := range c.Addons {
+			names = append(names, a.Name)
+		}
+		l.host.Update(func(c *Config) { c.KnownAddons = names })
+		return
+	}
+	if len(announce) == 0 {
+		return
+	}
+	l.host.Update(func(c *Config) { c.AnnouncedAddons = append(c.AnnouncedAddons, announce...) })
+	// Only addons that are not installed yet are worth a notification.
+	var titles []string
+	for _, s := range c.Status(cfg.WoW) {
+		if s.State == StMissing && containsFold(announce, s.Name) {
+			titles = append(titles, s.Title)
+		}
+	}
+	if len(titles) > 0 {
+		l.log("Neues Addon im Katalog: " + strings.Join(titles, ", "))
+		l.host.Notify("Neues Addon verfügbar / new addon available: " + strings.Join(titles, ", "))
+	}
+}
+
+// Refresh fetches the catalog only (no installs, no app update): at start via Check, every
+// 5 minutes and when the window opens. Skipped while an addon operation or Check runs.
+func (l *Launcher) Refresh() {
+	if !l.op.TryLock() {
+		return
+	}
+	defer l.op.Unlock()
+	_, c, err := l.loadCatalog(l.updater())
+	if err != nil {
+		l.log("Katalog: " + err.Error())
+		l.set(func() { l.catErr, l.checked, l.lastRef = err.Error(), time.Now(), time.Now() })
+		return
+	}
+	l.applyCatalog(c)
+}
+
+// RefreshSoon starts a Refresh in the background unless one ran in the last 20 seconds.
+func (l *Launcher) RefreshSoon() {
+	l.mu.Lock()
+	due := time.Since(l.lastRef) >= 20*time.Second
+	if due {
+		l.lastRef = time.Now()
+	}
+	l.mu.Unlock()
+	if due {
+		go l.Refresh()
+	}
 }
 
 func (l *Launcher) installed(done []string, err error) {
@@ -353,6 +423,9 @@ func (l *Launcher) Handler() http.Handler {
 		if r.URL.Path == "/" && r.URL.Query().Get("t") != l.token {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
+		}
+		if r.URL.Path == "/" {
+			l.RefreshSoon() // the window opens: show new addons without "Check for updates"
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'")

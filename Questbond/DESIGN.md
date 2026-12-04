@@ -662,3 +662,26 @@ App-Weg (Freunde, die offline sind).
   Abschnitte Stormwind/Westfall, Chatzeile einmal), `test_sim.lua` (+11: Westfall → Stormwind mit
   Abschnitten, Chatzeile genau einmal, Tooltip, Abschlusstext als Client-Quelle, Client-Markierung
   gewinnt mit Warnung, abgegebene Quest verschwindet).
+
+## 14. Katalog sofort aktuell (Launcher 0.8.1)
+- Owner: „Der Launcher soll automatisch die Addons halt zeigen.“ Bisher holte der Launcher den
+  Katalog (`addons.json` des neuesten Releases) nur beim Start, alle 30 min und per „Nach Updates
+  suchen“.
+- **Neu:** `Launcher.Refresh()` holt nur den Katalog (keine Installation, kein App-Update) alle
+  5 min (`catalogEvery`, tray.go) und beim Öffnen des Fensters (`GET /`, höchstens alle 20 s,
+  `RefreshSoon`); beim Start weiterhin über `Check`. Das Selbst-Update bleibt bei `Check` (Start,
+  30 min, Knopf).
+- **Frische:** Der Launcher fragt die GitHub-API (`/releases/latest`), nicht den CDN-Link
+  `releases/latest/download/…`; jede Anfrage trägt `Cache-Control: no-cache` und `If-None-Match`
+  (ETag, `ReleaseCache` in update.go). Ein unverändertes Release antwortet mit 304: zählt nicht
+  gegen das API-Limit (60/h ohne Anmeldung), `SHA256SUMS` und `addons.json` werden nicht neu geladen.
+  Die Dateien eines Tags (`releases/download/<tag>/…`) ändern sich nie, dort ist Cache egal.
+- **Neu-Markierung und Benachrichtigung** (`applyCatalog`): Addons, die nicht in `KnownAddons`
+  stehen, sind sofort „Neu“. Jedes davon wird einmal per Infobereich gemeldet („Neues Addon
+  verfügbar / new addon available: Tavern Hold'em“), gemerkt in `AnnouncedAddons` (überlebt den
+  Neustart); nur wenn es noch nicht installiert ist. Der erste Katalog überhaupt bleibt die
+  Grundlinie (nichts ist neu, keine Meldung).
+- **Tests** (`catalog_test.go`): `TestLatestUsesETag` (no-cache, 304 gibt dasselbe Release,
+  neues Tag wird geholt), `TestLauncherRefreshShowsNewAddon` (304 ohne Katalog-Download, neues
+  Addon nach Refresh „Neu“, nicht installiert, genau eine Meldung auch nach Neustart),
+  `TestLauncherWindowOpenRefreshes` (Fenster öffnen holt den Katalog, gedrosselt).

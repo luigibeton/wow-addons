@@ -35,6 +35,8 @@ type Config struct {
 	// KnownAddons: catalog addons the user has seen in the window. A catalog addon not in
 	// it is shown as "new" (nil = nothing seen yet: the first catalog is the baseline).
 	KnownAddons []string `json:"knownAddons,omitempty"`
+	// AnnouncedAddons: new catalog addons already announced with a notification (once each).
+	AnnouncedAddons []string `json:"announcedAddons,omitempty"`
 	// AddonsInit: set by 0.7.0-0.7.1 after their first start (which installed everything); only
 	// read so that an updated launcher does not open its window like at a first start.
 	AddonsInit bool `json:"addonsInit,omitempty"`

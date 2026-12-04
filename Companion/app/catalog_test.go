@@ -203,6 +203,7 @@ type fakeHost struct {
 	cfg   Config
 	auto  bool
 	syncs int
+	notes []string
 }
 
 func (h *fakeHost) Config() Config           { return h.cfg }
@@ -218,7 +219,7 @@ func (h *fakeHost) SetAutostart(on bool) error { h.auto = on; return nil }
 func (h *fakeHost) Autostart() bool            { return h.auto }
 func (h *fakeHost) OpenLog()                   {}
 func (h *fakeHost) Restart()                   {}
-func (h *fakeHost) Notify(string)              {}
+func (h *fakeHost) Notify(msg string)          { h.notes = append(h.notes, msg) }
 
 func TestLauncherAPI(t *testing.T) {
 	wow, addons := mkWoW(t)
@@ -467,4 +468,99 @@ func waitFor(t *testing.T, ok func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("timeout")
+}
+
+// The releases API is asked with no-cache and If-None-Match; an unchanged release (304) gives
+// the cached release back without downloading SHA256SUMS again.
+func TestLatestUsesETag(t *testing.T) {
+	f, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0")}, map[string]string{"Questbond": "0.7.0"})
+	u := NewUpdater(ts.URL+"/latest", "", "")
+	u.Cache = &ReleaseCache{}
+	r1, err := u.Latest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := u.Latest()
+	if err != nil || r2 != r1 || f.hits["304"] != 1 || f.hits["/dl/SHA256SUMS"] != 1 || f.hits["no-cache"] != 1 {
+		t.Fatalf("%v %v %v", err, r2 == r1, f.hits)
+	}
+	f.tag = "v0.7.1"
+	r3, err := u.Latest()
+	if err != nil || r3 == r1 || r3.Tag != "v0.7.1" || f.hits["/dl/SHA256SUMS"] != 2 {
+		t.Fatalf("new release not fetched: %v %v", err, f.hits)
+	}
+}
+
+// A new addon in the catalog shows up as "new" after the next Refresh (every 5 minutes, or
+// when the window opens), without "Check for updates", and is announced exactly once.
+func TestLauncherRefreshShowsNewAddon(t *testing.T) {
+	wow, _ := mkWoW(t)
+	f, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0")}, map[string]string{"Questbond": "0.7.0"})
+	off := false
+	h := &fakeHost{cfg: Config{WoW: wow, Code: "GS-ABCD-EFGH-IJKL", AutoUpdate: &off, KnownAddons: []string{"Questbond"}}}
+	l := NewLauncher(h, ts.URL+"/latest", "", func(string) {})
+	l.Check()
+	if len(l.State().Addons) != 1 || len(h.notes) != 0 {
+		t.Fatalf("%+v %v", l.State().Addons, h.notes)
+	}
+	catalogHits := f.hits["/dl/addons.json"]
+	l.Refresh() // unchanged release: 304, catalog not downloaded again
+	if f.hits["/dl/addons.json"] != catalogHits || f.hits["304"] != 1 {
+		t.Fatalf("unchanged release downloaded again: %v", f.hits)
+	}
+
+	// New release with Tavern Hold'em.
+	f.tag = "v0.8.0"
+	f.files["TavernHoldem.zip"] = addonZip("TavernHoldem", "0.1.0")
+	withCatalog(f, map[string]string{"Questbond": "0.7.0", "TavernHoldem": "0.1.0"})
+	l.Refresh()
+	st := l.State()
+	var th *AddonStatus
+	for i := range st.Addons {
+		if st.Addons[i].Name == "TavernHoldem" {
+			th = &st.Addons[i]
+		}
+	}
+	if st.Release != "v0.8.0" || th == nil || !th.New || th.State != StMissing {
+		t.Fatalf("new addon not shown: %+v", st)
+	}
+	if len(h.notes) != 1 || !strings.Contains(h.notes[0], "TavernHoldem") {
+		t.Fatalf("notification: %v", h.notes)
+	}
+	if _, err := os.Stat(filepath.Join(wow, "Interface", "AddOns", "TavernHoldem")); err == nil {
+		t.Fatal("installed without a click")
+	}
+	l.Refresh()
+	l.Check()
+	if len(h.notes) != 1 {
+		t.Fatalf("announced twice: %v", h.notes)
+	}
+	// Next start of the launcher: still "new" until seen, but no second notification.
+	l2 := NewLauncher(h, ts.URL+"/latest", "", func(string) {})
+	l2.Check()
+	if len(h.notes) != 1 || !containsFold(h.cfg.AnnouncedAddons, "TavernHoldem") {
+		t.Fatalf("announced again after restart: %v", h.notes)
+	}
+}
+
+// Opening the window (GET /) fetches the catalog in the background.
+func TestLauncherWindowOpenRefreshes(t *testing.T) {
+	wow, _ := mkWoW(t)
+	f, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0")}, map[string]string{"Questbond": "0.7.0"})
+	h := &fakeHost{cfg: Config{WoW: wow, Code: "GS-ABCD-EFGH-IJKL", KnownAddons: []string{"Questbond"}}}
+	l := NewLauncher(h, ts.URL+"/latest", "", func(string) {})
+	srv := httptest.NewServer(l.Handler())
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/?t=" + l.token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitFor(t, func() bool { return l.State().Release == "v0.7.0" })
+	resp, _ = http.Get(srv.URL + "/?t=" + l.token) // within 20 s: no second request
+	resp.Body.Close()
+	time.Sleep(100 * time.Millisecond)
+	if f.hits["/latest"] != 1 {
+		t.Fatalf("window refresh not throttled: %v", f.hits)
+	}
 }

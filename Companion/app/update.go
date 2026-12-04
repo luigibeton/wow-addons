@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -57,11 +58,22 @@ func (r *Release) asset(name string) *Asset {
 func (r *Release) Version() string { return strings.TrimPrefix(r.Tag, "v") }
 
 type Updater struct {
-	API  string
-	HTTP *http.Client
-	WoW  string
-	Exe  string // path of the running app (self-update); "" = no self-update
-	Log  func(string)
+	API   string
+	HTTP  *http.Client
+	WoW   string
+	Exe   string // path of the running app (self-update); "" = no self-update
+	Log   func(string)
+	Cache *ReleaseCache // optional: conditional requests for Latest
+}
+
+// ReleaseCache remembers the last answer of the releases API with its ETag. The launcher asks
+// every 5 minutes; GitHub answers an unchanged release with 304, which does not count against
+// the API limit (60 requests per hour without login) and needs no new SHA256SUMS download.
+// Every request also carries "Cache-Control: no-cache", so a new release shows up at once.
+type ReleaseCache struct {
+	mu   sync.Mutex
+	etag string
+	rel  *Release
 }
 
 func NewUpdater(api, wow, exe string) *Updater {
@@ -97,11 +109,42 @@ func (u *Updater) get(url string, limit int64) ([]byte, error) {
 	return b, nil
 }
 
-// Latest fetches the newest release and its SHA256SUMS.
+// Latest fetches the newest release and its SHA256SUMS. With a Cache an unchanged release
+// (HTTP 304) returns the cached *Release itself, so callers can compare pointers.
 func (u *Updater) Latest() (*Release, error) {
-	b, err := u.get(u.API, 4<<20)
+	req, err := http.NewRequest("GET", u.API, nil)
 	if err != nil {
 		return nil, err
+	}
+	req.Header.Set("User-Agent", "Questbond-Launcher/"+Version)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Cache-Control", "no-cache")
+	var cached *Release
+	if u.Cache != nil {
+		u.Cache.mu.Lock()
+		if u.Cache.rel != nil && u.Cache.etag != "" {
+			cached = u.Cache.rel
+			req.Header.Set("If-None-Match", u.Cache.etag)
+		}
+		u.Cache.mu.Unlock()
+	}
+	resp, err := u.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified && cached != nil {
+		return cached, nil
+	}
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("%s: HTTP %d", path.Base(u.API), resp.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > 4<<20 {
+		return nil, fmt.Errorf("%s: zu groß (too large)", path.Base(u.API))
 	}
 	var r Release
 	if err := json.Unmarshal(b, &r); err != nil {
@@ -116,6 +159,11 @@ func (u *Updater) Latest() (*Release, error) {
 		return nil, err
 	}
 	r.sums = ParseSums(sb)
+	if u.Cache != nil {
+		u.Cache.mu.Lock()
+		u.Cache.etag, u.Cache.rel = resp.Header.Get("ETag"), &r
+		u.Cache.mu.Unlock()
+	}
 	return &r, nil
 }
 

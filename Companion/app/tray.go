@@ -368,6 +368,10 @@ func (t *tray) newEngine() *Engine {
 
 const updateEvery = 30 * time.Minute
 
+// catalogEvery: how often the catalog alone is fetched, so new addons appear in the window
+// (marked "new", one notification) without a click on "Check for updates".
+const catalogEvery = 5 * time.Minute
+
 // cleanupOld removes what is left of Hearthbound / GruppenStand (cleanup.go) and tells the
 // window. The old exe stays where it is; the window says so.
 func (t *tray) cleanupOld() {
@@ -416,8 +420,12 @@ func (t *tray) loop() {
 	t.cleanupOld() // after the first sync: the SavedVariables have been taken over
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
+	catTick := time.NewTicker(catalogEvery)
+	defer catTick.Stop()
 	for {
 		select {
+		case <-catTick.C:
+			t.launcher.Refresh()
 		case <-t.syncNow:
 			next = t.cycle(e)
 		case <-t.updNow:

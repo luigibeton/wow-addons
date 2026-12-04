@@ -29,6 +29,17 @@ func (f *fakeRelease) server(t *testing.T) *httptest.Server {
 	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.hits[r.URL.Path]++
 		if r.URL.Path == "/latest" {
+			// ETag like GitHub: changes with the release; a matching If-None-Match gets 304.
+			etag := fmt.Sprintf(`"%s-%d"`, f.tag, len(f.files))
+			if r.Header.Get("If-None-Match") == etag {
+				f.hits["304"]++
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			if r.Header.Get("Cache-Control") == "no-cache" {
+				f.hits["no-cache"]++
+			}
+			w.Header().Set("ETag", etag)
 			rel := Release{Tag: f.tag}
 			for n := range f.files {
 				rel.Assets = append(rel.Assets, Asset{Name: n, URL: ts.URL + "/dl/" + n})
