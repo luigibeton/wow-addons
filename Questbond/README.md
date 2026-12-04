@@ -8,6 +8,9 @@ where everyone is, and what you can still catch up on together. Works with or wi
 ## Features
 - Group window: your friends' characters with level, zone, last seen and quest progress.
 - Zone tracker: quests of your current zone that everyone else has done, but you have not.
+  On top, from your own quest log: **Turn in here** (turn-in or an open objective in this zone,
+  finished quests first) and **Turn in elsewhere** (e.g. a quest listed under Westfall that you
+  turn in in Stormwind). Entering the turn-in zone of a finished quest prints one chat line.
 - Exchange in game through addon messages while you play at the same time.
 
 ## Usage
@@ -35,6 +38,9 @@ wer, was holt man gemeinsam nach. Läuft mit und ohne Questie.
 ### Funktionen
 - Gruppenfenster: Charaktere deiner Freunde mit Stufe, Zone, zuletzt gesehen und Quest-Stand.
 - Zonen-Tracker: Quests der aktuellen Zone, die alle anderen haben und du nicht.
+  Oben aus deinem eigenen Questlog: **Hier abgeben** (Abgabe oder ein offenes Ziel in dieser
+  Zone, fertige zuerst) und **Abgabe woanders** (z. B. eine Quest unter Westfall, die du in
+  Stormwind abgibst). Betrittst du die Abgabezone einer fertigen Quest, kommt einmal eine Chatzeile.
 - Abgleich im Spiel über Addon-Nachrichten, solange ihr gleichzeitig spielt.
 
 ### Bedienung

@@ -257,3 +257,181 @@ function Q.OpenInQuestie(area)
   end
   return false
 end
+
+-------------------------------------------------------------------------------------------
+-- Turn-in places and objective zones of the quests in my log ("Hier abgeben").
+-- Client first: map pins of the finished quest (C_QuestLog.GetQuestsOnMap) and the NPC named
+-- in GetQuestLogCompletionText; then QuestieDB (finishedBy -> NpcDB/ObjectDB zoneID).
+-- C_QuestLog.GetNextWaypoint is not used for the turn-in: it is a route and may point to a
+-- neighbouring zone on the way (Questie notes the same in QuestieCompat.GetQuestUiMapID).
+-------------------------------------------------------------------------------------------
+local function questieDBs()
+  if not Q.HasQuestie() then return nil end
+  return rawget(_G, "NpcDB"), rawget(_G, "ObjectDB"), rawget(_G, "ItemDB")
+end
+
+-- Name and main zone (Questie area ID) of an NPC or object.
+local function place(db, id)
+  if not db or not id then return nil end
+  local name = db.name and safe(db.name, id)
+  local area = db.zoneID and safe(db.zoneID, id)
+  if type(area) ~= "number" or area <= 0 then
+    area = nil
+    local spawns = db.spawns and safe(db.spawns, id)
+    if type(spawns) == "table" then
+      for a in pairs(spawns) do if type(a) == "number" and a > 0 and (not area or a < area) then area = a end end
+    end
+  end
+  return (open(name) and name ~= "") and name or nil, area
+end
+
+-- QuestieDB's starter/finisher: {npc=, zone=, area=, names={...}} or nil.
+local function personDB(field, id)
+  local npcDB, objDB = questieDBs()
+  if not npcDB then return nil end
+  local t = safe(QDB[field], id)
+  if type(t) ~= "table" then return nil end
+  local first, names = nil, {}
+  for g, db in ipairs({npcDB, objDB}) do
+    for _, eid in ipairs(type(t[g]) == "table" and t[g] or {}) do
+      local name, area = place(db, eid)
+      if name then
+        names[#names + 1] = name
+        if not first or (not first.area and area) then first = {npc = name, area = area} end
+      end
+    end
+  end
+  if not first then return nil end
+  first.zone, first.names = Q.AreaName(first.area), names
+  return first
+end
+local personCache = {finishedBy = {}, startedBy = {}}
+local function cachedPerson(field, id)
+  local c = personCache[field]
+  if c[id] == nil then c[id] = personDB(field, id) or false end
+  return c[id] or nil
+end
+function Q.FinisherDB(id) return cachedPerson("finishedBy", id) end
+function Q.StarterDB(id) return cachedPerson("startedBy", id) end
+
+-- Questie area IDs of a quest's objectives (creatures, objects, item sources, trigger).
+local areaCache = {}
+function Q.ObjectiveAreasDB(id)
+  if areaCache[id] then return areaCache[id] end
+  local npcDB, objDB, itemDB = questieDBs()
+  local areas = {}
+  if not npcDB then return areas end
+  areaCache[id] = areas
+  local function addSpawns(db, eid)
+    local spawns = db and db.spawns and safe(db.spawns, eid)
+    if type(spawns) == "table" then for a in pairs(spawns) do if type(a) == "number" and a > 0 then areas[a] = true end end end
+  end
+  local obj = safe(QDB.objectives, id)
+  if type(obj) == "table" then
+    for _, o in ipairs(type(obj[1]) == "table" and obj[1] or {}) do addSpawns(npcDB, type(o) == "table" and o[1]) end
+    for _, o in ipairs(type(obj[2]) == "table" and obj[2] or {}) do addSpawns(objDB, type(o) == "table" and o[1]) end
+    for _, o in ipairs(type(obj[3]) == "table" and obj[3] or {}) do
+      local item = type(o) == "table" and o[1]
+      if item and itemDB then
+        for _, n in ipairs(itemDB.npcDrops and safe(itemDB.npcDrops, item) or {}) do addSpawns(npcDB, n) end
+        for _, n in ipairs(itemDB.objectDrops and safe(itemDB.objectDrops, item) or {}) do addSpawns(objDB, n) end
+      end
+    end
+  end
+  local trig = QDB.triggerEnd and safe(QDB.triggerEnd, id)
+  if type(trig) == "table" and type(trig[2]) == "table" then
+    for a in pairs(trig[2]) do if type(a) == "number" and a > 0 then areas[a] = true end end
+  end
+  return areas
+end
+
+-- Quest log: list of {id=, index=, header=, complete=} in log order.
+function Q.LogDetails()
+  local out, header = {}, nil
+  local CQ = C_QuestLog
+  local function done(id, flag)
+    if CQ and CQ.ReadyForTurnIn then local v = CQ.ReadyForTurnIn(id); if open(v) and v then return true end end
+    if CQ and CQ.IsComplete then local v = CQ.IsComplete(id); if open(v) and v then return true end end
+    return flag == true or flag == 1
+  end
+  if CQ and CQ.GetNumQuestLogEntries and CQ.GetInfo then
+    for i = 1, CQ.GetNumQuestLogEntries() do
+      local info = CQ.GetInfo(i)
+      if info and info.isHeader then header = open(info.title) and info.title or nil
+      elseif info and open(info.questID) and info.questID > 0 then
+        out[#out + 1] = {id = info.questID, index = i, header = header, complete = done(info.questID, info.isComplete)}
+      end
+    end
+  elseif GetNumQuestLogEntries and GetQuestLogTitle then
+    for i = 1, GetNumQuestLogEntries() do
+      local title, _, _, isHeader, _, isComplete, _, id = GetQuestLogTitle(i)
+      if isHeader then header = open(title) and title or nil
+      elseif open(id) and id and id > 0 then
+        out[#out + 1] = {id = id, index = i, header = header, complete = done(id, isComplete)}
+      end
+    end
+  end
+  return out
+end
+
+local function uiMapForArea(area)
+  if not area then return nil end
+  local zdb = questieModule("ZoneDB")
+  if zdb and zdb.GetUiMapIdByAreaId then
+    local ok, m = pcall(zdb.GetUiMapIdByAreaId, zdb, area)
+    if ok and type(m) == "number" and m > 0 then return m end
+  end
+end
+
+local function onMap(id, map)
+  if not map or not (C_QuestLog and C_QuestLog.GetQuestsOnMap) then return false end
+  local ok, pins = pcall(C_QuestLog.GetQuestsOnMap, map)
+  if not ok or not open(pins) or type(pins) ~= "table" then return false end
+  for _, p in ipairs(pins) do if type(p) == "table" and open(p.questID) and p.questID == id then return true end end
+  return false
+end
+
+-- Client's statement about the turn-in of a finished quest: {npc=, zone=} or nil.
+local function turnInClient(e, db, curMap)
+  if not e.complete then return nil end
+  local t = {}
+  local dbMap = db and uiMapForArea(db.area)
+  if dbMap and onMap(e.id, dbMap) then t.zone = Q.MapName(dbMap)
+  elseif curMap and curMap ~= dbMap and onMap(e.id, curMap) then t.zone = Q.MapName(curMap) end
+  if GetQuestLogCompletionText and db and db.names then
+    local ok, text = pcall(GetQuestLogCompletionText, e.index)
+    if ok and open(text) then t.npc = ns.Core.NameInText(text, db.names) end
+  end
+  if t.zone or t.npc then return t end
+end
+
+-- Turn-in info for every quest in my log plus the sections for the zone I am in.
+-- here = {area=, name=, map=} (Questie area ID, zone name, uiMapID). Returns entries
+-- {id=, complete=, listed=, ti=, objHere=, start=} (see Core.TurnIn / Core.TurnInSections).
+function Q.LogTurnIns(here)
+  local list = {}
+  here = here or {}
+  for _, e in ipairs(Q.LogDetails()) do
+    local db = Q.FinisherDB(e.id)
+    local qi = Q.Info(e.id)
+    local listed = e.header or (qi and qi.zone ~= 0 and Q.ZoneLabel(qi.zone)) or nil
+    local client = turnInClient(e, db, here.map)
+    local ti = ns.Core.TurnIn(client, db, listed)
+    if ti then
+      -- The area ID belongs to QuestieDB's zone; drop it when the client named another zone.
+      ti.area = (not ti.conflict and db) and db.area or nil
+    end
+    local objHere = false
+    if not e.complete then
+      objHere = onMap(e.id, here.map)
+      if not objHere and here.area then objHere = Q.ObjectiveAreasDB(e.id)[here.area] or false end
+    end
+    list[#list + 1] = {id = e.id, complete = e.complete, listed = listed, ti = ti, objHere = objHere}
+  end
+  return list
+end
+
+-- Turn-in of one quest in my log (tooltips, quest window), nil if unknown or not in the log.
+function Q.TurnInFor(id, entries)
+  for _, e in ipairs(entries or Q.LogTurnIns(nil)) do if e.id == id then return e.ti end end
+end

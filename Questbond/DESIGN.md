@@ -1,6 +1,6 @@
 # Questbond – Design
 
-Stand 04.12.2026, Version 0.5.0 (Zonen-Tracker, Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
+Stand 05.12.2026, Version 0.7.0 (Abgabeort und „Hier abgeben“, Abschnitt 13); 0.5.0 Zonen-Tracker (Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
 sehen, wer welche Quest schon hat, wo der andere steht, was man aufholen muss und was man
 gemeinsam nachholen kann. Optional mit Questie.
 
@@ -611,3 +611,54 @@ App-Weg (Freunde, die offline sind).
   nicht im Kampf, 30-min-Abstand), `test_sim.lua` (+10: Sperre im Kampf, Kampfbeginn, Reload
   außerhalb mit frischem Stand, `/qb reload` mit `ReloadUI`, Erinnerung nach 15 min genau einmal,
   ohne App keine, deutsche Texte).
+
+## 13. Abgabeort und „Hier abgeben“ (Addon 0.7.0)
+
+### 13.1 Befund „Detonation at a Distance“
+- Owner (05.12.): Die Quest wird „zum Abgeben in Westfall angezeigt“, abgegeben wird sie in
+  Stormwind; Questie zeigt sie auch unter Westfall.
+- Es sind zwei Forever-Quests (Patch 1.60.1) mit gleichem Namen, beide Allianz, Stufe 16, ab 9:
+  **92750** Sprite Jumpsprocket → Jasper Fel, **92751** Jasper Fel → Sprite Jumpsprocket.
+- QuestieDB 1.1.10 (Kopie vom PC des Owners, Baked-Modus: Werte stehen als `## X-Quest-<id>-<feld>`
+  in `QuestieDB_Forever.toc`, Base64 + CBOR, Feldnummern aus `src/meta/questMeta.lua`; deshalb
+  findet ein `grep` auf den Namen nichts): beide Quests `zoneOrSort = 40` (Westfall),
+  `finishedBy` 1325 bzw. 11026; NPC 1325 Jasper Fel <Shady Dealer>, Zone 1519 (Stormwind) bei
+  80.3/70.1 (SI:7, Altstadt), NPC 11026 Sprite Jumpsprocket, Zone 1519 bei 61.9/30.6
+  (Zwergendistrikt). Keine Korrektur in Questie oder QuestieDB zu diesen IDs.
+- warcraft.wiki.gg ([Teil 1](https://warcraft.wiki.gg/wiki/Detonation_at_a_Distance),
+  [Teil 2](https://warcraft.wiki.gg/wiki/Detonation_at_a_Distance_(2)),
+  [Jasper Fel](https://warcraft.wiki.gg/wiki/Jasper_Fel),
+  [Sprite Jumpsprocket](https://warcraft.wiki.gg/wiki/Sprite_Jumpsprocket)): dieselben NPCs, beide
+  in Stormwind, Kategorie Westfall, Wowhead-IDs 92750/92751.
+- **Ergebnis:** kein Datenfehler in Questie. „Westfall“ ist die Questkategorie (die Kette führt
+  zu den Todesminen). Der Questlog des Clients sortiert danach, Questies Tracker übernimmt die
+  Überschrift des Clients (`TrackerUtils._GetZoneName`, `nativeHeader`), und Questbonds Tracker
+  ordnete Quests bisher ebenfalls nur nach `zoneOrSort`. Abgabeort und Kategorie sind verschiedene
+  Dinge; das zeigt bisher keiner der Tracker. Kein Issue an Questie (Vorgabe Owner).
+
+### 13.2 Umsetzung
+- **Quellen, Client zuerst** (`Quests.lua`, `Q.LogTurnIns`): Für fertige Quests die Kartenmarkierung
+  (`C_QuestLog.GetQuestsOnMap` auf der Karte der Questie-Abgabezone und der aktuellen Karte;
+  eine fertige Quest zeigt dort ihren Abgabeort) und der NPC-Name im Abschlusstext
+  (`GetQuestLogCompletionText`, nur als Bestätigung eines Questie-Namens, lokalisierte Sätze
+  werden nicht zerlegt). `C_QuestLog.GetNextWaypoint` bewusst nicht: Das ist eine Route und kann auf
+  eine Nachbarzone zeigen (so auch Questies `QuestieCompat.GetQuestUiMapID`). Danach QuestieDB:
+  `finishedBy` → `NpcDB`/`ObjectDB` `zoneID` (Rückfall: Spawns). Offene Ziele hier: Kartenmarkierung
+  der offenen Quest auf der aktuellen Karte, sonst QuestieDB-Ziele (Kreaturen, Objekte,
+  Gegenstandsquellen, `triggerEnd`); welches Ziel noch offen ist, unterscheidet die QuestieDB-Seite nicht.
+- **Zusammenführen** (`Core.TurnIn`, rein, getestet): Der Client gewinnt. Widerspricht seine Zone
+  der Questie-Zone, wird Questies NPC verworfen und ein Warnsymbol gezeigt (Tooltip: „Questie
+  sagt …“). `elsewhere` = Abgabezone ≠ Überschrift, unter der die Quest im Log steht.
+- **Tracker** (`Core.TurnInSections`): oben „Hier abgeben“ (Abgabe hier oder offenes Ziel hier;
+  fertige zuerst, höchstens 6), dann „Abgabe woanders“ (fertige Quests unter dieser Überschrift mit
+  Abgabe anderswo, höchstens 4), dann wie bisher „Aufholen“. Funktioniert auch ohne Freunde und
+  ohne Questie (dann nur Client-Daten). Aktualisiert bei `QUEST_LOG_UPDATE` (gebündelt, nie im Kampf).
+- **Chatzeile** (`Core.TurnInHints`): einmal je fertiger Quest und Sitzung, sobald ich in ihrer
+  Abgabezone bin („Hier abgeben: … bei Jasper Fel.“).
+- **Tooltips:** „Abgabe: <NPC> in <Zone>“ auf allen Tracker-Zeilen; für Quests außerhalb meines
+  Logs aus QuestieDB samt „Annahme: …“. Im Fenster (Reiter Questlog) steht bei eigenen Quests
+  „· Abgabe in <Zone>“, wenn die Abgabe nicht in der Zone der Überschrift liegt.
+- **Tests:** `test_core.lua` (+9: Zusammenführen, Konflikt, Abschlusstext, Zonenvergleich,
+  Abschnitte Stormwind/Westfall, Chatzeile einmal), `test_sim.lua` (+11: Westfall → Stormwind mit
+  Abschnitten, Chatzeile genau einmal, Tooltip, Abschlusstext als Client-Quelle, Client-Markierung
+  gewinnt mit Warnung, abgegebene Quest verschwindet).

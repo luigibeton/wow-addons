@@ -8,6 +8,7 @@ local W, H, LEFT_W, ROW_H, MAX_ROWS, MAX_LINES = 680, 440, 220, 38, 9, 700
 local MUTED, SOFT, ACCENT = "ff8a8f98", "ffc8ccd2", "ff7fb8d8"
 local frame, rows, tabs, content, scroll, header, selected, syncBtn
 local tab = "THEY"
+local ownTurnIns = {}   -- quest id -> turn-in (Core.TurnIn) for my own log, rebuilt per text
 
 local function color(c, t) return "|c" .. c .. t .. "|r" end
 
@@ -59,6 +60,8 @@ local function questLine(id, me, other, otherName)
   if me.log[id] and other.log[id] then note = color(ACCENT, "  · " .. L.BOTH_LOG)
   elseif other.log[id] then note = color(MUTED, "  · " .. L.IN_LOG:format(otherName))
   elseif me.log[id] then note = color(MUTED, "  · " .. L.IN_LOG:format(L.YOU)) end
+  local ti = me.log[id] and ownTurnIns[id]
+  if ti and ti.elsewhere and ti.zone then note = note .. color(MUTED, "  · " .. L.IN_LOG_TURNIN:format(ti.zone)) end
   return "   " .. lvlText .. name .. note, sortKey
 end
 
@@ -114,6 +117,8 @@ local function buildText()
     return color(MUTED, selected and L.NO_DATA or L.HINT_SELECT)
   end
   local me, other = whoOf(ns.me), whoOf(selected)
+  ownTurnIns = {}
+  for _, e in ipairs(Q.LogTurnIns(nil)) do ownTurnIns[e.id] = e.ti end
   local otherName = shortName(selected)
   local hereLabels = {}
   local myZone, theirZone = Q.MapName(ns.db.chars[ns.me].map), Q.MapName(other.map)

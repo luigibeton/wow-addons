@@ -675,6 +675,95 @@ function Core.SyncHint(o)
   return stale, remind
 end
 
+-------------------------------------------------------------------------------------------
+-- Turn-in place of a quest ("Abgabe: <NPC> in <Zone>").
+-- The quest log (and Questie's tracker) list a quest under its quest category, e.g.
+-- "Detonation at a Distance" under Westfall, although both NPCs stand in Stormwind. This
+-- merges what the client says about the turn-in with QuestieDB and flags the case where the
+-- turn-in lies in another zone than the one the quest is listed under.
+-- client, db = nil or {npc=, zone=} (localized names); listed = zone/category the quest is
+-- listed under. The client wins. QuestieDB fills gaps, its NPC only if it does not contradict
+-- the client's zone. Returns nil or {npc=, zone=, src="client"|"db", conflict=, elsewhere=,
+-- dbNpc=, dbZone=} (dbNpc/dbZone only with conflict, for the warning tooltip).
+-------------------------------------------------------------------------------------------
+local function sameName(a, b)
+  return a ~= nil and b ~= nil and (a:lower():gsub("%s+", " ")) == (b:lower():gsub("%s+", " "))
+end
+Core.SameName = sameName
+
+function Core.TurnIn(client, db, listed)
+  client, db = client or {}, db or {}
+  local conflict = (client.zone and db.zone and not sameName(client.zone, db.zone))
+    or (client.npc and db.npc and not sameName(client.npc, db.npc)) or false
+  local zone = client.zone or db.zone
+  local npc = client.npc or (not conflict and db.npc) or nil
+  if not zone and not npc then return nil end
+  local t = {npc = npc, zone = zone, src = (client.zone or client.npc) and "client" or "db",
+    conflict = conflict, elsewhere = (zone and listed and not sameName(zone, listed)) or false}
+  if conflict then t.dbNpc, t.dbZone = db.npc, db.zone end
+  return t
+end
+
+-- Which of `names` occurs in `text` (e.g. "Return to Jasper Fel in Stormwind.")? Plain
+-- substring search, longest name first; nil if none. Used to confirm an NPC from the client's
+-- completion text without parsing localized sentences.
+function Core.NameInText(text, names)
+  if type(text) ~= "string" or text == "" or not names then return nil end
+  local low, best = text:lower(), nil
+  for _, n in ipairs(names) do
+    if type(n) == "string" and n ~= "" and low:find(n:lower(), 1, true) and (not best or #n > #best) then best = n end
+  end
+  return best
+end
+
+-- Is a place (zone name and/or Questie area ID) the zone `here` = {area=, name=}?
+function Core.IsHere(zone, area, here)
+  if not here then return false end
+  if area and here.area then return area == here.area end
+  return sameName(zone, here.name)
+end
+
+-- Tracker sections from my quest log for the zone I am in.
+-- entries = list of {id=, complete=, listed=, ti=TurnIn result (+ area=) or nil, objHere=}
+--   objHere: an objective of the (open) quest lies in this zone.
+-- Returns `here` ("Hier abgeben": turn-in here, or still open with an objective here; finished
+-- quests first, then by id; reason "turnin" or "objective") and `away` (finished quests listed
+-- under this zone whose turn-in lies elsewhere: "Abgabe in <Zone>").
+function Core.TurnInSections(entries, here)
+  local hereList, away = {}, {}
+  for _, e in ipairs(entries or {}) do
+    local ti = e.ti
+    local tiHere = ti and ti.zone and Core.IsHere(ti.zone, ti.area, here)
+    if tiHere then
+      hereList[#hereList + 1] = {id = e.id, complete = e.complete and true or false, ti = ti, reason = "turnin"}
+    elseif not e.complete and e.objHere then
+      hereList[#hereList + 1] = {id = e.id, complete = false, ti = ti, reason = "objective"}
+    elseif e.complete and ti and ti.zone and ti.elsewhere and here and sameName(e.listed, here.name) then
+      away[#away + 1] = {id = e.id, complete = true, ti = ti}
+    end
+  end
+  sort(hereList, function(a, b)
+    if a.complete ~= b.complete then return a.complete end
+    if (a.reason == "turnin") ~= (b.reason == "turnin") then return a.reason == "turnin" end
+    return a.id < b.id
+  end)
+  sort(away, function(a, b) return a.id < b.id end)
+  return hereList, away
+end
+
+-- One chat hint per finished quest when I am in its turn-in zone. hinted = {[id]=true}
+-- (session memory, updated in place). Returns the ids to announce now.
+function Core.TurnInHints(hereList, hinted)
+  local out = {}
+  for _, e in ipairs(hereList or {}) do
+    if e.complete and e.reason == "turnin" and not hinted[e.id] then
+      hinted[e.id] = true
+      out[#out + 1] = e.id
+    end
+  end
+  return out
+end
+
 -- Compatibility wrapper (retail rules).
 function Core.NormalizeName(name, myRealm) return Core.ParseName(name, myRealm, false) end
 

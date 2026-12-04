@@ -1,3 +1,8 @@
+# Questbond 0.7.0
+
+- Tracker: Abschnitt „Hier abgeben“ mit den Quests aus deinem Questlog, deren Abgabe (oder ein noch offenes Ziel) in deiner Zone liegt, fertige zuerst, z. B. in Stormwind „Detonation at a Distance – abgeben bei Jasper Fel“. Betrittst du die Abgabezone einer fertigen Quest, kommt einmal eine Chatzeile. Dazu „Abgabe woanders“ für fertige Quests, die unter dieser Zone stehen, aber anderswo abgegeben werden (der Questlog sortiert nach Questkategorie, nicht nach Abgabeort). Tooltips zeigen „Abgabe: <NPC> in <Zone>“. Quelle: zuerst der Spiel-Client (Kartenmarkierung der fertigen Quest, Abschlusstext), sonst die Questie-Datenbank; weichen sie ab, gewinnt der Client mit Warnsymbol.
+- Tracker: section "Turn in here" with the quests from your log whose turn-in (or a still open objective) lies in your zone, finished ones first, e.g. in Stormwind "Detonation at a Distance – turn in to Jasper Fel". Entering the turn-in zone of a finished quest prints one chat line. Plus "Turn in elsewhere" for finished quests listed under this zone but turned in somewhere else (the quest log sorts by quest category, not by turn-in place). Tooltips show "Turn in: <NPC> in <zone>". Source: the game client first (map pin of the finished quest, completion text), else the Questie database; if they disagree, the client wins and a warning icon is shown.
+
 # Questbond 0.6.1
 
 - Knopf „Jetzt synchronisieren“ im Fenster und im Tracker (auch `/qb reload`): lädt außerhalb des Kampfes kurz den Bildschirm neu, damit die Begleit-App deine neuen Quests hochlädt und neue Stände der Freunde ankommen. Im Kampf gesperrt. Mit App nach 15 min markiert; hast du neue Quests, erinnert eine Chatzeile (höchstens alle 30 min). Freunde, die online sind, gleichen weiter live ab.

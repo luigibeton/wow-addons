@@ -421,5 +421,80 @@ test("sync hint: only with the app, after 15 min, reminder only for own changes"
   assert(remind, "again after 30 min")
 end)
 
+-- Turn-in place: "Detonation at a Distance" (92750) is listed under Westfall, both NPCs stand
+-- in Stormwind (QuestieDB and warcraft.wiki.gg agree).
+test("turn-in from QuestieDB only, other zone than listed", function()
+  local t = C.TurnIn(nil, {npc = "Jasper Fel", zone = "Stormwind City"}, "Westfall")
+  assert(t.npc == "Jasper Fel" and t.zone == "Stormwind City" and t.src == "db")
+  assert(t.elsewhere == true and t.conflict == false)
+end)
+
+test("turn-in: client confirms, same zone as listed", function()
+  local t = C.TurnIn({zone = "Stormwind City"}, {npc = "Jasper Fel", zone = "stormwind  city"}, "Stormwind City")
+  assert(t.src == "client" and t.npc == "Jasper Fel" and not t.conflict and not t.elsewhere)
+end)
+
+test("turn-in: client and QuestieDB disagree, client wins with warning", function()
+  local t = C.TurnIn({zone = "Stormwind City"}, {npc = "Gryan Stoutmantle", zone = "Westfall"}, "Westfall")
+  assert(t.zone == "Stormwind City" and t.src == "client" and t.conflict == true and t.elsewhere == true)
+  assert(t.npc == nil, "QuestieDB's NPC belongs to the contradicted zone")
+  assert(t.dbNpc == "Gryan Stoutmantle" and t.dbZone == "Westfall")
+end)
+
+test("turn-in: nothing known", function()
+  assert(C.TurnIn(nil, nil, "Westfall") == nil)
+  assert(C.TurnIn({}, {}, nil) == nil)
+end)
+
+test("turn-in: unknown listed zone gives no hint", function()
+  local t = C.TurnIn(nil, {npc = "Jasper Fel", zone = "Stormwind City"}, nil)
+  assert(t.elsewhere == false)
+end)
+
+test("name in completion text", function()
+  assert(C.NameInText("Return to Jasper Fel in Stormwind.", {"Sprite Jumpsprocket", "Jasper Fel"}) == "Jasper Fel")
+  assert(C.NameInText("Kehrt zu Jasper Fel zurück.", {"Jasper", "Jasper Fel"}) == "Jasper Fel", "longest match")
+  assert(C.NameInText("Return to someone.", {"Jasper Fel"}) == nil)
+  assert(C.NameInText(nil, {"Jasper Fel"}) == nil and C.NameInText("x", nil) == nil)
+end)
+
+test("is here: area id first, else name", function()
+  assert(C.IsHere("Stormwind City", 1519, {area = 1519, name = "x"}))
+  assert(not C.IsHere("Stormwind City", 40, {area = 1519, name = "Stormwind City"}))
+  assert(C.IsHere("Stormwind City", nil, {area = 1519, name = "Stormwind City"}))
+  assert(not C.IsHere("Westfall", nil, {name = "Stormwind City"}) and not C.IsHere("a", 1, nil))
+end)
+
+test("turn-in sections: Stormwind and Westfall", function()
+  local sw = {npc = "Jasper Fel", zone = "Stormwind City", area = 1519, elsewhere = true}
+  local wf = {npc = "Gryan Stoutmantle", zone = "Westfall", area = 40, elsewhere = false}
+  local entries = {
+    {id = 92751, complete = false, listed = "Westfall", ti = sw},            -- open, turn-in SW
+    {id = 92750, complete = true, listed = "Westfall", ti = sw},             -- done, turn-in SW
+    {id = 300, complete = false, listed = "Westfall", ti = wf},              -- objective in Westfall
+    {id = 301, complete = false, listed = "Stormwind City", objHere = true}, -- no turn-in known
+    {id = 302, complete = true, listed = "Westfall", ti = wf},
+  }
+  local here, away = C.TurnInSections(entries, {area = 1519, name = "Stormwind City"})
+  local ids = {}
+  for _, e in ipairs(here) do ids[#ids + 1] = e.id .. e.reason:sub(1, 1) end
+  assert(table.concat(ids, ",") == "92750t,92751t,301o", table.concat(ids, ","))
+  assert(#away == 0)
+  entries[3].objHere, entries[4].objHere = true, false   -- objHere is relative to the zone I am in
+  here, away = C.TurnInSections(entries, {area = 40, name = "Westfall"})
+  ids = {}
+  for _, e in ipairs(here) do ids[#ids + 1] = e.id .. e.reason:sub(1, 1) end
+  assert(table.concat(ids, ",") == "302t,300t", table.concat(ids, ","))
+  assert(#away == 1 and away[1].id == 92750 and away[1].ti.zone == "Stormwind City")
+end)
+
+test("turn-in hints: once per finished quest", function()
+  local hinted = {}
+  local here = {{id = 1, complete = true, reason = "turnin"}, {id = 2, complete = false, reason = "turnin"},
+    {id = 3, complete = false, reason = "objective"}}
+  assert(eqList(C.TurnInHints(here, hinted), {1}))
+  assert(#C.TurnInHints(here, hinted) == 0)
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

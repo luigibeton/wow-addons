@@ -57,7 +57,7 @@ local function newClient(name, realm, quests, opts)
   env.print = function(...) local t = {} for i = 1, select("#", ...) do t[#t + 1] = tostring(select(i, ...)) end c.printed[#c.printed + 1] = table.concat(t, " ") end
   env.CreateFrame = function() local fr = noopObj(); c.frames[#c.frames + 1] = fr; return fr end
   env.ChatFrame_AddMessageEventFilter = function(ev, fn) c.filters[ev] = fn end
-  env.C_Map = {GetBestMapForUnit = function() return c.map end, GetMapInfo = function(id) return {name = "Map" .. id} end,
+  env.C_Map = {GetBestMapForUnit = function() return c.map end, GetMapInfo = function(id) return {name = (opts.mapNames or {})[id] or ("Map" .. id)} end,
     GetAreaInfo = function(id) return (opts.areaNames or {})[id] or ("Area" .. id) end}
   env.InCombatLockdown = function() return c.combat or false end
   if opts.questie then
@@ -72,12 +72,23 @@ local function newClient(name, realm, quests, opts)
       zoneOrSort = field("zone"), requiredLevel = field("req"), questLevel = field("lvl"),
       requiredRaces = field("races"), requiredClasses = field("classes"), preQuestGroup = field("pre"),
       preQuestSingle = field("preAny"), exclusiveTo = field("excl"), breadcrumbForQuestId = field("bc"),
-      startedBy = function(id) return facts[id] and not facts[id].noStart and {{1}} or nil end,
+      startedBy = function(id) return facts[id] and not facts[id].noStart and (facts[id].start or {{1}}) or nil end,
+      finishedBy = function(id) return facts[id] and (facts[id].fin or {}) end,
+      objectives = function(id) return facts[id] and (facts[id].obj or {}) end,
       GetAllIds = function() return ids end}
+    -- Fake NpcDB: npcs[id] = {name=, zone=}
+    local npcs = opts.npcs or {}
+    env.NpcDB = {name = function(id) return npcs[id] and npcs[id].name end,
+      zoneID = function(id) return npcs[id] and npcs[id].zone end,
+      spawns = function(id) return npcs[id] and {[npcs[id].zone] = {{50, 50}}} end}
   end
   env.C_QuestLog = {
     GetAllCompletedQuestIDs = function() local t = {} for id in pairs(c.quests) do t[#t + 1] = id end table.sort(t) return t end,
-    GetNumQuestLogEntries = function() return 0 end, GetInfo = function() return nil end,
+    -- c.log: quest log rows {title=, isHeader=} / {questID=, done=}; c.pins: uiMapID -> {questID,...}
+    GetNumQuestLogEntries = function() return #(c.log or {}) end,
+    GetInfo = function(i) local e = (c.log or {})[i]; return e and {title = e.title, isHeader = e.isHeader, questID = e.questID} end,
+    IsComplete = function(id) for _, e in ipairs(c.log or {}) do if e.questID == id then return e.done or false end end return false end,
+    GetQuestsOnMap = function(map) local t = {} for _, id in ipairs((c.pins or {})[map] or {}) do t[#t + 1] = {questID = id, x = 0.5, y = 0.5} end return t end,
     GetTitleForQuestID = function(id) return "Quest " .. id end,
   }
   env.C_ChatInfo = {
@@ -411,6 +422,69 @@ items[Lq.TR_LOCK][2](); items[Lq.TR_MODE_ANY][2](); run(2)
 check("tracker menu: unlock and mode", TQ.ns.db.tracker.locked == false and TQ.ns.db.tracker.mode == "any")
 items[Lq.TR_HIDE][2]()
 check("tracker menu: hide", TQ.ns.db.tracker.shown == false)
+
+-------------------------------------------------------------------------------------------
+-- Turn-in places: "Detonation at a Distance" is listed under Westfall, turned in in Stormwind.
+-------------------------------------------------------------------------------------------
+local WF, SW, MAP_WF, MAP_SW = 40, 1519, 1436, 1453
+local tfacts = {
+  [92750] = {zone = WF, lvl = 16, req = 9, fin = {{1325}}},              -- done, Jasper Fel (SW)
+  [92751] = {zone = WF, lvl = 16, req = 9, fin = {{11026}}},             -- open, Sprite (SW)
+  [300] = {zone = WF, lvl = 12, req = 9, fin = {{600}}, obj = {{{500}}}}, -- open, objective in WF
+}
+local TL = newClient("Lena", "", qs({}), {level = 16, surname = "Licht", map = MAP_WF, questie = tfacts,
+  areaNames = {[WF] = "Westfall", [SW] = "Stormwind City"}, mapNames = {[MAP_WF] = "Westfall", [MAP_SW] = "Stormwind City"},
+  npcs = {[1325] = {name = "Jasper Fel", zone = SW}, [11026] = {name = "Sprite Jumpsprocket", zone = SW},
+    [600] = {name = "Gryan Stoutmantle", zone = WF}, [500] = {name = "Defias Thug", zone = WF}}})
+TL.log = {{title = "Westfall", isHeader = true}, {questID = 92750, done = true}, {questID = 92751}, {questID = 300}}
+fire(TL, "QUEST_LOG_UPDATE"); run(5)
+local function ids(list) local t = {} for _, e in ipairs(list or {}) do t[#t + 1] = e.id end return table.concat(t, ",") end
+local function chatCount(pat) local n = 0 for _, l in ipairs(TL.printed) do if l:find(pat, 1, true) then n = n + 1 end end return n end
+local tl = TL.ns.Tracker.Last()
+check("turn-in: in Westfall the objective quest is here", tl.zone == "Westfall" and ids(tl.here) == "300")
+check("turn-in: finished quest listed under Westfall, turn-in in Stormwind", ids(tl.away) == "92750"
+  and tl.away[1].ti.zone == "Stormwind City" and tl.away[1].ti.npc == "Jasper Fel" and tl.away[1].ti.src == "db")
+check("turn-in: no chat line outside the turn-in zone", chatCount("Jasper Fel") == 0)
+-- enter Stormwind: "Turn in here", finished first, one chat line
+TL.map = MAP_SW; fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
+tl = TL.ns.Tracker.Last()
+check("turn-in: Stormwind lists both, finished first", tl.zone == "Stormwind City" and ids(tl.here) == "92750,92751"
+  and tl.here[1].complete and not tl.here[2].complete and #tl.away == 0)
+check("turn-in: one chat line on entering", chatCount("Quest 92750 to Jasper Fel") == 1)
+fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
+TL.map = MAP_WF; fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
+TL.map = MAP_SW; fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
+check("turn-in: chat line only once", chatCount("Quest 92750 to Jasper Fel") == 1)
+-- tooltip on the "Turn in here" row
+local tl2 = {}
+TL.env.GameTooltip = {SetOwner = function() end, Show = function() end, Hide = function() end,
+  AddLine = function(_, t) tl2[#tl2 + 1] = t end, AddDoubleLine = function(_, a, b) tl2[#tl2 + 1] = a .. "|" .. b end}
+for _, fr in ipairs(TL.frames) do
+  local h, ti = rawget(fr, "_OnEnter"), rawget(fr, "turnin")
+  if h and ti and ti.id == 92750 then h(fr); break end
+end
+check("turn-in tooltip: NPC and zone", table.concat(tl2, "\n"):find("Turn in: Jasper Fel in Stormwind City", 1, true) ~= nil)
+-- the client names the NPC in the completion text: source becomes the client
+TL.env.GetQuestLogCompletionText = function(i) if i == 2 then return "Return to Jasper Fel in Stormwind." end end
+fire(TL, "QUEST_LOG_UPDATE"); run(2)
+check("turn-in: completion text confirms the NPC", TL.ns.Tracker.Last().here[1].ti.src == "client"
+  and not TL.ns.Tracker.Last().here[1].ti.conflict)
+-- client map pin says Westfall, QuestieDB says Stormwind: the client wins, with a warning
+TL.env.GetQuestLogCompletionText = nil
+TL.map = MAP_WF; TL.pins = {[MAP_WF] = {92750}}; fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
+tl = TL.ns.Tracker.Last()
+local first = tl.here and tl.here[1]
+check("turn-in: client wins over QuestieDB", first and first.id == 92750 and first.ti.zone == "Westfall"
+  and first.ti.conflict and first.ti.dbZone == "Stormwind City" and first.ti.npc == nil and #tl.away == 0)
+local warned = false
+for _, fr in ipairs(TL.frames) do
+  if rawget(fr, "turnin") and rawget(fr, "turnin").id == 92750 then warned = true end
+end
+check("turn-in: conflicting row shown", warned)
+-- turned in: gone from the sections
+TL.log = {{title = "Westfall", isHeader = true}, {questID = 92751}, {questID = 300}}
+TL.quests[92750] = true; fire(TL, "QUEST_TURNED_IN", 92750); run(2)
+check("turn-in: turned in quest disappears", ids(TL.ns.Tracker.Last().here) == "300" and #TL.ns.Tracker.Last().away == 0)
 
 -- without Questie: a hint, no error
 check("tracker without Questie", A.ns.Tracker.Last().status == "NEED_QUESTIE")
