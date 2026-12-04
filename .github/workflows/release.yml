@@ -76,6 +76,7 @@ jobs:
   # screenshots in German and English.
   screenshot-windows:
     needs: build-windows
+    if: ${{ !failure() && !cancelled() }} # check-version is skipped on branch pushes
     runs-on: windows-latest
     steps:
       - uses: actions/download-artifact@v4
