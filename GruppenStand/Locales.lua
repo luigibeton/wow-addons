@@ -1,0 +1,98 @@
+-- Addon texts by client language (GetLocale). English is the fallback for missing keys.
+-- Game names (quests, zones, classes, races) never live here: they come from the client API
+-- in the game's language (see Quests.lua).
+local _, ns = ...
+
+local L = {}
+L.enUS = {
+  TITLE = "Group Progress",
+  FRIENDS = "Group",
+  ADD = "Add",
+  ADD_HINT = "Name or Name-Realm",
+  YOU = "you",
+  LEVEL = "Level %d",
+  NEVER = "never seen",
+  SEEN_NOW = "online",
+  SEEN_MIN = "%d min ago",
+  SEEN_HOURS = "%d h ago",
+  SEEN_DAYS = "%d days ago",
+  NO_DATA = "no data yet",
+  UNKNOWN_ZONE = "Unknown zone",
+  OTHER_CATEGORY = "Other",
+  TAB_THEY = "%s has, I don't",
+  TAB_ME = "I have, %s doesn't",
+  TAB_TOGETHER = "Together",
+  TAB_LOG = "Quest log",
+  HINT_SELECT = "Pick a friend on the left.",
+  HINT_ADD = "Add your friends: /gs add Name",
+  NONE = "Nothing here.",
+  HIDDEN = "%d hidden (class, race, faction or either-or quests).",
+  UNNAMED = "%d quests without a name (hidden tracking quests).",
+  NEED_QUESTIE = "Install Questie (QuestieDB) for zones and the 'Together' list.",
+  IN_LOG = "in quest log of %s",
+  BOTH_LOG = "in both quest logs",
+  QUESTS_DONE = "%d quests",
+  HERE = "current zone",
+  ADDED = "%s added to the group.",
+  REMOVED = "%s removed from the group.",
+  NOT_FOUND = "%s is not in the group.",
+  LIST = "Group: %s",
+  EMPTY_LIST = "Your group is empty. /gs add Name",
+  SYNCING = "Syncing with online group members.",
+  HELP = "/gs - window | /gs add Name[-Realm] | /gs remove Name | /gs list | /gs sync | /gs status",
+  STATUS = "Version %d, %d quests, %d messages queued, lockdown: %s",
+  LOCKDOWN = "Addon messages are blocked here (encounter, M+ or PvP). Sync resumes later.",
+  QUEST_ID = "Quest %d",
+  REMOVE = "Remove",
+  LVL_SHORT = "L%d",
+}
+
+L.deDE = {
+  TITLE = "Gruppenstand",
+  FRIENDS = "Gruppe",
+  ADD = "Hinzufügen",
+  ADD_HINT = "Name oder Name-Realm",
+  YOU = "du",
+  LEVEL = "Stufe %d",
+  NEVER = "nie gesehen",
+  SEEN_NOW = "online",
+  SEEN_MIN = "vor %d Min.",
+  SEEN_HOURS = "vor %d Std.",
+  SEEN_DAYS = "vor %d Tagen",
+  NO_DATA = "noch keine Daten",
+  UNKNOWN_ZONE = "Unbekannte Zone",
+  OTHER_CATEGORY = "Sonstige",
+  TAB_THEY = "%s hat, ich nicht",
+  TAB_ME = "Ich habe, %s nicht",
+  TAB_TOGETHER = "Gemeinsam",
+  TAB_LOG = "Questlog",
+  HINT_SELECT = "Links einen Freund auswählen.",
+  HINT_ADD = "Freunde hinzufügen: /gs add Name",
+  NONE = "Nichts offen.",
+  HIDDEN = "%d ausgeblendet (Klasse, Volk, Fraktion oder Entweder-oder-Quests).",
+  UNNAMED = "%d Quests ohne Namen (versteckte Hilfsquests).",
+  NEED_QUESTIE = "Mit Questie (QuestieDB) gibt es Zonen und die Liste 'Gemeinsam'.",
+  IN_LOG = "im Questlog von %s",
+  BOTH_LOG = "in beiden Questlogs",
+  QUESTS_DONE = "%d Quests",
+  HERE = "aktuelle Zone",
+  ADDED = "%s zur Gruppe hinzugefügt.",
+  REMOVED = "%s aus der Gruppe entfernt.",
+  NOT_FOUND = "%s ist nicht in der Gruppe.",
+  LIST = "Gruppe: %s",
+  EMPTY_LIST = "Deine Gruppe ist leer. /gs add Name",
+  SYNCING = "Abgleich mit Gruppenmitgliedern, die online sind.",
+  HELP = "/gs - Fenster | /gs add Name[-Realm] | /gs remove Name | /gs list | /gs sync | /gs status",
+  STATUS = "Version %d, %d Quests, %d Nachrichten in der Warteschlange, Sperre: %s",
+  LOCKDOWN = "Addon-Nachrichten sind hier gesperrt (Bosskampf, M+ oder PvP). Abgleich folgt später.",
+  QUEST_ID = "Quest %d",
+  REMOVE = "Entfernen",
+  LVL_SHORT = "St. %d",
+}
+
+local locale = GetLocale and GetLocale() or "enUS"
+ns.L = setmetatable({}, {__index = function(_, k)
+  local t = L[locale]
+  return (t and t[k]) or L.enUS[k] or k
+end})
+ns.locale = locale

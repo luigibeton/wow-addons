@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: GruppenStand
+## Notes: Quest progress of your friend group: who did which quest, where everyone is, what to catch up together.
+## Notes-deDE: Quest-Stand deiner Freundesgruppe: wer hat welche Quest, wo steht wer, was holt man gemeinsam nach.
+## Author: Bibi
+## Version: 0.1.0
+## OptionalDeps: QuestieDB, Questie
+## SavedVariables: GruppenStandDB
+Locales.lua
+Core.lua
+Quests.lua
+Comm.lua
+Main.lua
+UI.lua

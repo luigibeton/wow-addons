@@ -1,0 +1,225 @@
+-- Run from the GruppenStand folder: lua tests/test_core.lua  (or luajit tests/test_core.lua)
+local ns = {}
+assert(loadfile("Core.lua"))("GruppenStand", ns)
+local C = ns.Core
+
+local passed, failed = 0, 0
+local function test(name, fn)
+  local ok, err = pcall(fn)
+  if ok then passed = passed + 1 else failed = failed + 1; print("FAIL " .. name .. ": " .. tostring(err)) end
+end
+local function set(list) local s = {} for _, v in ipairs(list) do s[v] = true end return s end
+local function eqSet(a, b)
+  for k in pairs(a) do if not b[k] then return false end end
+  for k in pairs(b) do if not a[k] then return false end end
+  return true
+end
+local function eqList(a, b)
+  if #a ~= #b then return false end
+  for i = 1, #a do if a[i] ~= b[i] then return false end end
+  return true
+end
+
+test("base36 roundtrip", function()
+  for _, n in ipairs({0, 1, 35, 36, 1295, 99999, 4294967295}) do assert(C.unb36(C.b36(n)) == n, n) end
+end)
+
+test("encode example", function()
+  assert(C.Encode(set({1, 2, 3, 10})) == "0:2.6", C.Encode(set({1, 2, 3, 10})))
+  assert(C.Encode({}) == "")
+end)
+
+test("encode/decode roundtrip random", function()
+  math.randomseed(42)
+  for _ = 1, 50 do
+    local s = {}
+    for _ = 1, math.random(0, 800) do s[math.random(1, 90000)] = true end
+    for i = 100, 100 + math.random(0, 50) do s[i] = true end
+    assert(eqSet(C.Decode(C.Encode(s)), s))
+  end
+end)
+
+test("decode garbage returns nil", function()
+  assert(C.Decode("1.zz:!") == nil)
+end)
+
+test("encoding is compact for runs", function()
+  local s = {}
+  for i = 1, 500 do s[i] = true end
+  assert(#C.Encode(s) < 10)
+end)
+
+test("delta and apply", function()
+  local old, new = set({1, 2, 3, 7}), set({2, 3, 4, 8, 9})
+  local a, r = C.Delta(old, new)
+  assert(eqSet(a, set({4, 8, 9})) and eqSet(r, set({1, 7})))
+  assert(eqSet(C.Apply(old, a, r), new))
+end)
+
+test("compose delta", function()
+  local s0, s1, s2 = set({1, 2}), set({2, 3}), set({1, 3, 4})
+  local a1, r1 = C.Delta(s0, s1)
+  local a2, r2 = C.Delta(s1, s2)
+  local a, r = C.ComposeDelta(a1, r1, a2, r2)
+  assert(eqSet(C.Apply(s0, a, r), s2))
+end)
+
+local function fresh(q, lvl, map)
+  return {quests = set(q), log = set({}), lvl = lvl or 10, map = map or 1429, race = 1, class = 1, fac = "A", t = 1000}
+end
+
+test("own updates bump version only on change", function()
+  local st = {}
+  assert(C.UpdateOwn(st, fresh({1, 2})) == true and st.v == 1)
+  assert(C.UpdateOwn(st, fresh({1, 2})) == false and st.v == 1)
+  assert(C.UpdateOwn(st, fresh({1, 2}, 11)) == true and st.v == 2)
+  assert(C.UpdateOwn(st, fresh({1, 2, 5}, 11)) == true and st.v == 3)
+end)
+
+test("full snapshot over the wire", function()
+  local owner = {}
+  C.UpdateOwn(owner, fresh({1, 2, 3, 500, 501}, 12, 1433))
+  local msg = C.EncodeFull("Anna-Realm", owner)
+  local char, snap = C.DecodeFull(C.SplitFields(msg))
+  assert(char == "Anna-Realm")
+  local rec = {}
+  assert(C.ApplyFull(rec, snap))
+  assert(rec.v == owner.v and rec.h == owner.h and rec.q == owner.q and rec.lvl == 12 and rec.map == 1433)
+  assert(not C.ApplyFull(rec, snap), "same version not applied twice")
+end)
+
+test("tampered snapshot rejected by hash", function()
+  local owner = {}
+  C.UpdateOwn(owner, fresh({1, 2, 3}))
+  local char, snap = C.DecodeFull(C.SplitFields(C.EncodeFull("A-R", owner)))
+  snap.q = C.Encode(set({1, 2}))
+  assert(not C.ApplyFull({}, snap))
+end)
+
+test("delta chain via history, relay through third node", function()
+  local owner, b, a = {}, {}, {}
+  C.UpdateOwn(owner, fresh({1, 2}))
+  -- B and A both get v1
+  local _, s1 = C.DecodeFull(C.SplitFields(C.EncodeFull("O-R", owner)))
+  assert(C.ApplyFull(b, s1)); assert(C.ApplyFull(a, s1))
+  -- owner advances twice; B gets deltas from owner
+  C.UpdateOwn(owner, fresh({1, 2, 3}))
+  local d = C.BuildDelta(owner, 1)
+  local _, dd = C.DecodeDeltaMsg(C.SplitFields(C.EncodeDeltaMsg("O-R", owner, d)))
+  assert(C.ApplyDelta(b, dd) == "ok")
+  C.UpdateOwn(owner, fresh({2, 3, 9}, 14))
+  d = C.BuildDelta(owner, 2)
+  _, dd = C.DecodeDeltaMsg(C.SplitFields(C.EncodeDeltaMsg("O-R", owner, d)))
+  assert(C.ApplyDelta(b, dd) == "ok")
+  assert(b.v == 3 and b.q == owner.q and b.lvl == 14)
+  -- A (still v1) meets only B: B relays a composed delta 1 -> 3
+  local rd = C.BuildDelta(b, 1)
+  assert(rd, "B can build delta from its history")
+  _, dd = C.DecodeDeltaMsg(C.SplitFields(C.EncodeDeltaMsg("O-R", b, rd)))
+  assert(C.ApplyDelta(a, dd) == "ok")
+  assert(a.v == 3 and a.h == owner.h and eqSet(C.Decode(a.q), set({2, 3, 9})))
+end)
+
+test("delta with wrong base asks for full", function()
+  local owner, rec = {}, {}
+  C.UpdateOwn(owner, fresh({1}))
+  C.UpdateOwn(owner, fresh({1, 2}))
+  C.UpdateOwn(owner, fresh({1, 2, 3}))
+  local d = C.BuildDelta(owner, 2)
+  local _, dd = C.DecodeDeltaMsg(C.SplitFields(C.EncodeDeltaMsg("O-R", owner, d)))
+  assert(C.ApplyDelta(rec, dd) == "need_full")
+  assert(C.BuildDelta(owner, 0) == nil, "no history before v1 -> full")
+end)
+
+test("history is trimmed", function()
+  local owner = {}
+  for i = 1, C.HIST_MAX + 10 do C.UpdateOwn(owner, fresh({i})) end
+  assert(#owner.hist == C.HIST_MAX)
+  assert(C.BuildDelta(owner, 1) == nil)
+  assert(C.BuildDelta(owner, owner.v - 5))
+end)
+
+test("digest compare: want, give, ignore strangers, bump self", function()
+  local members = {["Me-R"] = true, ["B-R"] = true, ["C-R"] = true, ["D-R"] = true}
+  local mine = {["Me-R"] = {v = 5, h = "x"}, ["B-R"] = {v = 3, h = "b"}, ["C-R"] = {v = 9, h = "c"},
+    ["D-R"] = {v = 2, h = "d"}}
+  local digest = C.DecodeDigest(C.EncodeDigest({["Me-R"] = {v = 7, h = "y"}, ["B-R"] = {v = 4, h = "b2"},
+    ["C-R"] = {v = 1, h = "c1"}, ["Stranger-R"] = {v = 99, h = "s"}},
+    {["Me-R"] = true, ["B-R"] = true, ["C-R"] = true, ["D-R"] = true, ["Stranger-R"] = true}))
+  assert(digest["D-R"].v == 0, "member without data listed as v0")
+  local want, give, bump = C.CompareDigest(mine, members, digest, "Me-R")
+  assert(want["B-R"] == 3 and not want["Stranger-R"])
+  assert(give["C-R"] == 1 and give["D-R"] == 0)
+  assert(bump == 7)
+  -- peer without D on its list: D is not pushed
+  local d2 = C.DecodeDigest(C.EncodeDigest({}, {["B-R"] = true}))
+  local _, give2 = C.CompareDigest(mine, members, d2, "Me-R")
+  assert(give2["B-R"] == 0 and not give2["D-R"] and not give2["C-R"])
+  local st = {v = 5}
+  C.BumpPast(st, 7); assert(st.v == 8)
+end)
+
+test("split and join chunks, out of order, two senders", function()
+  local msg = string.rep("abcdefghij", 70) .. "END"
+  local parts = C.Split(msg, 12)
+  assert(#parts == 4)
+  for _, p in ipairs(parts) do assert(#p <= 255) end
+  local buf = {}
+  assert(C.Join(buf, "X", parts[3]) == nil)
+  assert(C.Join(buf, "Y", C.Split("short", 1)[1]) == "short")
+  assert(C.Join(buf, "X", parts[1]) == nil)
+  assert(C.Join(buf, "X", parts[4]) == nil)
+  assert(C.Join(buf, "X", parts[2]) == msg)
+end)
+
+-- Catch-up logic with a fake Questie database.
+local DB = {
+  [10] = {id = 10, zone = 12, req = 1, races = 0, classes = 0},
+  [11] = {id = 11, zone = 12, req = 5, pre = {10}},
+  [12] = {id = 12, zone = 12, req = 5, classes = 2 ^ (2 - 1)},       -- paladin only
+  [13] = {id = 13, zone = 40, req = 10, excl = {14}},                -- either 13 ...
+  [14] = {id = 14, zone = 40, req = 10, excl = {13}},                -- ... or 14
+  [15] = {id = 15, zone = 40, req = 30},                             -- too high
+  [16] = {id = 16, zone = 40, req = 8, preAny = {13, 14}},
+  [17] = {id = 17, zone = 12, req = 1, races = 2 ^ (2 - 1)},         -- orc only
+}
+local function info(id) return DB[id] end
+
+test("missing list hides class/race and either-or quests", function()
+  local me = {quests = set({10, 14}), lvl = 12, race = 1, class = 1}
+  local other = {quests = set({10, 11, 12, 13, 17}), lvl = 12, race = 1, class = 2}
+  local list, dropped = C.MissingFor(me, other, info)
+  assert(eqList(list, {11}), table.concat(list, ","))
+  assert(dropped == 3)
+end)
+
+test("unknown quests (no Questie) are kept", function()
+  local me = {quests = set({}), race = 1, class = 1}
+  local list = C.MissingFor(me, {quests = set({999})}, function() return nil end)
+  assert(eqList(list, {999}))
+end)
+
+test("together: both can do it now", function()
+  local a = {quests = set({10, 13}), lvl = 12, race = 1, class = 1}
+  local b = {quests = set({10, 14}), lvl = 9, race = 1, class = 1}
+  local cand = {10, 11, 12, 13, 14, 15, 16, 17}
+  assert(eqList(C.Together(a, b, cand, info, 0), {11, 16}))
+  -- b one level too low for 16 without slack
+  b.lvl = 7
+  assert(eqList(C.Together(a, b, cand, info, 0), {11}))
+  assert(eqList(C.Together(a, b, cand, info, 1), {11, 16}))
+end)
+
+test("group by zone keeps order", function()
+  local g, order = C.GroupByZone({10, 13, 11, 999}, info)
+  assert(eqList(order, {12, 40, 0}) and eqList(g[12], {10, 11}) and eqList(g[0], {999}))
+end)
+
+test("name normalization", function()
+  assert(C.NormalizeName("anna", "Realm") == "Anna-Realm")
+  assert(C.NormalizeName("Bob-Other Realm", "Realm") == "Bob-OtherRealm")
+  assert(C.NormalizeName("", "R") == nil)
+end)
+
+print(string.format("%d passed, %d failed", passed, failed))
+if failed > 0 then os.exit(1) end
