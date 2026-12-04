@@ -5,8 +5,6 @@
 An enemy list for tanks in **World of Warcraft Forever**, like the enmity list in FFXIV: every enemy
 fighting you or your group, its health, your threat and who has aggro.
 
-![Screenshot: TankList in combat](SCREENSHOT_1_PLACEHOLDER)
-
 ## Features
 - Only enemies with a proven link to your group are listed (threat table, target, or a group member in combat targets it).
 - Colours: green = you have aggro, yellow = someone is catching up, orange = you are top threat but it hits someone else,
