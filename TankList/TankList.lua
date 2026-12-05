@@ -154,6 +154,45 @@ local function setFontSize(text, size)
   if type(font) == "string" then text:SetFont(font, size, flags or "") end
 end
 
+local nameRuler = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+nameRuler:Hide()
+local function setName(text, value, width)
+  -- The renderer can receive a secret name, but addon code cannot measure or slice it.
+  if secret(value) then
+    text.fullName, text.nameWidth = nil, nil
+    text:SetText(value)
+    return
+  end
+  if text.fullName == value and text.nameWidth == width then return end
+  text.fullName, text.nameWidth = value, width
+  if not value or value == "" then text:SetText(""); return end
+  local font, size, flags = text:GetFont()
+  nameRuler:SetFont(font, size, flags or "")
+  nameRuler:SetText(value)
+  if nameRuler:GetStringWidth() <= width then text:SetText(value); return end
+  local ends = {0}
+  -- Record UTF-8 character ends so a name is never cut in the middle of a character.
+  for after in value:gmatch("[%z\1-\127\194-\244][\128-\191]*()") do ends[#ends + 1] = after - 1 end
+  local low, high = 1, #ends - 1
+  while low <= high do
+    local mid = math.floor((low + high) / 2)
+    nameRuler:SetText(value:sub(1, ends[mid]) .. "…")
+    if nameRuler:GetStringWidth() <= width then low = mid + 1 else high = mid - 1 end
+  end
+  text:SetText(value:sub(1, ends[math.max(1, high)]) .. "…")
+end
+
+local function paintNames(r, enemy, target)
+  local hasTarget = secret(target) or (target ~= nil and target ~= "")
+  local width = hasTarget and r.shortNameWidth or r.longNameWidth
+  if r.name:GetWidth() ~= width then
+    r.nameColumn:SetWidth(width)
+    r.name:SetWidth(width)
+  end
+  setName(r.name, enemy, width)
+  setName(r.who, target, r.targetNameWidth)
+end
+
 local pitch, occupied, manualHeight = 18, 0, 0
 local function updatePanel()
   local height = math.max(manualHeight, HEADER_H + FOOTER_H + math.max(1, occupied) * pitch)
@@ -183,6 +222,8 @@ local function layout(width, height)
     r.track:SetPoint("LEFT", leadX, 0); r.track:SetSize(leadWidth, pitch / 5)
     r.lead:SetHeight(pitch / 5)
     local nameWidth = whoX - nameX - 4
+    r.shortNameWidth, r.longNameWidth, r.targetNameWidth = nameWidth, stageX - nameX - 4, whoWidth
+    r.name.nameWidth, r.who.nameWidth = nil, nil
     r.nameColumn:SetPoint("LEFT", nameX, 0); r.nameColumn:SetSize(nameWidth, pitch - 2)
     r.name:SetWidth(nameWidth)
     r.whoColumn:SetPoint("LEFT", whoX, 0); r.whoColumn:SetSize(whoWidth, pitch - 2)
@@ -507,16 +548,16 @@ local function paint(r, e, mode)
   local state, lead = leadFor(e, mode, key)
   paintLead(r, state, lead, c)
   r.stage:SetText(mode == "dd" and state == "lost" and L.LEAD_PULLED or LEAD_LABEL[state])
-  r.name:SetText(UnitName(e.u))
   -- Is it attacking a healer in the group? Then blink the border.
   local victim = e.holder
   if victim and memberRole(victim) == "HEALER" then
     r.heal:Show(); r.heal:SetAlpha(0.45 + 0.55 * math.abs(math.sin(GetTime() * 4)))
   else r.heal:Hide() end
   -- Who is it attacking? Group member from threat data, else its current target (not you).
-  if e.holder and not isPlayer(e.holder) then r.who:SetText(UnitName(e.holder))
-  elseif not e.holder and yes(UnitExists(e.u .. "target")) then r.who:SetText(UnitName(e.u .. "target"))
-  else r.who:SetText("") end
+  local target
+  if e.holder and not isPlayer(e.holder) then target = UnitName(e.holder)
+  elseif not e.holder and yes(UnitExists(e.u .. "target")) then target = UnitName(e.u .. "target") end
+  paintNames(r, UnitName(e.u), target)
   if yes(UnitExists("target")) and same(e.u, "target") then r.hl:Show() else r.hl:Hide() end
   local band = rangeBand(e.u)
   r.dist:SetText(band and BAND_TXT[band] or "")
@@ -624,6 +665,7 @@ if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.
   TankList_TEST.leadFor, TankList_TEST.groupUnits = leadFor, groupUnits
   TankList_TEST.window, TankList_TEST.grip, TankList_TEST.rows = f, grip, rows
   TankList_TEST.panel, TankList_TEST.draw = panel, draw
+  TankList_TEST.paintNames = paintNames
   TankList_TEST.slash = function(msg) SlashCmdList.TANKLIST(msg) end
   TankList_TEST.setdb = function(t) db = t end end
 f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("SPELLS_CHANGED")

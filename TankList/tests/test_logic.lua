@@ -70,6 +70,12 @@ function frameMethods:GetTop() return 500 end
 function frameMethods:GetEffectiveScale() return 2 end
 function frameMethods:GetFont() return "Fonts/mock.ttf", 10 end
 function frameMethods:SetFont(_, size) self.fontSize = size end
+function frameMethods:SetText(value) self.text = value end
+function frameMethods:GetStringWidth()
+  assert(not issecretvalue(self.text))
+  local _, chars = self.text:gsub("[^\128-\191]", "")
+  return chars * self.fontSize * 0.6
+end
 function frameMethods:Hide() self.visible = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end
 function frameMethods:Show() self.visible = true end
 frameMethods.CreateTexture, frameMethods.CreateFontString = frame, frame
@@ -309,6 +315,18 @@ if T.classify then
     row.nameColumn.clips and row.whoColumn.clips and row.name.lines == 1 and row.who.lines == 1
     and displayedRight(row.name, "Defias-Wachposten", row.nameColumn) < row.whoColumn.point[2]
     and displayedRight(row.who, "Bert", row.whoColumn) < row.stage.point[2])
+  T.paintNames(row, "Defias-Schläger", "Bert")
+  check("Mindestbreite: UTF-8-Name endet mit Ellipse und passt neben das Ziel",
+    row.name.text == "Defias-Schl…" and row.name:GetStringWidth() <= row.shortNameWidth and row.who.text == "Bert")
+  T.paintNames(row, "Defias-Schläger", nil)
+  check("Mindestbreite: freie Zielspalte zeigt den vollen Gegnernamen",
+    row.name.width == row.longNameWidth and row.name.text == "Defias-Schläger" and row.who.text == "")
+  local secretName = mk()
+  T.paintNames(row, secretName, secretName)
+  check("Geheime Namen: direkt darstellen und Zielspalte reservieren",
+    row.name.width == row.shortNameWidth and issecretvalue(row.name.text) and issecretvalue(row.who.text))
+  T.paintNames(row, "Defias-Schläger", nil)
+  check("Leere Zielspalte löscht auch einen vorherigen geheimen Namen", row.who.text == "")
   W = base()
   W.tgt.nameplate1 = "party1"
   T.draw()
