@@ -330,7 +330,7 @@ function UI.Refresh()
     b:SetShown(b.key == "ZONE" or selected ~= nil)
   end
   if tab == "ZONE" then
-    header:SetText(color(SOFT, Q.CurrentZoneName(Q.CurrentArea()) or L.UNKNOWN_ZONE))
+    header:SetText(color(SOFT, L.TR_TITLE:format(Q.CurrentZoneName(Q.CurrentArea()) or L.UNKNOWN_ZONE)))
   elseif selected then
     local st = ns.db.chars[selected] or {}
     local cn = Q.ClassName(st.class)

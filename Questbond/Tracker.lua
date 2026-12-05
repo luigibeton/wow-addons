@@ -1,8 +1,8 @@
 -- Tracker: a small, always visible list in the style of the quest tracker. It shows the
 -- quests of the CURRENT zone that at least one other group member (with a known state) has
 -- completed and I have not (0.8.0; before: all others); with Questie only those I can do now.
--- Each row ends in a mark: gold "only you missing" when every friend has it, grey "2/3 friends"
--- when only some do (0.8.1); the tooltip names who has it and who not (including you). Optional: "everyone else has it".
+-- The list is called "Straggler" ("Nachzügler"); header "<zone> – Straggler". Each row ends in
+-- a mark: gold "Only you" when every friend has it, grey "2 ahead" when only some do (0.8.1); the tooltip names who has it and who not (including you). Optional: "everyone else has it".
 -- Movable (position saved), lockable, collapsible, right-click menu, /qb tracker.
 -- Turn-in info stays discreet (0.7.1): tooltip line "Abgabe: <NPC> in <Zone>" on each quest, a
 -- small "?" behind a quest of my log that is finished and turned in here, and optionally
@@ -297,12 +297,12 @@ local function build()
 end
 
 -- Mark behind a quest, n of my m friends (known state, without me) have it (0.8.1: a bare
--- "3/3" read like "all including me"). Gold "only you missing" when every friend has it,
--- grey "2/3 friends" when only some do.
+-- "3/3" read like "all including me"). Gold "Only you" when every friend has it, grey
+-- "2 ahead" (n friends have it) when only some do.
 function T.CountMark(n, m)
   if not m or m < 1 or n < 1 then return "" end
   if n >= m then return "|cffffd100" .. L.MARK_ONLY_YOU .. "|r" end
-  return "|cff8a8f98" .. L.MARK_FRIENDS:format(n, m) .. "|r"
+  return "|cff8a8f98" .. L.MARK_FRIENDS:format(n) .. "|r"
 end
 
 local STATUS_TEXT = {NEED_QUESTIE = "TR_NEED_QUESTIE", LOADING = "TR_LOADING", NO_ZONE = "TR_NO_ZONE",
@@ -314,7 +314,7 @@ function T.Render()
   local list = last.list or {}
   local empty = #list == 0
   if not c.shown or (empty and c.hideEmpty) then frame:Hide(); return end
-  title:SetText((last.zone or "") .. (empty and "" or ("  |cff8a8f98(" .. #list .. ")|r")))
+  title:SetText(L.TR_TITLE:format(last.zone or L.UNKNOWN_ZONE) .. (empty and "" or ("  |cff8a8f98(" .. #list .. ")|r")))
   toggle:SetText(c.collapsed and "+" or "–")
   local n = 0
   if not c.collapsed then

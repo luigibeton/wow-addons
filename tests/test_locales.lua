@@ -5,10 +5,11 @@
 -- visible text written directly into print/SetText/AddLine/... instead of going through L.
 -- Game names (quests, zones, classes, NPCs) come from the client API and are not checked.
 local ADDONS = {
-  -- required: keys that must exist; friends: texts that count friends must say so (0.8.1, a
-  -- bare "3/3" read like "all including me")
-  {dir = "Questbond", langs = {"deDE"}, required = {"MARK_ONLY_YOU", "MARK_FRIENDS", "OV_ALL", "OV_SOME"},
-    friends = {MARK_FRIENDS = {enUS = "friends", deDE = "Freunde"}, TR_HAVE_N = {enUS = "friends", deDE = "Freunden"}}},
+  -- required: keys that must exist; friends: owner's wording that must stay (0.8.1: a bare
+  -- "3/3" read like "all including me"; names "Straggler"/"Nachzügler", "2 ahead"/"2 voraus")
+  {dir = "Questbond", langs = {"deDE"}, required = {"MARK_ONLY_YOU", "MARK_FRIENDS", "OV_ALL", "OV_SOME", "TR_TITLE"},
+    friends = {MARK_FRIENDS = {enUS = "ahead", deDE = "voraus"}, TR_HAVE_N = {enUS = "friends", deDE = "Freunden"},
+      TR_TITLE = {enUS = "Straggler", deDE = "Nachzügler"}}},
   {dir = "TankList", langs = {"deDE"}},
   {dir = "TavernHoldem", langs = {"deDE"}},
 }

@@ -375,21 +375,21 @@ local function trackerIds(c)
 end
 local last = TQ.ns.Tracker.Last()
 check("tracker: zone found", last.area == Z and last.status == nil and last.others == 2)
--- 0.8.0: default "at least one has it"; 0.8.1 mark: gold "only you missing", grey "n/m friends"
+-- 0.8.0: default "at least one has it"; 0.8.1 mark: gold "Only you", grey "n ahead"
 check("tracker: default at least one", TQ.ns.db.tracker.mode == "any" and not TQ.ns.db.tracker.modeChosen
   and trackerIds(TQ) == "108,101,104")
-check("tracker: mark gold only you missing, grey n/m friends", TQ.ns.Tracker.CountMark(2, 2) == "|cffffd100only you missing|r"
-  and TQ.ns.Tracker.CountMark(1, 2) == "|cff8a8f981/2 friends|r" and TQ.ns.Tracker.CountMark(1, 1) == "|cffffd100only you missing|r"
+check("tracker: mark gold Only you, grey n ahead", TQ.ns.Tracker.CountMark(2, 2) == "|cffffd100Only you|r"
+  and TQ.ns.Tracker.CountMark(1, 2) == "|cff8a8f981 ahead|r" and TQ.ns.Tracker.CountMark(1, 1) == "|cffffd100Only you|r"
   and not TQ.ns.Tracker.CountMark(2, 2):find("2/2", 1, true))
 local ov = TQ.ns.Tracker.Overview()
 local function idsOf(l) local t = {} for _, e in ipairs(l) do t[#t + 1] = e.id end return table.concat(t, ",") end
 check("overview: all / at least one", ov.others == 2 and idsOf(ov.all) == "108,101" and idsOf(ov.some) == "104"
   and ov.some[1].holders[1] == "Rita Rot")
 local ovText = TQ.ns.UI.OverviewText()
-check("overview text: sections, mark, who", ovText:find("Only you are missing (2)", 1, true)
-  and ovText:find("Some have it already (1)", 1, true) and ovText:find("Quest 104  |cff8a8f981/2 friends|r", 1, true)
+check("overview text: sections, mark, who", ovText:find("Only You Left (2)", 1, true)
+  and ovText:find("Friends Ahead (1)", 1, true) and ovText:find("Quest 104  |cff8a8f981 ahead|r", 1, true)
   and ovText:find("Rita Rot, Sven Stein", 1, true))
-check("minimap: summary", TQ.ns.Minimap.Summary() == "3 quests to catch up here" and TQ.ns.Minimap.Shown())
+check("minimap: summary", TQ.ns.Minimap.Summary() == "Straggler: 3 quests here" and TQ.ns.Minimap.Shown())
 slash(TQ, "minimap off")
 check("minimap: off saved", TQ.ns.db.minimap.hide == true and not TQ.ns.Minimap.Shown())
 slash(TQ, "minimap on")
@@ -460,7 +460,9 @@ check("migration: old default all -> any", M1.ns.db.tracker.mode == "any")
 local M2 = newClient("Mats", "Realm", set(1, 1), {db = {members = {}, tracker = {mode = "all", modeChosen = true}}})
 check("migration: chosen all kept", M2.ns.db.tracker.mode == "all")
 local M3 = newClient("Mila", "Realm", set(1, 1), {db = {members = {}}, locale = "deDE"})
-check("deDE: texts in German", M3.ns.L.OV_ALL == "Nur du fehlst noch (%d)" and M3.ns.L.MARK_ONLY_YOU == "nur du fehlst" and M3.ns.L.TR_MODE_ANY:find("Mindestens", 1, true))
+check("deDE: texts in German", M3.ns.L.OV_ALL == "Nur du fehlst (%d)" and M3.ns.L.OV_SOME == "Freunde voraus (%d)"
+  and M3.ns.L.MARK_ONLY_YOU == "Nur du" and M3.ns.L.MARK_FRIENDS:format(2) == "2 voraus"
+  and M3.ns.L.TR_TITLE:format("Westfall") == "Westfall – Nachzügler" and M3.ns.L.TR_MODE_ANY:find("Mindestens", 1, true))
 
 -------------------------------------------------------------------------------------------
 -- Turn-in places (0.7.1: discreet): "Detonation at a Distance" is listed under Westfall and

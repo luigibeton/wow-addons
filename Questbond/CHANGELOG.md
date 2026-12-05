@@ -1,7 +1,9 @@
 # Questbond 0.8.1 (Launcher 0.8.7)
 
-- Markierung eindeutig: Gold „nur du fehlst“, wenn alle deine Freunde die Quest haben, grau „2/3 Freunde“, wenn nur einige (vorher „3/3“, das wie „alle inklusive mir“ klang). Der Tooltip nennt, wer sie hat und wer noch nicht, du eingeschlossen. Startseite: „Nur du fehlst noch“ und „Einige haben sie schon“.
-- Clear mark: gold "only you missing" when all your friends have the quest, grey "2/3 friends" when only some do (before "3/3", which read like "everyone including me"). The tooltip names who has it and who not yet, including you. Start page: "Only you are missing" and "Some have it already".
+- Die Aufhol-Liste heißt „Nachzügler“: Tracker-Kopf „<Zone> – Nachzügler“, Reiter „Nachzügler“ im Fenster mit den Abschnitten „Nur du fehlst“ und „Freunde voraus“.
+- Markierung eindeutig: gold „Nur du“, wenn alle deine Freunde die Quest haben, grau „2 voraus“ (Zahl = Freunde, die sie haben), wenn nur einige (vorher „3/3“, das wie „alle inklusive mir“ klang). Der Tooltip nennt, wer sie hat und wer noch nicht, du eingeschlossen.
+- The catch-up list is called "Straggler": tracker header "<zone> – Straggler", window tab "Straggler" with the sections "Only You Left" and "Friends Ahead".
+- Clear mark: gold "Only you" when all your friends have the quest, grey "2 ahead" (number = friends who have it) when only some do (before "3/3", which read like "everyone including me"). The tooltip names who has it and who not yet, including you.
 
 # Questbond 0.8.0 (Launcher 0.8.6)
 

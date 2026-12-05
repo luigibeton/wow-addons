@@ -19,8 +19,8 @@ DEUTSCH
 6. Während des Spiels: Knopf „Jetzt synchronisieren“ im Questbond-Fenster oder im Tracker (oder
    /qb reload, nicht im Kampf). Der Bildschirm lädt kurz neu; deine Quests gehen hoch, die Stände
    der Freunde, die offline sind, kommen an. Wer gleichzeitig online ist, gleicht ohnehin live ab.
-   Der Tracker zeigt die Quests deiner Zone, die mindestens einer schon hat und du nicht (gold „nur du fehlst“,
-   grau „2/3 Freunde“); im Tooltip steht, wer und wo du sie abgibst. Klick auf den
+   Der Tracker zeigt die Quests deiner Zone, die mindestens einer schon hat und du nicht („Nachzügler“: gold
+   „Nur du“, grau „2 voraus“); im Tooltip steht, wer und wo du sie abgibst. Klick auf den
    Tracker-Kopf oder den Minimap-Knopf öffnet das Fenster mit der Übersicht deiner Zone. Chatzeile beim Betreten der Abgabezone: /qb abgabe an (Standard aus).
 7. Poker (Tavern Hold'em, nur Spielchips, spielt mit eurer Questbond-Gruppe): /poker öffnet das
    Fenster, „Tisch eröffnen“ lädt alle Online-Freunde der Gruppe ein (Häkchen weg = nicht einladen),
@@ -47,8 +47,8 @@ ENGLISH
 6. While playing: "Sync now" in the Questbond window or tracker (or /qb reload, not in combat). The
    screen reloads briefly; your quests go up and offline friends' states come in. Friends who are
    online at the same time sync live anyway.
-   The tracker shows the quests of your zone at least one other has done and you have not (gold "only you
-   missing", grey "2/3 friends"); the tooltip says who and where to turn them in. A click on the
+   The tracker shows the quests of your zone at least one other has done and you have not ("Straggler": gold
+   "Only you", grey "2 ahead"); the tooltip says who and where to turn them in. A click on the
    tracker header or the minimap button opens the window with the overview of your zone. Chat line in the turn-in zone: /qb turnin on (off by default).
 7. Poker (Tavern Hold'em, play chips only, plays with your Questbond group): /poker opens the window,
    "Open a table" invites everyone of the group who is online (untick to leave someone out); the
