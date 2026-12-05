@@ -24,6 +24,7 @@ local function noopObj()
     if k == "Click" then return function() local fn = rawget(t, "_OnClick"); if fn then fn(t) end end end
     if k == "SetEnabled" then return function(_, v) rawset(t, "_enabled", v) end end
     if k == "IsEnabled" then return function() return rawget(t, "_enabled") end end
+    if k == "GetFrameLevel" then return function() return 1 end end
     if k == "SetChecked" then return function(_, v) rawset(t, "_checked", v) end end
     if k == "GetChecked" then return function() return rawget(t, "_checked") end end
     return function() return noopObj() end
@@ -63,6 +64,10 @@ local function newClient(first, surname, opts)
   env.print = function(...) local t = {} for i = 1, select("#", ...) do t[#t + 1] = tostring(select(i, ...)) end c.printed[#c.printed + 1] = table.concat(t, " ") end
   env.CreateFrame = function() local fr = noopObj(); c.frames[#c.frames + 1] = fr; return fr end
   env.ChatFrame_AddMessageEventFilter = function(ev, fn) c.filters[ev] = fn end
+  c.sounds, c.flashes = {}, 0
+  env.SOUNDKIT = {IG_PLAYER_INVITE = 880, ALARM_CLOCK_WARNING_2 = 12867}
+  env.PlaySound = function(id, channel) c.sounds[#c.sounds + 1] = {id = id, channel = channel, at = clock} end
+  env.FlashClientIcon = function() c.flashes = c.flashes + 1 end
   env.C_ChatInfo = {
     RegisterAddonMessagePrefix = function() return true end,
     SendAddonMessage = function(prefix, text, channel, target)
@@ -291,11 +296,21 @@ check("reveals known after showdown", G(C).reveal and G(C).reveal["Bert Kiesel"]
 -------------------------------------------------------------------------------------------
 -- Timeout: a player who does not act for 60 s folds and is marked away.
 -------------------------------------------------------------------------------------------
+local hand2Start = clock
 run(8)
 check("hand 2 dealt", engine(A).hand == 2)
 local slow = toActClient()
 local slowName = slow.full
-run(61)
+local function soundsOf(c, id, since) local n = 0 for _, x in ipairs(c.sounds) do if x.id == id and x.at >= since then n = n + 1 end end return n end
+local turnStart = hand2Start
+check("turn sound once", soundsOf(slow, 880, turnStart) == 1 and slow.flashes >= 1)
+check("turn sound on the master channel", slow.sounds[#slow.sounds].channel == "Master")
+local other = (slow == A) and B or A
+check("no turn sound for the others in this turn", soundsOf(other, 880, turnStart) == 0)
+run(45)
+check("no repeat during heartbeats, no warning yet", soundsOf(slow, 880, turnStart) == 1 and soundsOf(slow, 12867, turnStart) == 0)
+run(16)
+check("10 s warning once", soundsOf(slow, 12867, turnStart) == 1)
 local si = A.ns.Engine.SeatOf(engine(A), slowName)
 check("timeout folds", engine(A).hand > 2 or engine(A).seats[si].folded)
 check("timeout marks away", engine(A).seats[si].away)
@@ -311,6 +326,14 @@ while engine(A).phase ~= "idle" and guard < 60 do
   run(1)
 end
 check("hand 2 finished", engine(A).phase == "idle")
+-- sound off: nothing plays
+slash(B, "sound aus")
+local before = #B.sounds
+B.ns.UI.OnState({hand = 99, phase = "flop", toAct = B.ns.Game.SeatIndex("Bert Kiesel"), seats = {}})
+check("sound off: silent", #B.sounds == before and B.ns.db.sound == false)
+B.ns.G.turnAlerted = nil
+slash(B, "sound an")
+check("sound on again", B.ns.db.sound == true)
 check("chips conserved after timeout", sumChips(A) == total0)
 
 -------------------------------------------------------------------------------------------

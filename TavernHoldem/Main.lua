@@ -62,6 +62,12 @@ SlashCmdList.TAVERNHOLDEM = function(input)
   elseif cmd == "letters" then
     ns.db.letters = not ns.db.letters
     if ns.UI then ns.UI.Refresh() end
+  elseif cmd == "sound" then
+    local a = arg:lower()
+    if a == "an" or a == "on" then ns.db.sound = true
+    elseif a == "aus" or a == "off" then ns.db.sound = false
+    else ns.db.sound = (ns.db.sound == false) end
+    msg(ns.db.sound == false and L.SOUND_OFF or L.SOUND_ON)
   elseif cmd == "debug" then ns.debug = not ns.debug; msg("debug " .. tostring(ns.debug))
   else
     for part in L.HELP:gmatch("[^|]+") do msg(part:gsub("^%s+", ""):gsub("%s+$", "")) end

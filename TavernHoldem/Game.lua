@@ -317,6 +317,7 @@ end
 -- Turn timer, heartbeat, next hand, dealer silence. Called every second.
 function Game.Tick()
   Lobby.Tick(ns.UI and ns.UI.IsShown())
+  if ns.UI and ns.UI.TurnTick then ns.UI.TurnTick() end
   if not G.tid then
     if ns.UI then ns.UI.Tick() end
     return
@@ -413,7 +414,7 @@ end
 
 function Game.Do(action, amount)
   if not G.tid or not G.snap then return end
-  G.waiting, G.status = true, nil
+  G.waiting, G.status, G.turnAlerted = true, nil, nil
   send(join({"A", G.tid, G.snap.hand, action, amount or 0}))
   refresh()
 end
@@ -489,6 +490,7 @@ local function playerMessage(f)
       if s then ns.db.chips[ns.me] = s.chips end
     end
     refresh()
+    if ns.UI and ns.UI.OnState then ns.UI.OnState(snap) end   -- sound/flash when it is my turn
   elseif kind == "D" then
     G.hole = {hand = tonumber(f[3]), cards = Engine.ParseCards(f[4]) or {}}
     refresh()

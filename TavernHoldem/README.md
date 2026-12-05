@@ -13,14 +13,16 @@ nur sie haben die Addons). Ohne Questbond oder mit leerer Liste zeigt das Fenste
    „Online in deiner Gruppe“ mit Häkchen. Wer kein Häkchen hat, wird nicht eingeladen (bleibt gespeichert).
 2. „Tisch eröffnen“ (oder `/poker open`): du bist Dealer, alle angehakten Online-Mitglieder bekommen
    eine Einladung mit „Mitspielen“/„Ablehnen“. Wer sie verpasst, tritt im Fenster bei.
-3. Ab zwei Spielern wird automatisch gegeben. Im Fenster: Passen, Schieben/Mitgehen, Erhöhen mit
-   Betrag (Knöpfe „Pot“ und „All-in“ füllen den Betrag), dann „Erhöhen“. 60 s Zeit pro Zug.
+3. Ab zwei Spielern wird automatisch gegeben. Du sitzt unten, deine Karten liegen groß unten links.
+   Bist du dran, leuchtet dein Platz, es gibt einen Ton (`/poker sound aus` schaltet ihn ab) und einen
+   Zeitbalken (60 s). Rechts unten: Passen, Schieben/Mitgehen, Erhöhen; den Betrag wählst du mit dem
+   Regler, im Feld oder mit „½ Pot“, „Pot“, „All-in“. UX-Notizen: `DESIGN.md`.
 4. Jeder startet mit 1000 Chips. Pleite? `/poker rebuy`. Aufstehen: `/poker leave`.
 
 Befehle: `open [klein groß]` (Blinds, Standard 10/20), `invite [Name]` (Gruppe erneut einladen
 bzw. ein Mitglied), `join`, `leave`,
 `host Name` (Dealer übergeben, nach der laufenden Hand), `pause` (Geben anhalten/weiter, nur Dealer),
-`close`, `rebuy`, `letters` (Buchstaben s/h/d/c statt ♠♥♦♣), ohne Befehl: Fenster an/aus.
+`close`, `rebuy`, `sound an|aus`, `letters` (Buchstaben s/h/d/c statt ♠♥♦♣), ohne Befehl: Fenster an/aus.
 
 ## Regeln
 
@@ -39,7 +41,7 @@ Gewinner links vom Button. Alle Spieler im Showdown zeigen ihre Karten.
 | `Net.lua` | Addon-Nachrichten: Whisper (Forever-Namen „Vorname Nachname“ ohne Realm), PARTY/RAID, Warteschlange, Drosselung, Lockdown, Offline-Erkennung |
 | `Lobby.lua` | Spielerkreis (Questbond-Gruppenliste) und Lobby: wer ist online, offene Tische |
 | `Game.lua` | Tischprotokoll: Dealer (Autorität) und Spieler |
-| `UI.lua` | Tischfenster |
+| `UI.lua` | Tischfenster (ovaler Tisch, Sitze, gezeichnete Karten, Aktionsleiste), Lobby, Ton beim Zug |
 | `Main.lua`, `Locales.lua` | Start, Befehle, Texte DE/EN |
 
 - **Netz** wie Questbond (`Questbond/DESIGN.md` 1.3 und 1.6): nur Addon-Nachrichten, Präfix
