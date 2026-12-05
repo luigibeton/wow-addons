@@ -1,7 +1,7 @@
 # TankList 1.4.0
 
-- Symbol und Balken verblassen, wenn die Aggro knapp wird, und das entsperrte Fenster kannst du unten rechts auf deine Wunschgröße ziehen.
-- The icon and bar fade as aggro gets close, and you can resize the unlocked window from its bottom-right corner.
+- Symbol und Balken verblassen, wenn die Aggro knapp wird, und das Fenster passt sich der Liste an, bis du es entsperrst und unten rechts größer ziehst.
+- The icon and bar fade as aggro gets close, and the window fits the list until you unlock it and drag the bottom-right corner to make it bigger.
 
 # TankList 1.3.0
 

@@ -19,6 +19,7 @@ local L = ns.L
 local CLICK_ROWS, EXTRA_ROWS = 10, 6
 local ROW_COUNT, HEADER_H, FOOTER_H = CLICK_ROWS + EXTRA_ROWS, 20, 14
 local WIDTH, HEIGHT = 340, HEADER_H + FOOTER_H + ROW_COUNT * 18
+local MIN_PITCH = 16
 local C = {
   -- mode "tank": you are the tank
   mine  = {0.05, 0.82, 0.62}, -- you have aggro
@@ -49,12 +50,12 @@ local function bounded(value, fallback, low, high)
   return math.max(low, math.min(high, value))
 end
 local function windowSize(width, height)
-  return bounded(width, WIDTH, 304, 640), bounded(height, HEIGHT, 290, 578)
+  return bounded(width, WIDTH, 304, 640), bounded(height, HEIGHT, HEADER_H + FOOTER_H + MIN_PITCH, 578)
 end
 
-local f = CreateFrame("Frame", "TankListFrame", UIParent, "BackdropTemplate")
+local f = CreateFrame("Frame", "TankListFrame", UIParent)
 f:SetSize(WIDTH, HEIGHT)
-f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton"); f:SetClampedToScreen(true)
+f:SetMovable(true); f:SetClampedToScreen(true)
 local moving, resizing
 local function savePosition()
   local p, _, rp, x, y = f:GetPoint()
@@ -66,9 +67,16 @@ end)
 f:SetScript("OnDragStop", function(s)
   if moving then s:StopMovingOrSizing(); moving = nil; savePosition() end
 end)
-if f.SetBackdrop then
-  f:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1})
-  f:SetBackdropColor(0, 0, 0, 0.45); f:SetBackdropBorderColor(0, 0, 0, 0.8)
+-- The backdrop can follow the rows in combat without moving their secure parent.
+local panel = CreateFrame("Frame", nil, f, "BackdropTemplate")
+panel:SetPoint("TOPLEFT"); panel:SetPoint("TOPRIGHT")
+panel:SetFrameLevel(f:GetFrameLevel())
+panel:EnableMouse(true); panel:RegisterForDrag("LeftButton")
+panel:SetScript("OnDragStart", function() f:GetScript("OnDragStart")(f) end)
+panel:SetScript("OnDragStop", function() f:GetScript("OnDragStop")(f) end)
+if panel.SetBackdrop then
+  panel:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1})
+  panel:SetBackdropColor(0, 0, 0, 0.45); panel:SetBackdropBorderColor(0, 0, 0, 0.8)
 end
 local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 title:SetPoint("TOPLEFT", 4, -3); title:SetText(L.TITLE)
@@ -84,6 +92,17 @@ modeBtn:SetPoint("TOPRIGHT", 0, 0); modeBtn:SetSize(96, 17)
 modeBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 local modeText = modeBtn:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 modeText:SetPoint("TOPRIGHT", -4, -4); modeText:SetJustifyH("RIGHT")
+
+local function clippedName(bar)
+  local column = CreateFrame("Frame", nil, bar)
+  column:SetClipsChildren(true)
+  local text = column:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  text:SetPoint("LEFT")
+  text:SetJustifyH("LEFT")
+  text:SetWordWrap(false)
+  text:SetMaxLines(1)
+  return text, column
+end
 
 local function makeRow(i, clickable)
   local r
@@ -104,10 +123,8 @@ local function makeRow(i, clickable)
   r.lead:SetPoint("LEFT", r.track, "LEFT")
   r.stage = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   r.stage:SetJustifyH("LEFT"); r.stage:SetWordWrap(false)
-  r.name = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.name:SetJustifyH("LEFT"); r.name:SetWordWrap(false)
-  r.who = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.who:SetJustifyH("LEFT"); r.who:SetWordWrap(false)
+  r.name, r.nameColumn = clippedName(r.bar)
+  r.who, r.whoColumn = clippedName(r.bar)
   r.dist = r.bar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   r.dist:SetJustifyH("RIGHT"); r.dist:SetWordWrap(false)
   -- Target highlight: bright border and arrow on the left.
@@ -137,9 +154,17 @@ local function setFontSize(text, size)
   if type(font) == "string" then text:SetFont(font, size, flags or "") end
 end
 
+local pitch, occupied, manualHeight = 18, 0, 0
+local function updatePanel()
+  local height = math.max(manualHeight, HEADER_H + FOOTER_H + math.max(1, occupied) * pitch)
+  if panel:GetHeight() ~= height then panel:SetHeight(height) end
+  if not InCombatLockdown() and f:GetHeight() ~= height then f:SetHeight(height) end
+end
+
 local function layout(width, height)
-  f:SetSize(width, height)
-  local pitch = (height - HEADER_H - FOOTER_H) / ROW_COUNT
+  f:SetWidth(width)
+  manualHeight = height or 0
+  pitch = math.max(MIN_PITCH, ((height or HEIGHT) - HEADER_H - FOOTER_H) / ROW_COUNT)
   local font = math.floor(math.min(16, width / 29, 10 + (pitch - 16) / 3))
   local rowWidth = width - 8
   local nameX = 12 + font
@@ -157,16 +182,20 @@ local function layout(width, height)
     r.leadWidth, r.markScale = leadWidth, math.min(pitch / 18, font / 10)
     r.track:SetPoint("LEFT", leadX, 0); r.track:SetSize(leadWidth, pitch / 5)
     r.lead:SetHeight(pitch / 5)
-    r.name:SetPoint("LEFT", nameX, 0); r.name:SetWidth(whoX - nameX - 4)
-    r.who:SetPoint("LEFT", whoX, 0); r.who:SetWidth(whoWidth)
+    local nameWidth = whoX - nameX - 4
+    r.nameColumn:SetPoint("LEFT", nameX, 0); r.nameColumn:SetSize(nameWidth, pitch - 2)
+    r.name:SetWidth(nameWidth)
+    r.whoColumn:SetPoint("LEFT", whoX, 0); r.whoColumn:SetSize(whoWidth, pitch - 2)
+    r.who:SetWidth(whoWidth)
     r.stage:SetPoint("LEFT", stageX, 0); r.stage:SetWidth(stageWidth)
     r.dist:SetPoint("RIGHT", -3, 0); r.dist:SetWidth(distanceWidth)
     setFontSize(r.name, font); setFontSize(r.who, font)
     setFontSize(r.stage, font); setFontSize(r.dist, font)
   end
+  updatePanel()
 end
 
-local grip = CreateFrame("Button", nil, f)
+local grip = CreateFrame("Button", nil, panel)
 grip:SetSize(14, FOOTER_H); grip:SetPoint("BOTTOMRIGHT", -2, 1)
 local gripTexture = grip:CreateTexture(nil, "ARTWORK")
 gripTexture:SetAllPoints()
@@ -181,7 +210,7 @@ grip:SetScript("OnDragStart", function()
   local x, y = GetCursorPosition()
   local left, top = f:GetLeft(), f:GetTop()
   if not left or not top then return end
-  resizing = {x = x, y = y, width = f:GetWidth(), height = f:GetHeight(), scale = f:GetEffectiveScale()}
+  resizing = {x = x, y = y, width = f:GetWidth(), height = panel:GetHeight(), scale = f:GetEffectiveScale()}
   f:ClearAllPoints()
   f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
   savePosition()
@@ -191,9 +220,13 @@ local function resizeFromCursor()
   local x, y = GetCursorPosition()
   local width, height = windowSize(resizing.width + (x - resizing.x) / resizing.scale,
     resizing.height - (y - resizing.y) / resizing.scale)
-  if width == f:GetWidth() and height == f:GetHeight() then return end
-  layout(width, height)
-  db.width, db.height = width, height
+  if math.abs(y - resizing.y) / resizing.scale >= 1 then
+    local autoHeight = HEADER_H + FOOTER_H + math.max(1, occupied) * 18
+    db.height = height > autoHeight and height or nil
+  end
+  if width == f:GetWidth() and manualHeight == (db.height or 0) then return end
+  layout(width, db.height)
+  db.width = width
 end
 grip:SetScript("OnDragStop", function() resizeFromCursor(); resizing = nil end)
 grip:SetScript("OnHide", function() resizing = nil end)
@@ -517,16 +550,22 @@ local function draw()
       if assigned[i] ~= u then assigned[i] = u; rows[i]:SetAttribute("unit", u) end
     end
   end
-  local used = {}
+  local used, lastRow = {}, 0
   for i = 1, CLICK_ROWS do
     local e = assigned[i] and byUnit[assigned[i]]
-    paint(rows[i], e, mode); if e then used[e.u] = true end
+    paint(rows[i], e, mode); if e then used[e.u] = true; lastRow = i end
   end
   local k = 0
   for _, e in ipairs(found) do
-    if not used[e.u] and k < EXTRA_ROWS then k = k + 1; paint(extras[k], e, mode) end
+    if not used[e.u] and k < EXTRA_ROWS then
+      k = k + 1
+      extras[k]:SetPoint("TOPLEFT", 4, -HEADER_H - (lastRow + k - 1) * pitch)
+      paint(extras[k], e, mode)
+    end
   end
   for i = k + 1, EXTRA_ROWS do paint(extras[i], nil) end
+  occupied = lastRow + k
+  updatePanel()
   title:SetText(#found > 0 and L.TITLE_N:format(#found) or L.TITLE)
 end
 
@@ -584,6 +623,7 @@ if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.
   TankList_TEST.classify, TankList_TEST.detectMode, TankList_TEST.currentMode, TankList_TEST.LEGEND = classify, detectMode, currentMode, LEGEND
   TankList_TEST.leadFor, TankList_TEST.groupUnits = leadFor, groupUnits
   TankList_TEST.window, TankList_TEST.grip, TankList_TEST.rows = f, grip, rows
+  TankList_TEST.panel, TankList_TEST.draw = panel, draw
   TankList_TEST.slash = function(msg) SlashCmdList.TANKLIST(msg) end
   TankList_TEST.setdb = function(t) db = t end end
 f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("SPELLS_CHANGED")
@@ -608,7 +648,8 @@ f:SetScript("OnEvent", function(_, ev, name)
   if db.pos then f:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
   else f:SetPoint("RIGHT", UIParent, "RIGHT", -260, 80) end
   f:SetScale(db.scale or 1)
-  layout(windowSize(db.width, db.height))
+  local width, height = windowSize(db.width, db.height)
+  layout(width, db.height and height)
   updateGrip()
 end)
 

@@ -58,6 +58,9 @@ function frameMethods:SetScript(event, callback) self.scripts[event] = callback 
 function frameMethods:GetScript(event) return self.scripts[event] end
 function frameMethods:SetSize(w, h) self.width, self.height = w, h end
 function frameMethods:SetWidth(w) self.width = w end
+function frameMethods:SetHeight(h) self.height = h end
+function frameMethods:SetClipsChildren(clips) self.clips = clips end
+function frameMethods:SetMaxLines(lines) self.lines = lines end
 function frameMethods:GetWidth() return self.width end
 function frameMethods:GetHeight() return self.height end
 function frameMethods:SetPoint(...) self.point = {...} end
@@ -76,6 +79,8 @@ local combat, cursorX, cursorY = false, 0, 0
 function InCombatLockdown() return combat end
 function GetCursorPosition() return cursorX, cursorY end
 function GetTime() return 0 end
+function UnitHealthMax() return 100 end
+function UnitHealth() return 60 end
 
 TankList_TEST = {}
 local src = io.open(file):read("a")
@@ -285,17 +290,36 @@ if T.classify then
   local w, h = window:GetWidth(), window:GetHeight()
   local oldFont, oldLead, oldPitch = row.stage.fontSize, row.track.width, -T.rows[2].point[3]
   drag("OnDragStart")
-  cursorX, cursorY = 400, -240
+  cursorX, cursorY = 400, -720
   drag("OnDragStop")
-  check("Fenster: skaliertes Ziehen speichert Breite und Höhe", TankListDB.width == w + 200 and TankListDB.height == h + 120)
+  check("Fenster: skaliertes Ziehen speichert Breite und Höhe", TankListDB.width == w + 200 and TankListDB.height == h + 360)
   check("Fenster: Schrift, Balken und Zeilenhöhe wachsen", row.stage.fontSize > oldFont and row.track.width > oldLead and -T.rows[2].point[3] > oldPitch)
   check("Fenster: Stufentext und Balken liegen nebeneinander", row.stage.point[2] + row.stage.width < row.track.point[2])
   event("ADDON_LOADED")
-  check("Fenster: gespeicherte Größe nach Laden", window:GetWidth() == w + 200 and window:GetHeight() == h + 120)
+  check("Fenster: gespeicherte Größe nach Laden", window:GetWidth() == w + 200 and window:GetHeight() == h + 360)
   drag("OnDragStart")
   cursorX, cursorY = -3000, 3000
   drag("OnDragStop")
-  check("Fenster: Mindestgröße mit sichtbaren Zeilen", window:GetWidth() == 304 and window:GetHeight() == 290 and row.stage.fontSize >= 10)
+  check("Fenster: Mindestbreite und automatische Höhe", window:GetWidth() == 304 and window:GetHeight() == h and TankListDB.height == nil)
+  local function displayedRight(text, name, column)
+    -- Approximate raw glyph widths; the clip frame is the hard pixel limit.
+    return column.point[2] + math.min(#name * text.fontSize * 0.6, text.width, column.width)
+  end
+  check("Mindestbreite: langer Gegnername und Zielname bleiben in ihren Spalten",
+    row.nameColumn.clips and row.whoColumn.clips and row.name.lines == 1 and row.who.lines == 1
+    and displayedRight(row.name, "Defias-Wachposten", row.nameColumn) < row.whoColumn.point[2]
+    and displayedRight(row.who, "Bert", row.whoColumn) < row.stage.point[2])
+  W = base()
+  W.tgt.nameplate1 = "party1"
+  T.draw()
+  check("Fenster: eine Gegnerzeile braucht keinen Leerraum", T.panel:GetHeight() == h)
+  for i = 2, 5 do
+    local token = "nameplate" .. i
+    W.units[token] = {guid = "Creature-0-" .. i, enemy = true}
+    W.tgt[token] = "party1"
+  end
+  T.draw()
+  check("Fenster: wächst automatisch auf fünf Gegnerzeilen", T.panel:GetHeight() == h + 4 * 18)
   print = function() end
   T.slash("lock")
   drag("OnDragStart")
@@ -309,6 +333,10 @@ if T.classify then
   drag("OnDragStart")
   combat = true
   event("PLAYER_REGEN_DISABLED")
+  W.units.nameplate6 = {guid = "Creature-0-6", enemy = true}
+  W.tgt.nameplate6 = "party1"
+  T.draw()
+  check("Fenster: Kampfnachzügler wächst nur im Hintergrund", T.panel:GetHeight() == h + 5 * 18 and window:GetHeight() == h + 4 * 18)
   cursorX, cursorY = 500, -500
   drag("OnDragStop")
   check("Fenster: Kampfbeginn bricht Ziehen ab", grip.visible == false and window:GetWidth() == 304)
