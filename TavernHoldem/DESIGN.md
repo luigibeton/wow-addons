@@ -109,7 +109,8 @@ Nicht übernommen: Aktionen nur kurz einblenden (bei 1 Nachricht/s Drosselung w�
   Einsatz 99999, längster Aktion; Banner; Menü offen). Dazu das Foto nachgestellt (Hand 2, KI hat den
   Button und geht mit).
 - `tests/render_mock.lua`: Mock-Bilder (SVG, mit ImageMagick als PNG) aus derselben Geometrie, nach
-  `build/mock/`; Überlappungen würden rot markiert.
+  `build/mock/`; Überlappungen würden rot markiert. Dazu `minimap-button.png` (Knopf am Minimap-Rand mit
+  Tooltip).
 - Im Client ungeprüft: echte Schriftbreiten, Maske, Texturen, StaticPopup mit Eingabefeld.
 
 ## 3. Prüfung 0.3.2 (unabhängig, Code-Review + Fuzz-Simulation)
@@ -242,7 +243,8 @@ keinen Eintrag oder kein UI-Gegenstück hat; er klickt die Elemente auch an.
 
 | Befehl | Ort in der UI |
 | --- | --- |
-| `/poker show` (auch nur `/poker`) | Das Fenster selbst; schließen mit dem X oder Esc. Es öffnet sich bei Einladung und wenn ich dran bin. |
+| `/poker show` (auch nur `/poker`) | Minimap-Knopf (Münze am Minimap-Rand): Klick öffnet/schließt das Fenster, Rechtsklick öffnet es mit dem Menü. Schließen auch mit dem X oder Esc; das Fenster öffnet sich außerdem bei Einladung und wenn ich dran bin. |
+| `/poker minimap` [an/aus] | Menü „Minimap-Knopf: an/aus“; verschieben durch Ziehen am Minimap-Rand. |
 | `/poker open` `new` [klein groß] | Startbereich: „Tisch eröffnen“, links daneben der Knopf „Blinds 10/20“ (jeder Klick: 5/10, 10/20, 25/50, 50/100, 100/200). |
 | `/poker invite` `inv` [Name] | Am Tisch (Dealer): „Gruppe einladen“; ein einzelnes Mitglied: Menü „Mitglied einladen …“ (Namensfeld). |
 | `/poker join` `accept` | Einladungsfenster „Mitspielen“; Startbereich: „Beitreten“ bei den offenen Tischen. |
@@ -259,8 +261,15 @@ keinen Eintrag oder kein UI-Gegenstück hat; er klickt die Elemente auch an.
 | `/poker help` (jedes unbekannte Wort) | Menü „Alle Befehle (Chat)“. |
 
 Das Menü ist ein eigener Rahmen unter dem Knopf „Menü“ oben rechts (keine Dropdown-API, die je nach
-Client-Version fehlt); seine Einträge hängen von der Lage ab (Dealer, Übung, kein Tisch). Offen: Das
-Fenster lässt sich ohne Befehl nur über Einladung oder Zug öffnen, ein Minimap-Knopf fehlt.
+Client-Version fehlt); seine Einträge hängen von der Lage ab (Dealer, Übung, kein Tisch).
+
+Minimap-Knopf (`Minimap.lua`): eigener Code ohne Bibliothek, wie in Questbond (`Questbond/Minimap.lua`,
+im Stil von LibDBIcon; LibDBIcon ist im Repo nicht üblich). Er sitzt am Rand der Minimap, Winkel in
+`TavernHoldemDB.minimap.angle` (Start 225°, unten links, neben Questbonds 200°), aus mit
+`TavernHoldemDB.minimap.hide`. Linksklick: Fenster auf/zu; Rechtsklick: Fenster mit offenem Menü;
+Ziehen: am Rand verschieben; Tooltip: Name, Statuszeile des Tisches, die drei Bedienhinweise. Ist er
+abgeschaltet, bleibt `/poker` als Weg zum Fenster (und das Menü zum Wiedereinschalten). Der
+Wächter-Test klickt ihn: Ohne einen Knopf, der das Fenster öffnet, ist `show` rot.
 
 ## Nutzungsbedingungen
 

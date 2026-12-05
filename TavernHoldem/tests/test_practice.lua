@@ -2,7 +2,7 @@
 -- without Questbond and without any network message, the AI acts after 1-2 s with legal actions,
 -- chips are conserved, practice chips are separate from the group chips, the AI sees only its own
 -- cards, the start area starts the chosen level. Run: luajit tests/test_practice.lua [hands=200]
-local FILES = {"Locales.lua", "Engine.lua", "AI.lua", "Net.lua", "Lobby.lua", "Game.lua", "UI.lua", "Main.lua"}
+local FILES = {"Locales.lua", "Engine.lua", "AI.lua", "Net.lua", "Lobby.lua", "Game.lua", "UI.lua", "Minimap.lua", "Main.lua"}
 
 local unpack = table.unpack or unpack
 local clock, bus, clients, online, frozen = 0, {}, {}, {}, {}

@@ -4,7 +4,7 @@
 -- (practice against the AI, or a group of 2 to 8 players) without the WoW client.
 -- Run from TavernHoldem/: the test and the mock renderer dofile() this file.
 local H = {}
-local FILES = {"Locales.lua", "Engine.lua", "AI.lua", "Net.lua", "Lobby.lua", "Game.lua", "UI.lua", "Main.lua"}
+local FILES = {"Locales.lua", "Engine.lua", "AI.lua", "Net.lua", "Lobby.lua", "Game.lua", "UI.lua", "Minimap.lua", "Main.lua"}
 
 local clock, bus, clients, online = 0, {}, {}, {}
 H.clients = clients

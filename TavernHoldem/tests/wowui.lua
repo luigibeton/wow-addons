@@ -83,6 +83,8 @@ function Region:GetPoint(i)
   if p then return p.point, p.rel, p.relPoint, p.x, p.y end
 end
 function Region:GetNumPoints() return #self.points end
+function Region:GetCenter() local l, b, r, t = M.Rect(self); return (l + r) / 2, (b + t) / 2 end
+function Region:GetEffectiveScale() return 1 end
 function Region:SetParent(p) self.parent = p end
 function Region:GetParent() return self.parent end
 -- visibility
@@ -231,6 +233,8 @@ function M.Install(env, screenW, screenH)
   local ui = new("Frame", nil); ui.level = 0
   env.UIParent = ui
   env.CreateFrame = M.CreateFrame
+  local mm = new("Frame", ui); mm:SetSize(140, 140); mm:SetPoint("TOPRIGHT", ui, "TOPRIGHT", -20, -20)
+  env.Minimap = mm
   env.UISpecialFrames = env.UISpecialFrames or {}
   env.StaticPopupDialogs = env.StaticPopupDialogs or {}
   env.StaticPopup_Show = function(which, text) M.popup = {which = which, text = text} end

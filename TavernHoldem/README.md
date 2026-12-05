@@ -31,8 +31,8 @@ kleinen Schritten (80/200/400 Stichproben je Entscheidung), damit kein Bild ruck
 Befehle: `open [klein groß]` (Blinds, Standard 10/20), `invite [Name]` (Gruppe erneut einladen
 bzw. ein Mitglied), `join`, `leave`,
 `host Name` (Dealer übergeben, nach der laufenden Hand), `pause` (Geben anhalten/weiter, nur Dealer),
-`close`, `rebuy`, `ki leicht|mittel|schwer`, `sound an|aus`, `status`, `letters` (Buchstaben s/h/d/c statt ♠♥♦♣), ohne Befehl: Fenster an/aus.
-Jeder Befehl geht auch im Fenster (Knopf „Menü“ oben rechts, Rebuy am eigenen Platz, Blinds-Knopf im
+`close`, `rebuy`, `ki leicht|mittel|schwer`, `sound an|aus`, `status`, `letters` (Buchstaben s/h/d/c statt ♠♥♦♣), `minimap an|aus`, ohne Befehl: Fenster an/aus.
+Jeder Befehl geht auch im Fenster (Minimap-Knopf öffnet es, Knopf „Menü“ oben rechts, Rebuy am eigenen Platz, Blinds-Knopf im
 Startbereich); welcher wo: `DESIGN.md` Abschnitt 5.
 
 ## Regeln
@@ -55,6 +55,7 @@ Wer aufsteht, passt; wer dabei all-in ist, spielt die Hand bis zum Showdown mit 
 | `Net.lua` | Addon-Nachrichten: Whisper (Forever-Namen „Vorname Nachname“ ohne Realm), PARTY/RAID, Warteschlange, Drosselung, Lockdown, Offline-Erkennung |
 | `Lobby.lua` | Spielerkreis (Questbond-Gruppenliste) und Lobby: wer ist online, offene Tische |
 | `Game.lua` | Tischprotokoll: Dealer (Autorität) und Spieler |
+| `Minimap.lua` | Minimap-Knopf ohne Bibliothek: Fenster auf/zu, Rechtsklick Menü, verschiebbar, abschaltbar |
 | `UI.lua` | Tischfenster (ovaler Tisch, Sitze mit festen Zonen, gezeichnete Karten, Aktionsleiste, Menü, Rebuy), Lobby mit Blinds-Knopf, Ton beim Zug; `UI.COMMANDS`: Befehl → Element im Fenster |
 | `Main.lua`, `Locales.lua` | Start, Befehle, Texte DE/EN |
 

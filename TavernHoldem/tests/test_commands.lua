@@ -124,6 +124,39 @@ click(join)
 H.run(4)
 check("join button = /poker join", guest.ns.G.tid == host.ns.G.tid)
 
+-- the minimap button opens the window without a command (/poker, /poker show)
+do
+  local c = H.practice("easy")[1]
+  local r = c.ns.UI.Regions()
+  local mb = r[c.ns.UI.COMMANDS.show]
+  local function press(button) local f = mb and mb.scripts.OnClick; if f then f(mb, button) end end
+  check("minimap button exists and is shown", mb ~= nil and mb:IsVisible())
+  c.ns.UI.Toggle()   -- close the window
+  check("window closed", not c.ns.UI.IsShown())
+  press("LeftButton")
+  check("minimap button: click opens the window (= /poker)", c.ns.UI.IsShown())
+  press("LeftButton")
+  check("minimap button: click again closes it", not c.ns.UI.IsShown())
+  press("RightButton")
+  check("minimap button: right-click opens the window with the menu", c.ns.UI.IsShown() and r.menu:IsShown())
+  check("menu has the minimap entry", r["menu.minimap"]:IsVisible())
+  -- drag: the button moves around the rim, the angle is saved
+  if not (mb and mb.scripts.OnDragStart) then mb = c.ns.Minimap.Button() end   -- the drag checks need the real button
+  local mx, my = c.env.Minimap:GetCenter()
+  c.env.GetCursorPosition = function() return mx, my - 100 end
+  mb.scripts.OnDragStart(mb); mb.scripts.OnUpdate(mb, 0.1); mb.scripts.OnDragStop(mb)
+  c.ui.Invalidate()
+  local bx, by = mb:GetCenter()
+  check("drag: angle saved (270 = below the minimap)", c.db.minimap.angle == 270, c.db.minimap.angle)
+  check("drag: the button sits on the rim below", math.abs(bx - mx) < 1 and math.abs((my - by) - 80) < 1, bx .. "," .. by)
+  click(r["menu.minimap"])
+  check("menu: minimap button off (= /poker minimap off)", not mb:IsVisible() and c.db.minimap.hide == true)
+  c.ns.UI.OpenMenu(); click(r["menu.minimap"])
+  check("menu: minimap button on again", mb:IsVisible() and c.db.minimap.hide == false)
+  -- the guard itself: without a working way to open the window the test is red
+  c.ns.Game.Leave()
+end
+
 -- practice: the level buttons = /poker ki
 local P = H.practice("hard")[1]
 check("practice table runs", P.ns.G.practice == "hard")

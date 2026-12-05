@@ -12,7 +12,7 @@
 --     sits there twice, the chips of everybody (seats + saved chips) = start + rebuys, each
 --     player's saved chips = his seat.
 -- Usage (from the TavernHoldem folder): luajit tests/test_fuzz.lua [hands=1000] [seed=1] [-v]
-local FILES = {"Locales.lua", "Engine.lua", "AI.lua", "Net.lua", "Lobby.lua", "Game.lua", "UI.lua", "Main.lua"}
+local FILES = {"Locales.lua", "Engine.lua", "AI.lua", "Net.lua", "Lobby.lua", "Game.lua", "UI.lua", "Minimap.lua", "Main.lua"}
 local HANDS = tonumber(arg and arg[1]) or 1000
 local SEED = tonumber(arg and arg[2]) or 1
 local VERBOSE = arg and (arg[3] == "-v" or arg[3] == "-t" or arg[3] == "-w")
