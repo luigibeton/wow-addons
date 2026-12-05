@@ -62,6 +62,7 @@ SlashCmdList.TAVERNHOLDEM = function(input)
   elseif cmd == "letters" then
     ns.db.letters = not ns.db.letters
     if ns.UI then ns.UI.Refresh() end
+  elseif cmd == "status" then Game.PrintStatus()
   elseif cmd == "sound" then
     local a = arg:lower()
     if a == "an" or a == "on" then ns.db.sound = true

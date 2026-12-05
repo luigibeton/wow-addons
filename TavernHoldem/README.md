@@ -22,7 +22,7 @@ nur sie haben die Addons). Ohne Questbond oder mit leerer Liste zeigt das Fenste
 Befehle: `open [klein groß]` (Blinds, Standard 10/20), `invite [Name]` (Gruppe erneut einladen
 bzw. ein Mitglied), `join`, `leave`,
 `host Name` (Dealer übergeben, nach der laufenden Hand), `pause` (Geben anhalten/weiter, nur Dealer),
-`close`, `rebuy`, `sound an|aus`, `letters` (Buchstaben s/h/d/c statt ♠♥♦♣), ohne Befehl: Fenster an/aus.
+`close`, `rebuy`, `sound an|aus`, `status`, `letters` (Buchstaben s/h/d/c statt ♠♥♦♣), ohne Befehl: Fenster an/aus.
 
 ## Regeln
 
@@ -58,7 +58,7 @@ Gewinner links vom Button. Alle Spieler im Showdown zeigen ihre Karten.
 - **Drosselung**: eigene Warteschlange mit Byte-Budget wie ChatThrottleLib (800 B/s, Vorrat 4000) und
   dem Server-Ergebnis `AddonMessageThrottle` (dann 1 s Pause). Während `InChatMessagingLockdown`
   (Bosskampf, M+, PvP) wartet die Warteschlange.
-- **Ausfälle**: Wer 60 s nicht handelt, passt und gilt als abwesend (setzt aus, Knopf „Bin wieder da“).
+- **Ausfälle**: Wer 60 s nicht handelt, passt und spielt danach mit 15 s Zeit weiter, bis er wieder handelt (0.3.1; vorher setzte er aus, und zu zweit blieb der Tisch stehen). Wer offline ist, setzt aus. Statuszeile oben am Tisch, `/poker status` im Chat. Hört ein Spieler 15 s nichts vom Dealer, fordert er den Stand neu an; nach 30 s übernimmt der nächste Spieler in Sitzreihenfolge als Dealer (laufende Hand wird zurückgegeben), alle 30 s der nächste.
   Wer offline geht, passt sofort, sobald der Dealer es merkt (zurückprallender Whisper beim nächsten
   Stand, spätestens nach 20 s; in der Gruppe über `UnitIsConnected`). Hört ein Spieler 75 s nichts vom
   Dealer, verlässt er den Tisch; die Chips einer offenen Hand behält er (gespeichert wird nur nach
@@ -68,7 +68,7 @@ Gewinner links vom Button. Alle Spieler im Showdown zeigen ihre Karten.
 - **Chips** je Charakter in `TavernHoldemDB.chips`, neu 1000. Jeder bringt seine Chips an den Tisch
   (Vertrauen unter Freunden: der Dealer sieht technisch alle Karten, wie ein echter Geber).
 
-Tests (LuaJIT oder Lua 5.1+): `cd TavernHoldem && luajit tests/test_engine.lua && luajit tests/test_sim.lua`.
+Tests (LuaJIT oder Lua 5.1+): `cd TavernHoldem && luajit tests/test_engine.lua && luajit tests/test_sim.lua && luajit tests/test_flow.lua` (`test_flow.lua`: Ablauf nach jeder Hand mit 2 und 3 Spielern, Countdown, Statuszeile, 0 Chips, Timeout, Pause, verlorene Nachrichten, Dealer weg oder geht).
 `test_engine.lua`: alle Kategorien, Kicker, Wheel, Split, Setzrunden, Mindest-Raise, unvollständiges
 All-in, Side-Pots, zufällige Partien (Chips bleiben erhalten). `test_sim.lua`: sechs simulierte Clients
 über einen Nachrichtenbus (Lobby mit Questbond-Gruppe, Fremdem und Spieler ohne Questbond,

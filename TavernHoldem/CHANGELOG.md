@@ -1,3 +1,10 @@
+# Tavern Hold'em 0.3.1
+
+- Die nächste Hand startet zuverlässig nach einem für alle sichtbaren Countdown („Nächste Hand in 5 s“), solange zwei Spieler Chips haben. Vorher blieb der Tisch stehen, wenn ein Spieler einmal die 60 s verpasst hatte (er wurde nicht mehr ausgeteilt) oder bei 0 Chips; den Countdown sah nur der Dealer. Wer die Zeit verpasst, spielt jetzt weiter mit 15 s Zeit, bis er wieder handelt. Wer 0 Chips hat, schaut zu (Hinweis `/poker rebuy`).
+- Statuszeile oben am Tisch: „Warte auf Spieler (1/2)“, „Du bist dran (42 s)“, „X ist dran“, „Showdown“, „Nächste Hand in 3 s“, „Pausiert“, „Verbindung zum Dealer verloren – neuer Dealer: Y“. `/poker status` schreibt sie mit Hand, Dealer und Chips in den Chat.
+- Selbstheilung: 15 s nichts vom Dealer → Stand neu anfordern; 30 s → der nächste Spieler übernimmt als Dealer (eine laufende Hand wird zurückgegeben).
+- The next hand reliably starts after a countdown everyone sees, as long as two players have chips. Before, the table stopped when a player had missed his 60 s once or had 0 chips, and only the dealer saw the countdown. Players at 0 chips watch (hint `/poker rebuy`). Status line at the top of the table and `/poker status`. Self-healing: 15 s without the dealer → resync; 30 s → the next player takes over as dealer (a running hand is returned).
+
 # Tavern Hold'em 0.3.0
 
 - Neuer Tisch: ovaler Filztisch mit Holzrand, Sitzplätze rundherum (du unten), Einsatz-Chips vor den Plätzen, Dealer-Button, echte kleine Karten (rot/schwarz, Rückseiten bei den anderen), Board und Pot in der Mitte, deine Karten groß unten. Wer dran ist, leuchtet und hat einen Zeitbalken. Erhöhen mit Schieberegler und den Knöpfen ½ Pot, Pot, All-in. Showdown: Gewinner und Gewinnerkarten gold, Handname in der Mitte.

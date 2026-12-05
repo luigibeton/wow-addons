@@ -19,9 +19,11 @@ ns.Game = Game
 
 Game.START_CHIPS = 1000
 Game.TURN_TIME = 60          -- seconds to act, then the player folds and is marked away
-Game.HOST_SILENCE = 75       -- seconds without a word from the dealer: table lost
-Game.HEARTBEAT = 20          -- the dealer resends the state when nothing happened for this long
-Game.DEAL_DELAY = 6          -- seconds between hands
+Game.SLOW_TIME = 15          -- turn time of a player who timed out before ("slow", until he acts)
+Game.RESYNC_AFTER = 15       -- seconds without a word from the dealer: ask him for the state again
+Game.TAKEOVER_AFTER = 30     -- ... then the next player in seat order takes over (30 s per candidate)
+Game.HEARTBEAT = 10          -- the dealer resends the state when nothing happened for this long
+Game.DEAL_DELAY = 6          -- seconds between hands (visible countdown)
 
 local G = {}                 -- the table I am at (empty: none)
 ns.G = G
@@ -100,7 +102,12 @@ local function sendState(target)
   if t.phase ~= "idle" and G.deadline then left = math.max(0, math.ceil(G.deadline - now())) end
   local last = t.last and (t.last.seat .. ":" .. t.last.action .. ":" .. (t.last.amount or 0)) or ""
   G.out = G.out + 1
-  local S = join({"S", G.tid, G.out, G.rv, Engine.Snapshot(t), left, last})
+  local dealIn = ""
+  if t.phase == "idle" then
+    if G.paused then dealIn = -1
+    elseif G.nextDealAt then dealIn = math.max(0, math.ceil(G.nextDealAt - now())) end
+  end
+  local S = join({"S", G.tid, G.out, G.rv, Engine.Snapshot(t), left, last, dealIn})
   if target then
     Net.Whisper(target, T); Net.Whisper(target, S)
     return
@@ -140,7 +147,8 @@ local function afterChange(acted)
     G.nextDealAt = now() + Game.DEAL_DELAY
     G.deadline = nil
   elseif acted and t.phase ~= "idle" then
-    G.deadline = now() + Game.TURN_TIME
+    local s = t.toAct and t.seats[t.toAct]
+    G.deadline = now() + ((s and s.slow) and Game.SLOW_TIME or Game.TURN_TIME)
   end
   if G.handoffTo and t.phase == "idle" then
     local to = G.handoffTo
@@ -244,7 +252,7 @@ function Game.Pause()
   G.paused = not G.paused
   G.nextDealAt = not G.paused and now() + 2 or nil
   say(G.paused and L.PAUSED or L.RESUMED)
-  refresh()
+  sendState()   -- everyone sees "Paused" / the countdown
 end
 
 -- Hand the dealer to a seated player (after the running hand).
@@ -293,7 +301,7 @@ local function hostRequest(sender, f)
     return
   end
   if not seat then return end
-  if seat.away and kind ~= "L" then seat.away = nil end
+  if kind ~= "L" then seat.away, seat.slow = nil, nil end   -- he is there
   if kind == "A" then
     if tonumber(f[3]) ~= t.hand then return end
     local ok, err = act(i, f[4], tonumber(f[5]))
@@ -326,12 +334,22 @@ function Game.Tick()
   if Game.IsHost() then
     local t = G.t
     if t.phase ~= "idle" and t.toAct and G.deadline and t0 >= G.deadline then
-      t.seats[t.toAct].away = true
+      t.seats[t.toAct].slow = true     -- still dealt in, but with a short turn time
       act(t.toAct, "fold")
-    elseif t.phase == "idle" and not G.paused and Engine.CanStart(t) and t0 >= (G.nextDealAt or 0) then
-      Game.Deal()
-    elseif t0 - (G.lastSent or 0) > Game.HEARTBEAT and #others() > 0 then
-      sendState()   -- also finds players who went offline (the whisper bounces)
+    elseif t.phase == "idle" and not G.paused and Engine.CanStart(t) then
+      if not G.nextDealAt then
+        G.nextDealAt = t0 + Game.DEAL_DELAY
+        sendState()                    -- everyone sees the countdown
+      elseif t0 >= G.nextDealAt then
+        Game.Deal()
+      elseif t0 - (G.lastSent or 0) > Game.HEARTBEAT and #others() > 0 then
+        sendState()
+      end
+    else
+      if t.phase == "idle" and G.nextDealAt and not Engine.CanStart(t) then G.nextDealAt = nil; sendState() end
+      if t0 - (G.lastSent or 0) > Game.HEARTBEAT and #others() > 0 then
+        sendState()   -- also finds players who went offline (the whisper bounces)
+      end
     end
     -- In a group the client knows who is disconnected without a bounced whisper.
     if G.t and t.phase ~= "idle" then
@@ -342,11 +360,24 @@ function Game.Tick()
       end
       for _, name in ipairs(gone) do Game.OnOffline(name) end
     end
-  elseif G.lastHeard and t0 - G.lastHeard > Game.HOST_SILENCE then
-    reset()
-    say(L.LOST)
-    refresh()
-    return
+  elseif G.lastHeard and not G.joining then
+    -- Self-healing: no word from the dealer for 15 s -> ask again; 30 s -> the next player in
+    -- seat order takes over (every further 30 s the one after him); nobody left -> table lost.
+    local silent = t0 - G.lastHeard
+    if silent > Game.RESYNC_AFTER and (not G.resyncAt or t0 - G.resyncAt > Game.RESYNC_AFTER) then
+      G.resyncAt = t0
+      Net.offlineUntil[G.host] = nil
+      Net.Whisper(G.host, "R\t" .. G.tid)
+    end
+    if silent > Game.TAKEOVER_AFTER then
+      local k = math.floor((silent - Game.TAKEOVER_AFTER) / Game.TAKEOVER_AFTER) + 1
+      local cand = Game.Successor(k)
+      if not cand then
+        reset(); say(L.LOST); refresh(); return
+      elseif cand == ns.me then
+        Game.TakeOver()
+      end
+    end
   end
   if ns.UI then ns.UI.Tick() end
 end
@@ -358,9 +389,50 @@ function Game.OnOffline(key)
     if not s then return end
     s.away = true
     if G.t.phase ~= "idle" and G.t.toAct == i then act(i, "fold") else afterChange(false) end
-  elseif G.tid and key == G.host then
-    G.lastHeard = 0   -- next tick: table lost
+  elseif G.tid and key == G.host and G.lastHeard then
+    -- the dealer is offline: skip straight to the takeover
+    G.lastHeard = math.min(G.lastHeard, now() - Game.TAKEOVER_AFTER - 1)
   end
+end
+
+-- k-th player after the dealer in seat order (the dealer's successor), nil if none.
+function Game.Successor(k)
+  local roster = G.roster or {}
+  local h
+  for i, n in ipairs(roster) do if n == G.host then h = i end end
+  if not h then return nil end
+  local list = {}
+  for d = 1, #roster - 1 do list[#list + 1] = roster[(h - 1 + d) % #roster + 1] end
+  return list[k]
+end
+
+-- The dealer is gone: I take over the table from the last state I know. A running hand is
+-- void (everyone gets back what he put in), the old dealer loses his seat.
+function Game.TakeOver()
+  local snap, roster, old = G.snap, G.roster or {}, G.host
+  local t = Engine.NewTable(snap and snap.sb or 10, snap and snap.bb or 20)
+  t.hand = snap and snap.hand or 0
+  local button = 0
+  for i, name in ipairs(roster) do
+    local st = snap and snap.seats[i]
+    if name ~= old then
+      local chips = st and st.chips or 0
+      if st and snap.phase ~= "idle" then chips = chips + st.total end
+      Engine.AddPlayer(t, name, chips)
+      if st and st.status == "w" then t.seats[#t.seats].away = true end
+      if snap and snap.button == i then button = #t.seats end
+    end
+  end
+  t.button = button
+  G.host, G.t, G.invited = ns.me, t, {}
+  G.out = G.seq or 0
+  G.sentRoster, G.paused, G.deadline, G.handoffTo = nil, nil, nil, nil
+  G.nextDealAt = now() + Game.DEAL_DELAY
+  G.note, G.noteUntil = L.LOST_NEW:format(L.YOU), now() + 15
+  say(G.note)
+  Net.Broadcast(others(), join({"N", G.tid, ns.me}))
+  sendState()
+  Lobby.Announce()
 end
 
 -------------------------------------------------------------------------------------------
@@ -482,6 +554,9 @@ local function playerMessage(f)
     if G.snap and snap.hand ~= G.snap.hand then G.status = nil end
     G.snap = snap
     G.deadline = now() + (tonumber(f[6]) or 0)
+    local dealIn = tonumber(f[8] or "")
+    G.pausedView = dealIn == -1
+    G.dealAt = (dealIn and dealIn >= 0) and (now() + dealIn) or nil
     local seat, action, amount = (f[7] or ""):match("^(%d+):(%a+):(%d+)$")
     G.last = seat and {seat = tonumber(seat), action = action, amount = tonumber(amount)} or nil
     G.waiting = nil
@@ -502,7 +577,7 @@ local function playerMessage(f)
       for n in names:gmatch("[^+]+") do list[#list + 1] = n end
       results[#results + 1] = {amount = tonumber(amount), names = list, cat = tonumber(cat)}
     end
-    G.reveal, G.results, G.resultHand = reveals, results, tonumber(f[3])
+    G.reveal, G.results, G.resultHand, G.resultAt = reveals, results, tonumber(f[3]), now()
     announce(reveals, results, Engine.ParseCards(f[6] or "") or {})
     refresh()
   elseif kind == "E" then
@@ -542,6 +617,70 @@ local function playerMessage(f)
   end
 end
 
+-------------------------------------------------------------------------------------------
+-- Status: one line that always says what is going on (window top, /poker status).
+-------------------------------------------------------------------------------------------
+local function playable(snap)
+  local n = 0
+  for _, s in ipairs(snap.seats) do if s.chips > 0 and s.status ~= "w" then n = n + 1 end end
+  return n
+end
+
+-- Returns the line and a kind ("turn", "wait", "info", "warn") for the colour.
+function Game.StatusLine()
+  local t0 = now()
+  if not G.tid then
+    if G.note and t0 < (G.noteUntil or 0) then return G.note, "warn" end
+    return L.S_NO_TABLE, "info"
+  end
+  local snap = G.snap
+  if G.note and t0 < (G.noteUntil or 0) then return G.note, "warn" end
+  if not snap then return L.S_WAITING:format(#(G.roster or {}), 2), "wait" end
+  local i, me = mySeat(snap)
+  local broke = me and me.chips == 0 and snap.phase == "idle" or (me and me.chips == 0 and me.status == "o")
+  local tail = broke and ("  -  " .. L.S_BROKE) or ""
+  if snap.phase ~= "idle" and snap.toAct then
+    local left = math.max(0, math.ceil((G.deadline or 0) - t0))
+    if snap.toAct == i then return L.S_YOUR_TURN:format(left), "turn" end
+    return L.S_THEIR_TURN:format(short(G.roster[snap.toAct] or "?"), left) .. tail, "wait"
+  end
+  if G.results and G.resultHand == snap.hand and t0 - (G.resultAt or 0) < 3 then
+    local r = G.results[1]
+    if r then
+      local who = {}
+      for _, n in ipairs(r.names) do who[#who + 1] = short(n) end
+      return L.S_SHOWDOWN:format(table.concat(who, ", "), r.amount) .. tail, "info"
+    end
+  end
+  if G.pausedView then return L.S_PAUSED .. tail, "warn" end
+  local n = playable(snap)
+  if n < 2 then return L.S_WAITING:format(n, 2) .. tail, "wait" end
+  if G.dealAt then return L.S_NEXT:format(math.max(0, math.ceil(G.dealAt - t0))) .. tail, "info" end
+  return L.S_WAITING:format(n, 2) .. tail, "wait"
+end
+
+function Game.PrintStatus()
+  say(L.S_LINE:format((Game.StatusLine())))
+  local snap = G.snap
+  if not G.tid or not snap then return end
+  say(L.S_TABLE:format(snap.hand, short(G.host), snap.sb, snap.bb))
+  local parts = {}
+  for i, name in ipairs(G.roster or {}) do
+    local st = snap.seats[i]
+    if st then
+      local extra
+      if snap.phase ~= "idle" and snap.toAct == i then extra = L.S_ACTING
+      elseif st.chips == 0 and (st.status == "o" or snap.phase == "idle") then extra = L.ST_SPECTATOR
+      elseif snap.phase ~= "idle" and st.status == "f" then extra = L.ST_FOLD
+      elseif st.status == "A" then extra = L.ST_ALLIN
+      elseif st.status == "w" then extra = L.ST_AWAY
+      end
+      parts[#parts + 1] = short(name) .. " " .. st.chips .. (extra and (" (" .. extra .. ")") or "")
+    end
+  end
+  say(table.concat(parts, ", "))
+end
+
 -- Dispatch a complete message. sender is normalized.
 handle = function(sender, msg)
   local f = Net.Fields(msg)
@@ -557,6 +696,17 @@ handle = function(sender, msg)
     return
   end
   if not G.tid or tid ~= G.tid then return end
+  if kind == "N" and sender ~= G.host and f[3] == sender and Game.SeatIndex(sender) then
+    -- takeover claim of a player: accept if I lost the dealer too (or I am the old dealer)
+    if Game.IsHost() or (G.lastHeard and now() - G.lastHeard > Game.RESYNC_AFTER) then
+      if Game.IsHost() then G.t, G.invited, G.nextDealAt, G.deadline = nil, nil, nil, nil end
+      G.host, G.seq, G.rv, G.lastHeard = sender, 0, -1, now()
+      G.note, G.noteUntil = L.LOST_NEW:format(short(sender)), now() + 15
+      say(G.note)
+      refresh()
+    end
+    return
+  end
   if Game.IsHost() and sender ~= ns.me then
     if ("JALRBY"):find(kind, 1, true) then hostRequest(sender, f) end
     return

@@ -313,10 +313,10 @@ run(16)
 check("10 s warning once", soundsOf(slow, 12867, turnStart) == 1)
 local si = A.ns.Engine.SeatOf(engine(A), slowName)
 check("timeout folds", engine(A).hand > 2 or engine(A).seats[si].folded)
-check("timeout marks away", engine(A).seats[si].away)
+check("timeout marks the player slow (dealt in, short turn time)", engine(A).seats[si].slow and not engine(A).seats[si].away)
 slow.ns.Game.Back()
 run(1)
-check("back from away", not engine(A).seats[si].away)
+check("back from slow", not engine(A).seats[si].slow)
 -- finish the hand
 guard = 0
 while engine(A).phase ~= "idle" and guard < 60 do
@@ -519,12 +519,13 @@ run(2)
 check("Cora left", #engine(B).seats == 2 and not C.ns.Game.AtTable() and #G(A).roster == 2)
 online["Bert Kiesel"] = false   -- the dealer is gone
 run(80)
-check("dealer silence: Anna leaves the table", not A.ns.Game.AtTable())
+check("dealer silence: Anna takes over the table", A.ns.Game.IsHost() and printedMatching(A, "new dealer") >= 1)
 check("Anna keeps her chips", A.ns.db.chips["Anna Beton"] > 0)
+slash(A, "close")
 online["Bert Kiesel"] = true
 slash(B, "close")
 run(1)
-check("closed", not B.ns.Game.AtTable())
+check("closed", not B.ns.Game.AtTable() and not A.ns.Game.AtTable())
 
 -- Dealer leaves mid-game: the table goes to the next player.
 slash(C, "open 5 10")   -- invites Anna and Bert automatically

@@ -12,8 +12,8 @@ local Engine, L = ns.Engine, ns.L
 local UI = {}
 ns.UI = UI
 
-local W, H = 680, 520
-local FELT_W, FELT_H, FELT_Y = 560, 250, -179      -- felt centre, from the top of the window
+local W, H = 680, 536
+local FELT_W, FELT_H, FELT_Y = 560, 250, -195      -- felt centre, from the top of the window
 local RX, RY = 268, 130                            -- ellipse of the seat centres
 local SEAT_W, SEAT_H = 118, 40
 local CARD_FONT = "Fonts\\ARIALN.TTF"
@@ -29,7 +29,7 @@ local MAX_SEATS = 8
 local SOUND_TURN = {"IG_PLAYER_INVITE", 880}
 local SOUND_WARN = {"ALARM_CLOCK_WARNING_2", 12867}
 
-local frame, felt, header, statusText, potText, banner, lastText, handName, waitText
+local frame, felt, header, statusText, topStatus, potText, banner, lastText, handName, waitText
 local seats, boardCards, myCards = {}, {}, {}
 local bFold, bCall, bRaise, bHalf, bPot, bAllin, bHost, bBack, bInvite, amount, slider
 local lobby
@@ -243,7 +243,8 @@ local function createTable()
     myCards[k] = c
   end
   handName = font(frame, "GameFontNormal"); handName:SetPoint("BOTTOMLEFT", 18, 76)
-  header = font(frame, "GameFontDisableSmall"); header:SetPoint("TOPLEFT", 14, -30)
+  header = font(frame, "GameFontDisableSmall"); header:SetPoint("BOTTOMLEFT", 14, 42)
+  topStatus = font(frame, "GameFontNormalLarge"); topStatus:SetPoint("TOP", 0, -30)
   statusText = font(frame, "GameFontHighlight"); statusText:SetPoint("BOTTOMRIGHT", -16, 72); statusText:SetJustifyH("RIGHT")
 
   local Game = ns.Game
@@ -448,7 +449,7 @@ local function hideTable()
   felt:Hide()
   for _, c in ipairs(myCards) do c:Set(nil) end
   for _, b in ipairs({bFold, bCall, bRaise, bHalf, bPot, bAllin, bHost, bBack, amount, slider}) do b:Hide() end
-  handName:SetText(""); header:SetText(""); statusText:SetText("")
+  handName:SetText(""); header:SetText(""); statusText:SetText(""); topStatus:SetText("")
 end
 
 local lastTurnKey
@@ -472,6 +473,7 @@ function UI.Refresh()
     potText:SetText(""); banner:SetText(""); lastText:SetText("")
     waitText:SetText(L.WAIT_PLAYERS)
     statusText:SetText(g.status or "")
+    UI.Tick()
     return
   end
   waitText:SetText("")
@@ -508,7 +510,8 @@ function UI.Refresh()
       local out = st.status == "f" or st.status == "o" or st.status == "w"
       local short = ns.Net.Short(name)
       s.name:SetText(name == ns.me and color(YELLOW, short) or out and color(MUTED, short) or short)
-      local info = STATUS[st.status] and ("  " .. color(MUTED, L[STATUS[st.status]])) or ""
+      local key = (st.chips == 0 and (st.status == "o" or snap.phase == "idle")) and "ST_SPECTATOR" or STATUS[st.status]
+      local info = key and ("  " .. color(MUTED, L[key])) or ""
       if res and res.won[name] then info = "  " .. color(GREEN, L.WON:format(res.won[name])) end
       s.chips:SetText(tostring(st.chips) .. info)
       local active = snap.phase ~= "idle" and snap.toAct == i
@@ -593,33 +596,14 @@ function UI.UpdateTimer()
   else s.timer:SetStatusBarColor(0.95, 0.2, 0.15) end
 end
 
--- Status line with the countdown (every second).
+-- Status line at the top (every second), errors at the bottom right.
+local KIND_COLOR = {turn = GREEN, wait = "ffffffff", info = YELLOW, warn = "ffff8040"}
 function UI.Tick()
   if not frame or not frame:IsShown() then return end
   local g = G()
-  local snap = g.tid and g.snap
-  if not snap then return end
-  local text
-  local left = math.max(0, math.ceil((g.deadline or 0) - GetTime()))
-  if g.status then
-    text = color("ffff6060", g.status)
-  elseif snap.phase ~= "idle" and snap.toAct then
-    local name = g.roster[snap.toAct]
-    if name == ns.me then text = color(GREEN, L.YOUR_TURN:format(left))
-    else text = L.WAITING:format(ns.Net.Short(name or "?"), left) end
-  else
-    if g.results and g.resultHand == snap.hand then
-      local r = g.results[1]
-      if r and r.cat < 0 then text = L.NO_SHOW_WIN:format(ns.Net.Short(r.names[1]), r.amount) end
-    end
-    local extra
-    if ns.Game.IsHost() and g.paused then extra = L.PAUSED_SHORT
-    elseif ns.Game.IsHost() and g.nextDealAt and ns.Engine.CanStart(g.t) then
-      extra = L.NEXT_HAND:format(math.max(0, math.ceil(g.nextDealAt - GetTime())))
-    elseif #g.roster < 2 then extra = L.WAIT_PLAYERS end
-    if extra then text = text and (text .. "   " .. color(MUTED, extra)) or color(MUTED, extra) end
-  end
-  statusText:SetText(text or "")
+  local line, kind = ns.Game.StatusLine()
+  topStatus:SetText(g.tid and color(KIND_COLOR[kind] or "ffffffff", line) or "")
+  statusText:SetText(g.status and color("ffff6060", g.status) or "")
 end
 
 -------------------------------------------------------------------------------------------

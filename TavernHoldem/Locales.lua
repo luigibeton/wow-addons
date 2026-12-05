@@ -2,7 +2,7 @@
 local _, ns = ...
 local L = {
   TITLE = "Tavern Hold'em",
-  HELP = "/poker - window with the open tables of your Questbond group  |  open [small big] - open a table (you deal, your group is invited)  |  invite [Name] - invite your Questbond group again, or one member  |  join - accept the last invitation  |  leave  |  host Name - hand the dealer over  |  rebuy - back to 1000 chips at 0  |  pause - stop/continue dealing  |  close  |  letters - card letters instead of suit symbols  |  sound on|off - sound when it is your turn",
+  HELP = "/poker - window with the open tables of your Questbond group  |  open [small big] - open a table (you deal, your group is invited)  |  invite [Name] - invite your Questbond group again, or one member  |  join - accept the last invitation  |  leave  |  host Name - hand the dealer over  |  rebuy - back to 1000 chips at 0  |  pause - stop/continue dealing  |  close  |  letters - card letters instead of suit symbols  |  sound on|off - sound when it is your turn  |  status - what is going on at the table",
   NEED_QUESTBOND = "Tavern Hold'em plays with your Questbond group: install Questbond (launcher) and add your friends with /qb add First Surname.",
   NEED_MEMBERS = "Your Questbond group is empty: add your friends with /qb add First Surname.",
   NOT_MEMBER = "%s is not in your Questbond group (/qb add).",
@@ -12,6 +12,11 @@ local L = {
   ONLINE_TITLE = "Online in your group (ticked = invited)", OPEN_BTN = "Open a table", INVITE_BTN = "Invite group",
   HALF_POT = "1/2 Pot", BANNER = "%s wins %d", BANNER_SPLIT = "%s split %d",
   SOUND_ON = "Sound when it is your turn: on (/poker sound off).", SOUND_OFF = "Sound when it is your turn: off (/poker sound on).",
+  S_NO_TABLE = "No table.", S_WAITING = "Waiting for players (%d/%d)", S_YOUR_TURN = "Your turn (%d s)",
+  S_THEIR_TURN = "%s to act (%d s)", S_SHOWDOWN = "Showdown: %s wins %d", S_NEXT = "Next hand in %d s",
+  S_PAUSED = "Paused", S_BROKE = "you have 0 chips: /poker rebuy", S_LINE = "Status: %s",
+  S_TABLE = "Hand %d, dealer %s, blinds %d/%d", S_ACTING = "to act", ST_SPECTATOR = "watching",
+  LOST_NEW = "Lost the dealer - new dealer: %s", YOU = "you",
   OPENED = "Table open, blinds %d/%d. Invite with /poker invite Name.",
   ALREADY = "You are already at a table (/poker leave).",
   NOT_HOST = "Only the dealer can do that.",
@@ -57,7 +62,7 @@ local L = {
 }
 if GetLocale and GetLocale() == "deDE" then
   local de = {
-    HELP = "/poker - Fenster mit den offenen Tischen deiner Questbond-Gruppe  |  open [klein groß] - Tisch eröffnen (du gibst, deine Gruppe wird eingeladen)  |  invite [Name] - Questbond-Gruppe erneut einladen, oder ein Mitglied  |  join - letzte Einladung annehmen  |  leave - aufstehen  |  host Name - Dealer übergeben  |  rebuy - bei 0 wieder 1000 Chips  |  pause - Geben anhalten/weiter  |  close - Tisch schließen  |  letters - Kartenbuchstaben statt Farbsymbole  |  sound an|aus - Ton, wenn du dran bist",
+    HELP = "/poker - Fenster mit den offenen Tischen deiner Questbond-Gruppe  |  open [klein groß] - Tisch eröffnen (du gibst, deine Gruppe wird eingeladen)  |  invite [Name] - Questbond-Gruppe erneut einladen, oder ein Mitglied  |  join - letzte Einladung annehmen  |  leave - aufstehen  |  host Name - Dealer übergeben  |  rebuy - bei 0 wieder 1000 Chips  |  pause - Geben anhalten/weiter  |  close - Tisch schließen  |  letters - Kartenbuchstaben statt Farbsymbole  |  sound an|aus - Ton, wenn du dran bist  |  status - was am Tisch gerade los ist",
     NEED_QUESTBOND = "Tavern Hold'em spielt mit deiner Questbond-Gruppe: Questbond installieren (Launcher) und Freunde eintragen mit /qb add Vorname Nachname.",
     NEED_MEMBERS = "Deine Questbond-Gruppe ist leer: Freunde eintragen mit /qb add Vorname Nachname.",
     NOT_MEMBER = "%s ist nicht in deiner Questbond-Gruppe (/qb add).",
@@ -67,6 +72,11 @@ if GetLocale and GetLocale() == "deDE" then
     ONLINE_TITLE = "Online in deiner Gruppe (Häkchen = wird eingeladen)", OPEN_BTN = "Tisch eröffnen", INVITE_BTN = "Gruppe einladen",
     HALF_POT = "1/2 Pot", BANNER = "%s gewinnt %d", BANNER_SPLIT = "%s teilen %d",
     SOUND_ON = "Ton, wenn du dran bist: an (/poker sound aus).", SOUND_OFF = "Ton, wenn du dran bist: aus (/poker sound an).",
+    S_NO_TABLE = "Kein Tisch.", S_WAITING = "Warte auf Spieler (%d/%d)", S_YOUR_TURN = "Du bist dran (%d s)",
+    S_THEIR_TURN = "%s ist dran (%d s)", S_SHOWDOWN = "Showdown: %s gewinnt %d", S_NEXT = "Nächste Hand in %d s",
+    S_PAUSED = "Pausiert", S_BROKE = "du hast 0 Chips: /poker rebuy", S_LINE = "Status: %s",
+    S_TABLE = "Hand %d, Dealer %s, Blinds %d/%d", S_ACTING = "ist dran", ST_SPECTATOR = "schaut zu",
+    LOST_NEW = "Verbindung zum Dealer verloren - neuer Dealer: %s", YOU = "du",
     OPENED = "Tisch eröffnet, Blinds %d/%d. Einladen mit /poker invite Name.",
     ALREADY = "Du sitzt schon an einem Tisch (/poker leave).",
     NOT_HOST = "Das darf nur der Dealer.",
