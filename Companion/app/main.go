@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const Version = "0.8.15"
+const Version = "0.8.16"
 
 // DefaultServer is the deployed Cloudflare Worker (gruppenstand-sync).
 var DefaultServer = "https://gruppenstand-sync.baeblade.workers.dev"
@@ -44,6 +44,9 @@ type Config struct {
 	Device string `json:"device,omitempty"`
 	// FeedbackServer: the feedback worker ("" = DefaultFeedbackServer).
 	FeedbackServer string `json:"feedbackServer,omitempty"`
+	// FeedbackSent: numbers of the own reports (newest 20) for follow-up questions
+	// (feedback_questions.go); only number, kind, addon and time, never the content.
+	FeedbackSent []SentFeedback `json:"feedbackSent,omitempty"`
 }
 
 func (c Config) feedbackServer() string {

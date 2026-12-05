@@ -1,0 +1,8 @@
+# Measuring worker for the model comparison: only `wrangler dev` (see run.mjs), never deployed.
+name = "questbond-feedback-modellvergleich"
+main = "worker.js"
+compatibility_date = "2024-11-01"
+workers_dev = false
+
+[ai]
+binding = "AI"

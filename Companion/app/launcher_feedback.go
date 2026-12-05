@@ -4,6 +4,8 @@ package main
 //   POST /api/feedback/preview  {}                       -> {id, items}   reads files, sends nothing
 //   POST /api/feedback/prepare  FeedbackForm             -> FeedbackReady builds the body, sends nothing
 //   POST /api/feedback/send     {ready}                  -> {id}          the only call that sends
+//   POST /api/feedback/questions {}                      -> {items}       open follow-up questions
+//                                                                         (fetched with hello, no network here)
 // "send" is only called by the click on "Senden" in the review step of the window; it sends
 // exactly the body that "prepare" returned for review, and each prepared body only once.
 
@@ -24,6 +26,9 @@ type feedbackState struct {
 	order   []string // preview ids, oldest first (only the last few are kept)
 	ready   map[string]*FeedbackReady
 	last    string // number of the last report sent in this run
+	// questions: open follow-up questions about own reports (feedback_questions.go), asked
+	// together with /v1/hello; only ids, the window shows its own texts.
+	questions []FeedbackQuestion
 }
 
 // CheckFeedbackSoon asks the worker in the background whether this group may send feedback:
@@ -42,14 +47,36 @@ func (l *Launcher) CheckFeedbackSoon() {
 	go func() {
 		ok := false
 		var err error
+		var qs []FeedbackQuestion
 		if _, perr := ParseGroupCode(cfg.Code); perr == nil {
 			ok, err = FeedbackAllowed(cfg.feedbackServer(), cfg.Code, l.device())
 		}
 		if err != nil {
 			l.log("Feedback-Server: " + err.Error())
 		}
-		l.set(func() { l.fb.allowed, l.fb.code, l.fb.checked, l.fb.running = ok, cfg.Code, time.Now(), false })
+		// Follow-up questions: only for an allowed group, only the own report numbers go out.
+		if ids := questionIDs(cfg.FeedbackSent, time.Now()); ok && len(ids) > 0 {
+			var qerr error
+			if qs, qerr = FetchQuestions(cfg.feedbackServer(), cfg.Code, l.device(), ids, cfg.FeedbackSent); qerr != nil {
+				l.log("Feedback-Server: " + qerr.Error())
+			}
+		}
+		l.set(func() {
+			l.fb.allowed, l.fb.code, l.fb.checked, l.fb.running = ok, cfg.Code, time.Now(), false
+			l.fb.questions = qs
+		})
 	}()
+}
+
+// FeedbackQuestions: the open follow-up questions as last fetched (no network).
+func (l *Launcher) FeedbackQuestions() []FeedbackQuestion {
+	code := l.host.Config().Code
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.fb.allowed || l.fb.code != code {
+		return []FeedbackQuestion{}
+	}
+	return append([]FeedbackQuestion{}, l.fb.questions...)
 }
 
 // device returns the random id of this installation (made once, kept in the config).
@@ -131,7 +158,22 @@ func (l *Launcher) FeedbackSend(readyID string) (string, error) {
 		return "", err
 	}
 	l.log("Feedback gesendet: " + id) // never the content
-	l.set(func() { l.fb.last = id })
+	// Remember the number for follow-up questions; an answer closes its question here at once.
+	l.host.Update(func(c *Config) {
+		c.FeedbackSent = rememberSent(c.FeedbackSent, SentFeedback{ID: id, Kind: r.Kind, Addon: r.Addon, T: time.Now().Unix()})
+	})
+	l.set(func() {
+		l.fb.last = id
+		if a := r.Answer; a != nil {
+			keep := l.fb.questions[:0:0]
+			for _, q := range l.fb.questions {
+				if q.ID != a.Auf || q.Frage != a.Frage {
+					keep = append(keep, q)
+				}
+			}
+			l.fb.questions = keep
+		}
+	})
 	return id, nil
 }
 
@@ -173,6 +215,9 @@ func (l *Launcher) feedbackRoutes(mux *http.ServeMux) {
 		}
 		rd, err := l.FeedbackPrepare(f)
 		reply(w, rd, err)
+	})
+	post("/api/feedback/questions", 1024, func(w http.ResponseWriter, r *http.Request, _ *json.Decoder) {
+		reply(w, map[string]any{"items": l.FeedbackQuestions()}, nil)
 	})
 	post("/api/feedback/send", 1024, func(w http.ResponseWriter, r *http.Request, dec *json.Decoder) {
 		var req struct {

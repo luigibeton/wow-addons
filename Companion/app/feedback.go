@@ -46,7 +46,8 @@ var DefaultFeedbackServer = "https://questbond-feedback.baeblade.workers.dev"
 
 // Limits on the launcher side (the worker checks the same and rejects more).
 const (
-	fbMaxText       = 8000
+	fbMaxText       = 8000 // payload v1 (up to 0.8.15); the worker still takes it from old launchers
+	fbMaxField      = 1000 // characters of each of the three fields (= LIMITS.maxField)
 	fbMaxAttachment = 1024 * 1024 // characters of one text attachment (cut with a note)
 	fbMaxShot       = 5 * 1024 * 1024
 	// The worker's limits (Companion/feedback/src/index.js LIMITS): checked here first so the
@@ -673,12 +674,28 @@ type fbShot struct {
 	Data string `json:"data"` // base64
 }
 
+// FeedbackFields are the three short fields of the form (0.8.16). The keys stay the same for
+// every kind; for a wish the window asks "Was willst du tun?", "Was soll passieren?", "Wozu?".
+type FeedbackFields struct {
+	Gemacht  string `json:"gemacht"`
+	Erwartet string `json:"erwartet"`
+	Passiert string `json:"passiert"`
+}
+
+// FeedbackAnswer links a report to a follow-up question about an earlier report.
+type FeedbackAnswer struct {
+	Auf   string `json:"auf"`   // FB-XXXX-XXXX-XXXX-XXXX
+	Frage string `json:"frage"` // an id of fbQuestionIDs
+}
+
+// fbPayload v2: the three fields instead of one free text (v1, launcher up to 0.8.15).
 type fbPayload struct {
-	V           int            `json:"v"`
-	Kind        string         `json:"kind"`
-	Addon       string         `json:"addon"`
-	Text        string         `json:"text"`
-	Launcher    string         `json:"launcher"`
+	V           int             `json:"v"`
+	Kind        string          `json:"kind"`
+	Addon       string          `json:"addon"`
+	Felder      FeedbackFields  `json:"felder"`
+	Antwort     *FeedbackAnswer `json:"antwort,omitempty"`
+	Launcher    string          `json:"launcher"`
 	OS          string         `json:"os"`
 	Attachments []fbAttachment `json:"attachments"`
 	Shot        *fbShot        `json:"shot,omitempty"`
@@ -689,12 +706,13 @@ type fbPayload struct {
 
 // FeedbackForm is what the window sends to /api/feedback/prepare.
 type FeedbackForm struct {
-	Preview string   `json:"preview"`
-	Kind    string   `json:"kind"`
-	Addon   string   `json:"addon"`
-	Text    string   `json:"text"`
-	Include []string `json:"include"`
-	Shot    *fbShot  `json:"shot"`
+	Preview string          `json:"preview"`
+	Kind    string          `json:"kind"`
+	Addon   string          `json:"addon"`
+	Fields  FeedbackFields  `json:"fields"`
+	Answer  *FeedbackAnswer `json:"answer"`
+	Include []string        `json:"include"`
+	Shot    *fbShot         `json:"shot"`
 }
 
 // FeedbackReady is the prepared report as the window shows it before "Senden".
@@ -702,7 +720,8 @@ type FeedbackReady struct {
 	ID          string           `json:"id"`
 	Kind        string           `json:"kind"`
 	Addon       string           `json:"addon"`
-	Text        string           `json:"text"`
+	Fields      FeedbackFields   `json:"fields"`
+	Answer      *FeedbackAnswer  `json:"answer,omitempty"`
 	TextRemoved int              `json:"textRemoved"`
 	Launcher    string           `json:"launcher"`
 	OS          string           `json:"os"`
@@ -721,22 +740,45 @@ func BuildFeedback(f FeedbackForm, items []FeedbackItem, code string) (*Feedback
 	default:
 		return nil, errors.New("Art fehlt / kind missing")
 	}
-	text, removed := RedactCodes(strings.TrimSpace(f.Text), code)
-	if len([]rune(text)) > fbMaxText {
-		return nil, fmt.Errorf("Text zu lang (höchstens %d Zeichen) / text too long", fbMaxText)
+	removed := 0
+	field := func(s string) (string, error) {
+		out, n := RedactCodes(strings.TrimSpace(s), code)
+		removed += n
+		if len([]rune(out)) > fbMaxField {
+			return "", fmt.Errorf("ein Feld ist zu lang (höchstens %d Zeichen) / a field is too long", fbMaxField)
+		}
+		return out, nil
+	}
+	var fields FeedbackFields
+	var err error
+	if fields.Gemacht, err = field(f.Fields.Gemacht); err != nil {
+		return nil, err
+	}
+	if fields.Erwartet, err = field(f.Fields.Erwartet); err != nil {
+		return nil, err
+	}
+	if fields.Passiert, err = field(f.Fields.Passiert); err != nil {
+		return nil, err
+	}
+	var answer *FeedbackAnswer
+	if f.Answer != nil {
+		if !fbIDPattern.MatchString(f.Answer.Auf) || !isQuestionID(f.Answer.Frage) {
+			return nil, errors.New("Rückfrage unbekannt / unknown question")
+		}
+		answer = &FeedbackAnswer{Auf: f.Answer.Auf, Frage: f.Answer.Frage}
 	}
 	addon, n := RedactCodes(f.Addon, code)
 	removed += n
 	if a := []rune(addon); len(a) > 40 {
 		addon = string(a[:40])
 	}
-	p := fbPayload{V: 1, Kind: f.Kind, Addon: addon, Text: text, Launcher: Version, OS: osVersion() + " " + runtime.GOOS + "/" + runtime.GOARCH,
+	p := fbPayload{V: 2, Kind: f.Kind, Addon: addon, Felder: fields, Antwort: answer, Launcher: Version, OS: osVersion() + " " + runtime.GOOS + "/" + runtime.GOARCH,
 		Attachments: []fbAttachment{}, Rid: randomHex(16)}
 	if len(p.OS) > 120 {
 		p.OS = p.OS[:120]
 	}
 	total := 0
-	r := &FeedbackReady{Kind: p.Kind, Addon: p.Addon, Text: text, TextRemoved: removed, Launcher: p.Launcher, OS: p.OS, Attachments: []map[string]any{}}
+	r := &FeedbackReady{Kind: p.Kind, Addon: p.Addon, Fields: fields, Answer: answer, TextRemoved: removed, Launcher: p.Launcher, OS: p.OS, Attachments: []map[string]any{}}
 	for _, it := range items {
 		if !containsFold(f.Include, it.ID) {
 			continue
@@ -773,8 +815,8 @@ func BuildFeedback(f FeedbackForm, items []FeedbackItem, code string) (*Feedback
 		p.Shot = &fbShot{Name: name, Type: typ, Data: f.Shot.Data}
 		r.Shot = map[string]any{"name": name, "type": typ, "size": len(raw)}
 	}
-	if p.Text == "" && p.Shot == nil {
-		return nil, errors.New("Bitte beschreibe kurz, was passiert ist / please describe what happened")
+	if fields.Gemacht == "" && fields.Erwartet == "" && fields.Passiert == "" && p.Shot == nil {
+		return nil, errors.New("Bitte fülle mindestens ein Feld aus / please fill in at least one field")
 	}
 	body, err := json.Marshal(p)
 	if err != nil {

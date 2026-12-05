@@ -808,10 +808,13 @@ sondern den Owner fragen.
   Fenster, Freund ohne Stand: kein Punkt, zählt nicht, Tooltip „kein Stand“, Zahl ab 6 Freunden).
 - Im Spiel prüfen: Textur `TempPortraitAlphaMask` auf Forever vorhanden und als Punkt lesbar.
 
-## 19. Feedback senden (Launcher, Stufe 1)
+## 19. Feedback senden (Launcher, Stufe 1 und feste Rückfragen)
 Owner 05.12.: Hauptweg für Rückmeldungen der Freunde, jede Meldung mit Beleg aus dem echten
 Spiel. Nachtrag: Der Launcher ist öffentlich, senden dürfen nur Mitglieder unserer Gruppe.
-Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
+Item 174 (06.12., Launcher 0.8.16): Aus einer Meldung soll ein Worker ohne Rückfrage beim Owner
+entscheiden können, was zu tun ist (vorher: „Benutzer wünscht Funktion“). Deshalb drei kurze
+Felder statt eines Freitexts, eine reichere Quarantäne-Sicht und als Stufe 2 Rückfragen aus einer
+festen Liste. Ein freier Rückkanal und ein Knopf im plaerrerlord kommen später.
 
 **Recherche** (05.12.), übernommen bzw. bewusst nicht:
 - VS Code „Report Issue“ ([issue reporter](https://github.com/microsoft/vscode/tree/main/src/vs/workbench/contrib/issue)):
@@ -834,6 +837,10 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
   Übernommen für Nonce, Tageszähler und Wiederholung (`Guard`, eines je Gruppe).
 - Cloudflare [Worker-Secrets](https://developers.cloudflare.com/workers/configuration/secrets/):
   Lese- und Admin-Token nur als Secrets, nie in `wrangler.toml`.
+- Mozilla [Bug Writing Guidelines](https://bugzilla.mozilla.org/page.cgi?id=bug-writing.html)
+  (06.12.): „Steps to reproduce, Expected results, Actual results“. Übernommen als die drei
+  Felder; für Wünsche nach dem User-Story-Muster umformuliert. Modellwahl der Quarantäne:
+  [docs/research/feedback-quarantaene/modellvergleich.md](../docs/research/feedback-quarantaene/modellvergleich.md).
 
 **Ablauf im Fenster** (`ui/index.html`, `launcher_feedback.go`):
 1. Knopf „Feedback senden“ oben rechts, nur wenn der Worker die Gruppe kennt (signiertes
@@ -843,8 +850,23 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
    oder der Code wechselte, nie zwei gleichzeitig. Fehler oder fremder Code: kein Knopf.
    Diese Anfrage geht ohne Klick (Owner-Entscheidung 05.12.), enthält aber nur
    Feedback-Gruppenkennung und Geräte-ID samt Zeit, Nonce, Signatur und geht nur an unseren Worker.
-2. Formular: Art (Fehler/Wunsch/Sonstiges), Addon (Katalog, „Launcher“, „Allgemein“), Text
-   (8000 Zeichen), Screenshot optional (Datei wählen oder Strg/Cmd+V, PNG/JPEG/WebP/GIF, 5 MB).
+   Gleich danach, nur bei „zugelassen“ und nur wenn der Launcher eigene Meldungen gesendet hat,
+   fragt er ebenso signiert `POST /v1/rueckfragen` nach offenen Rückfragen (Owner 06.12.): Inhalt
+   genau `{"ids": [...]}` mit den eigenen Feedback-Nummern (höchstens 20, höchstens 60 Tage alt,
+   aus `feedbackSent` in der Konfiguration: Nummer, Art, Addon, Zeit, nie Inhalt). Die Antwort
+   enthält nur Frage-IDs der festen Liste (`fbQuestionIDs` in `feedback_questions.go`, gleich
+   `RUECKFRAGEN` im Worker, Test `TestQuestionIDsMatchWorker`) und bei `geloest` eine Version nach
+   Muster; das Fenster zeigt dazu eigene, übersetzte Texte (`q_<ID>`), unbekannte IDs und Nummern,
+   nach denen nicht gefragt wurde, fallen weg. Ein Punkt am Knopf zeigt eine offene Rückfrage.
+2. Formular: Rückfragen oben, je mit Nummer, festem Text und „Antworten“; „Antworten“ stellt Art
+   und Addon der eigenen Meldung ein und zeigt „Deine Antwort auf FB-…“ (abwählbar mit „Keine
+   Antwort“). Art (Fehler/Wunsch/Sonstiges als Umschalter) und Addon (Katalog, „Launcher“,
+   „Allgemein“) in einer Zeile, darunter **drei kurze Felder** (je zwei Zeilen, höchstens 1000
+   Zeichen, Beispiel als Platzhalter, Zähler ab 800): bei Fehler und Sonstiges „Was hast du
+   gemacht?“, „Was hast du erwartet?“, „Was ist passiert?“, bei Wunsch „Was willst du tun?“, „Was
+   soll passieren?“, „Wozu?“. Die Schlüssel bleiben gleich (`gemacht`, `erwartet`, `passiert`).
+   Ohne Feld und ohne Bild: „Bitte fülle mindestens ein Feld aus.“ Screenshot optional (Datei
+   wählen oder Strg/Cmd+V, PNG/JPEG/WebP/GIF, 5 MB).
    Anhänge (`POST /api/feedback/preview`, liest nur, sendet nichts), jeder mit Haken und Knopf
    „Inhalt anzeigen“: `versions.txt`, `system.txt` (Betriebssystem, Architektur), je WoW-Konto
    `kontoN-<Addon>.lua` für Questbond, TankList, TavernHoldem und `kontoN-tanklist-debug.txt`.
@@ -862,8 +884,10 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
    der Überlagerung so breit, dass das zentrierte Formular seitlich aus dem Fenster rutschte und
    nur die dunkle Fläche blieb. Seit 0.8.15 ist die Spalte höchstens 720 px und nie breiter als
    das Fenster.
-3. „Weiter: prüfen“ (`POST /api/feedback/prepare`, sendet nichts) baut den genauen Inhalt und
-   zeigt ihn: Art, Addon, Text nach dem Filter, Launcher/System, Anhänge mit Größe, Bild, Gesamtgröße.
+3. „Weiter: prüfen“ (`POST /api/feedback/prepare`, sendet nichts) baut den genauen Inhalt
+   (Meldungsformat `v: 2` mit `felder` und ggf. `antwort: {auf, frage}`) und zeigt ihn: Art, Addon,
+   ggf. „Antwort auf“ mit Nummer und Frage, die drei Felder nach dem Filter mit ihren Fragen,
+   Launcher/System, Anhänge mit Größe, Bild, Gesamtgröße.
 4. „Senden“ (`POST /api/feedback/send`) ist der einzige Weg, eine Meldung zu schicken; er
    schickt genau den geprüften Inhalt, jeden vorbereiteten höchstens einmal (Doppelklick sendet
    nicht doppelt). Ein Fehler, auch eine Zeitüberschreitung, lässt „Senden“ erneut zu: derselbe
@@ -872,7 +896,10 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
    des Workers selbst (höchstens 32 Anhänge, zusammen 3 MB Text, Bild 5 MB, Anfrage 12 MB) und
    meldet „zu groß“ mit dem Hinweis, Anhänge abzuwählen.
 5. Bestätigung bleibt stehen, bis man sie schließt: „Danke, angekommen!“ mit Feedback-Nummer
-   `FB-XXXX-XXXX-XXXX-XXXX` und „Nummer kopieren“. Das Launcher-Log enthält nur die Nummer, nie den Inhalt.
+   `FB-XXXX-XXXX-XXXX-XXXX` und „Nummer kopieren“. Das Launcher-Log enthält nur die Nummer, nie den
+   Inhalt. Die Nummer kommt mit Art, Addon und Zeit nach `feedbackSent` (die neuesten 20); eine
+   gesendete Antwort schließt ihre Rückfrage im Fenster sofort, der Worker markiert sie als
+   beantwortet.
 
 **Datenschutz** (`feedback.go`):
 - Gelesen werden nur `WTF/Account/<Konto>/SavedVariables/{Questbond,TankList,TavernHoldem}.lua`
@@ -930,8 +957,11 @@ von KI und verarbeitet nichts. Zwei Worker-Secrets, vom Owner gesetzt, gleiche W
 beide Rollen: `READ_TOKEN` (Kundendienst-Bot) liest nur die **Quarantäne-Sicht**
 (`GET /v1/admin/quarantine…`): geschwärzt, von einem Workers-AI-Modell ohne Werkzeuge in ein
 festes JSON-Schema eingeordnet, Anhänge nur maschinell ausgewertet (`versions.txt` mit Feld
-`hinterher`, TankList-Debug als Zähler). Sie entsteht beim ersten Abruf und liegt danach in KV
-`q:<Nummer>`; höchstens 100 Modellaufrufe am Tag, darüber `wartet`. Rohtext, Anhänge und Bild
+`hinterher`, TankList-Debug als Zähler). Schema `qb-quarantaene/2`: je Feld eine geschwärzte
+Paraphrase (≤ 300 Zeichen), dazu `kurz`, `konkreter_vorschlag`, `betroffene_funktion` (≤ 80),
+`reproduzierbar` (ja/nein/unbekannt); Modell `@cf/qwen/qwen3.8-27b`. Sie entsteht beim ersten
+Abruf und liegt danach in KV `q:<Nummer>`; höchstens 80 Modellaufrufe am Tag, darüber `wartet`.
+Rückfragen (`r:<Nummer>`) setzt nur `ADMIN_TOKEN` (`tools/rueckfrage.mjs`). Rohtext, Anhänge und Bild
 (`GET /v1/admin/feedback…`) sowie Zulassen, Entfernen und Sperren nur mit `ADMIN_TOKEN`.
 Einzelheiten: [Companion/feedback/README.md](../Companion/feedback/README.md), Abschnitt
 „Quarantäne“.
@@ -949,7 +979,14 @@ fremde Gruppe; dazu das Fenster in Chrome/Chromium/Edge headless über `Companio
 mit echten Klicks und Tasten: „Inhalt anzeigen“ öffnet den Dialog im Fenster, keine leere
 Überlagerung, Escape und „Schließen“ an jeder Stelle, Bilder vor/nach dem Klick nach `$SHOTS`),
 `TestFeedbackVersionsFollowUpdateCheck` (`versions.txt` nach echten Update-Prüfungen: veraltet,
-nichts zu tun, aktualisiert, Fehler).
+nichts zu tun, aktualisiert, Fehler). Seit 0.8.16 `feedback_questions_test.go` (ohne Klick nur
+hello und die Nummernliste, nie Inhalt; nur eigene Nummern ≤ 60 Tage; unbekannte IDs, fremde
+Nummern und Freitext in der Antwort fallen weg; Drosselung; keine Abfrage ohne eigene Meldungen
+oder für fremde Gruppen; Antwort verknüpft, schließt die Frage; Felder, Grenze 1000 = Worker),
+und das Ende-zu-Ende-Skript setzt eine Rückfrage mit `ADMIN_TOKEN` (mit `READ_TOKEN`: 403),
+startet den Launcher neu, prüft den Punkt und beantwortet sie im Browser per Klick; `ui_check.py`
+prüft dabei das Formular im DOM (drei kurze Felder, Fragen je Art, leeres Formular abgewiesen,
+Prüfschritt, keine Überbreite; Bilder `feedback-formular.png`, `feedback-pruefen.png`).
 
 ## 20. „In Questie öffnen“ repariert, Startort, /qb debug (Addon 0.9.2, im Client ungeprüft)
 - **Befund** (Owner aus dem Spiel, 05.12.: Klick tut nichts). Geprüft gegen Questie auf GitHub,

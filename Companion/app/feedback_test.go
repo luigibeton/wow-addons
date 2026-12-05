@@ -239,6 +239,11 @@ type fakeFeedbackWorker struct {
 	// loseAnswers: the next n reports are stored, but answered with 502.
 	loseAnswers int
 	attempts    int
+	// questions: the raw answer to /v1/rueckfragen; asked: every request body that reached it
+	// and every path (to prove what goes out without a click).
+	questions string
+	asked     [][]byte
+	paths     []string
 }
 
 func (f *fakeFeedbackWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -259,10 +264,23 @@ func (f *fakeFeedbackWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.nonces = map[string]bool{}
 	}
 	f.nonces[h("X-QB-Nonce")] = true
+	f.paths = append(f.paths, r.URL.Path)
 	switch r.URL.Path {
 	case "/v1/hello":
 		f.hello++
+		if len(body) != 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
+	case "/v1/rueckfragen":
+		f.asked = append(f.asked, body)
+		w.Header().Set("Content-Type", "application/json")
+		if f.questions == "" {
+			io.WriteString(w, `{"items":[]}`)
+			return
+		}
+		io.WriteString(w, f.questions)
 	case "/v1/feedback":
 		var p struct {
 			Rid string `json:"rid"`
@@ -354,7 +372,7 @@ func TestFeedbackNothingSentWithoutClick(t *testing.T) {
 		t.Fatalf("preview %d %s", code1, pv)
 	}
 	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 64)...)
-	form := FeedbackForm{Preview: preview.ID, Kind: "bug", Addon: "TankList", Text: "Zauberleiste fehlt, Code " + code,
+	form := FeedbackForm{Preview: preview.ID, Kind: "bug", Addon: "TankList", Fields: FeedbackFields{Passiert: "Zauberleiste fehlt, Code " + code},
 		Include: []string{"versions", "debug:1"}, Shot: &fbShot{Name: "bild.png", Data: base64.StdEncoding.EncodeToString(png)}}
 	code2, rdy := call("POST", "/api/feedback/prepare", form)
 	var ready FeedbackReady
@@ -377,7 +395,7 @@ func TestFeedbackNothingSentWithoutClick(t *testing.T) {
 	}
 	var got fbPayload
 	json.Unmarshal(worker.reports[0], &got)
-	if got.Kind != "bug" || got.Addon != "TankList" || !strings.Contains(got.Text, "[Gruppencode entfernt]") || strings.Contains(string(worker.reports[0]), code) {
+	if got.Kind != "bug" || got.Addon != "TankList" || !strings.Contains(got.Felder.Passiert, "[Gruppencode entfernt]") && got.V == 2 || strings.Contains(string(worker.reports[0]), code) {
 		t.Fatalf("payload %s", worker.reports[0])
 	}
 	if len(got.Attachments) != 2 || got.Attachments[0].Name != "versions.txt" || !strings.Contains(got.Attachments[1].Text, "UNIT_SPELLCAST_START") || got.Shot == nil {
@@ -423,24 +441,24 @@ func TestFeedbackHiddenForGroupsNotAllowed(t *testing.T) {
 
 func TestBuildFeedbackLimits(t *testing.T) {
 	items := []FeedbackItem{fbItem("versions", "V", "versions.txt", "x")}
-	if _, err := BuildFeedback(FeedbackForm{Kind: "bug", Text: strings.Repeat("ä", fbMaxText+1)}, items, ""); err == nil {
+	if _, err := BuildFeedback(FeedbackForm{Kind: "bug", Fields: FeedbackFields{Erwartet: strings.Repeat("ä", fbMaxField+1)}}, items, ""); err == nil {
 		t.Fatal("text too long accepted")
 	}
-	if _, err := BuildFeedback(FeedbackForm{Kind: "spam", Text: "x"}, items, ""); err == nil {
+	if _, err := BuildFeedback(FeedbackForm{Kind: "spam", Fields: FeedbackFields{Passiert: "x"}}, items, ""); err == nil {
 		t.Fatal("bad kind accepted")
 	}
-	if _, err := BuildFeedback(FeedbackForm{Kind: "bug", Text: ""}, items, ""); err == nil {
+	if _, err := BuildFeedback(FeedbackForm{Kind: "bug", Fields: FeedbackFields{Passiert: ""}}, items, ""); err == nil {
 		t.Fatal("empty report accepted")
 	}
 	svg := base64.StdEncoding.EncodeToString([]byte("<svg xmlns='http://www.w3.org/2000/svg'></svg>"))
-	if _, err := BuildFeedback(FeedbackForm{Kind: "bug", Text: "x", Shot: &fbShot{Name: "a.svg", Data: svg}}, items, ""); err == nil {
+	if _, err := BuildFeedback(FeedbackForm{Kind: "bug", Fields: FeedbackFields{Passiert: "x"}, Shot: &fbShot{Name: "a.svg", Data: svg}}, items, ""); err == nil {
 		t.Fatal("svg accepted")
 	}
 	big := base64.StdEncoding.EncodeToString(append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, fbMaxShot)...))
-	if _, err := BuildFeedback(FeedbackForm{Kind: "bug", Text: "x", Shot: &fbShot{Name: "a.png", Data: big}}, items, ""); err == nil {
+	if _, err := BuildFeedback(FeedbackForm{Kind: "bug", Fields: FeedbackFields{Passiert: "x"}, Shot: &fbShot{Name: "a.png", Data: big}}, items, ""); err == nil {
 		t.Fatal("too large image accepted")
 	}
-	r, err := BuildFeedback(FeedbackForm{Kind: "wish", Text: "mehr Farben", Include: nil}, items, "")
+	r, err := BuildFeedback(FeedbackForm{Kind: "wish", Fields: FeedbackFields{Passiert: "mehr Farben"}, Include: nil}, items, "")
 	if err != nil || len(r.Attachments) != 0 {
 		t.Fatalf("unticked attachment sent: %v %+v", err, r)
 	}

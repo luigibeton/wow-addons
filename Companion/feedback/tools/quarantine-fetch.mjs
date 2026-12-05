@@ -17,6 +17,8 @@ import { pathToFileURL } from "node:url";
 export const WORKER = "https://questbond-feedback.baeblade.workers.dev";
 const ID = /^FB-[0-9A-HJKMNP-TV-Z]{4}(?:-[0-9A-HJKMNP-TV-Z]{4}){3}$/;
 const STATUS = new Set(["ok", "unlesbar", "leer", "wartet"]);
+// qb-quarantaene/1: views made before 0.8.16 stay cached in KV; /2: the three paraphrases.
+const SCHEMAS = new Set(["qb-quarantaene/1", "qb-quarantaene/2"]);
 
 export function readToken(service = "questbond-feedback-read-token") {
   try {
@@ -53,7 +55,7 @@ export async function fetchAll({ out, token, base = WORKER, withProbe = false })
       try { if (JSON.parse(readFileSync(file, "utf8")).status !== "wartet") continue; } catch { /* rewrite a broken file */ }
     }
     const v = await api("/v1/admin/quarantine/" + it.id, token, base);
-    if (v.schema !== "qb-quarantaene/1" || v.id !== it.id || !STATUS.has(v.status)) throw new Error("unerwartete Antwort für " + it.id);
+    if (!SCHEMAS.has(v.schema) || v.id !== it.id || !STATUS.has(v.status)) throw new Error("unerwartete Antwort für " + it.id);
     writeFileSync(file + ".tmp", JSON.stringify(v, null, 2) + "\n", { mode: 0o600 });
     chmodSync(file + ".tmp", 0o600);
     renameSync(file + ".tmp", file);
