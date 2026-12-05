@@ -2,3 +2,4 @@ node_modules/
 .wrangler/
 Companion/app/questbond-companion
 .release/
+build/

@@ -3,7 +3,7 @@
 ## Notes: Texas Hold'em No-Limit with your friends, 2 to 8 players, play chips only (no gold). /poker
 ## Notes-deDE: Texas Hold'em No-Limit mit deinen Freunden, 2 bis 8 Spieler, nur Spielchips (kein Gold). /poker
 ## Author: Bibi
-## Version: 0.4.0
+## Version: 0.5.0
 ## OptionalDeps: Questbond
 ## SavedVariables: TavernHoldemDB
 Locales.lua

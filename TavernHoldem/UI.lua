@@ -6,7 +6,9 @@
 -- cards are framed in gold, the hand name is shown in the middle.
 -- Sound + taskbar flash when it is my turn, a softer sound 10 s before the time is up
 -- (/poker sound on|off). Only built-in textures, fonts and sounds. Movable, closable (Esc).
--- See DESIGN.md for the UX notes.
+-- 0.5.0: fixed zones per seat (SLOTS), the action text inside the seat, a "Menu" button with every
+-- command that has no own button, Rebuy under my seat, a blinds button in the start area.
+-- See DESIGN.md for the UX notes (section 2: zones, section 5: command -> place in the window).
 local _, ns = ...
 local Engine, L = ns.Engine, ns.L
 local UI = {}
@@ -14,8 +16,28 @@ ns.UI = UI
 
 local W, H = 680, 536
 local FELT_W, FELT_H, FELT_Y = 560, 250, -195      -- felt centre, from the top of the window
-local RX, RY = 268, 130                            -- ellipse of the seat centres
-local SEAT_W, SEAT_H = 118, 40
+local SEAT_W, SEAT_H = 118, 48                     -- name, chips (+ status), action, time bar
+local CARD_GAP = 26                                -- small cards: centre to centre
+
+-- Fixed zones per screen slot (0 = me at the bottom, then clockwise), offsets from the felt
+-- centre. seat: centre of the seat box; cards: centre of the two small cards; bet: where the
+-- bet chip starts ("LEFT": the amount grows to the right, "RIGHT": to the left); dealer: centre
+-- of the dealer button. Every zone has its own place: the bet lies offset towards the middle,
+-- the dealer button beside the cards, never under them; the pot line (y 38) and the board
+-- (y -6) stay free. tests/test_layout.lua checks all of it for 2 to 8 players.
+local SLOTS = {
+  [0] = {seat = {0, -118}, cards = {0, -73}, bet = {"LEFT", 32, -68}, dealer = {-40, -68}},
+  [1] = {seat = {-190, -96}, cards = {-100, -96}, bet = {"LEFT", -175, -56}, dealer = {-230, -58}},
+  [2] = {seat = {-262, 0}, cards = {-172, 0}, bet = {"LEFT", -190, -30}, dealer = {-180, 30}},
+  [3] = {seat = {-190, 96}, cards = {-100, 96}, bet = {"LEFT", -170, 56}, dealer = {-230, 56}},
+  [4] = {seat = {0, 118}, cards = {0, 73}, bet = {"LEFT", 32, 66}, dealer = {-40, 66}},
+}
+for p = 5, 7 do   -- the right side mirrors the left
+  local m = SLOTS[8 - p]
+  SLOTS[p] = {seat = {-m.seat[1], m.seat[2]}, cards = {-m.cards[1], m.cards[2]}, bet = {"RIGHT", -m.bet[2], m.bet[3]},
+    dealer = {-m.dealer[1], m.dealer[2]}}
+end
+local POT_Y, BOARD_Y = 38, -6
 local CARD_FONT = "Fonts\\ARIALN.TTF"
 local MASK = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"   -- round mask, stretched to an oval
 local SUIT_SYM = {"\226\153\160", "\226\153\165", "\226\153\166", "\226\153\163"}   -- ♠ ♥ ♦ ♣
@@ -29,11 +51,13 @@ local MAX_SEATS = 8
 local SOUND_TURN = {"IG_PLAYER_INVITE", 880}
 local SOUND_WARN = {"ALARM_CLOCK_WARNING_2", 12867}
 
-local frame, felt, header, statusText, topStatus, potText, banner, lastText, handName, waitText
+local frame, felt, header, statusText, topStatus, potText, banner, handName, waitText
 local seats, boardCards, myCards = {}, {}, {}
-local bFold, bCall, bRaise, bHalf, bPot, bAllin, bHost, bBack, bInvite, bLeave, amount, slider
+local bFold, bCall, bRaise, bHalf, bPot, bAllin, bHost, bBack, bInvite, bLeave, bRebuy, bMenu, amount, slider
+local menu, closeButton
 local lobby
 local LOBBY_TABLES, LOBBY_MEMBERS = 4, 8
+local BLIND_STEPS = {{5, 10}, {10, 20}, {25, 50}, {50, 100}, {100, 200}}
 
 local function color(c, t) return "|c" .. c .. t .. "|r" end
 local function G() return ns.G end
@@ -135,6 +159,11 @@ local function makeBet(parent)
   local chip = oval(f, "OVERLAY", 10, 10, 0.75, 0.12, 0.12, 1); chip:SetPoint("CENTER", ring, "CENTER")
   f.text = font(f, "GameFontNormalSmall"); f.text:SetPoint("LEFT", ring, "RIGHT", 3, 0)
   f.text:SetTextColor(1, 0.95, 0.75)
+  -- the frame is exactly as wide as chip + amount, so its zone is what one sees
+  function f:SetAmount(v)
+    self.text:SetText(tostring(v))
+    self:SetWidth(17 + math.ceil(tonumber(self.text:GetStringWidth()) or 0))
+  end
   f:Hide()
   return f
 end
@@ -146,10 +175,12 @@ local function makeSeat(parent)
   s.glow = texture(s, "BACKGROUND", nil, 1, 1, 1, 1)
   s.glow:SetPoint("TOPLEFT", -3, 3); s.glow:SetPoint("BOTTOMRIGHT", 3, -3)
   s.bg = texture(s, "BORDER", nil, 0.05, 0.05, 0.06, 0.88); s.bg:SetAllPoints()
-  s.name = font(s, "GameFontHighlightSmall"); s.name:SetPoint("TOP", 0, -4); s.name:SetWidth(SEAT_W - 8); s.name:SetWordWrap(false)
-  s.chips = font(s, "GameFontNormalSmall"); s.chips:SetPoint("BOTTOM", 0, 8)
+  -- three lines and the time bar, each in its own row of the box
+  s.name = font(s, "GameFontHighlightSmall"); s.name:SetPoint("TOP", 0, -3); s.name:SetWidth(SEAT_W - 8); s.name:SetWordWrap(false)
+  s.chips = font(s, "GameFontNormalSmall"); s.chips:SetPoint("TOP", 0, -15); s.chips:SetWidth(SEAT_W - 8); s.chips:SetWordWrap(false)
+  s.action = font(s, "GameFontHighlightSmall"); s.action:SetPoint("TOP", 0, -27); s.action:SetWidth(SEAT_W - 8); s.action:SetWordWrap(false)
   s.timer = CreateFrame("StatusBar", nil, s)
-  s.timer:SetPoint("BOTTOMLEFT", 3, 2); s.timer:SetPoint("BOTTOMRIGHT", -3, 2); s.timer:SetHeight(4)
+  s.timer:SetPoint("BOTTOMLEFT", 3, 3); s.timer:SetPoint("BOTTOMRIGHT", -3, 3); s.timer:SetHeight(4)
   s.timer:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
   s.timer:SetMinMaxValues(0, ns.Game and ns.Game.TURN_TIME or 60)
   s.timer:Hide()
@@ -160,8 +191,10 @@ local function makeSeat(parent)
   s.cards = {makeCard(parent, 22, 30), makeCard(parent, 22, 30)}
   for _, c in ipairs(s.cards) do c:SetFrameLevel(s:GetFrameLevel() + 1) end
   s.bet = makeBet(parent)
+  s.bet:SetFrameLevel(s:GetFrameLevel() + 1)
   s.dealer = CreateFrame("Frame", nil, parent)
   s.dealer:SetSize(18, 18)
+  s.dealer:SetFrameLevel(s:GetFrameLevel() + 2)   -- above everything else on the felt
   local d = oval(s.dealer, "ARTWORK", 18, 18, 0.97, 0.95, 0.89, 1); d:SetAllPoints()
   local dt = font(s.dealer, nil, 11, ""); dt:SetPoint("CENTER", 0, 0); dt:SetText("D"); dt:SetTextColor(0.1, 0.1, 0.1)
   s.dealer:Hide()
@@ -214,6 +247,81 @@ local function button(parent, text, w, h, onClick)
   return b
 end
 
+-- A one-line text question (name of a group member) with OK / Cancel; fn(text) on OK.
+local function ask(key, text, fn)
+  if not StaticPopupDialogs or not StaticPopup_Show then return end
+  local function textOf(self)
+    local eb = self.editBox or self.EditBox or (self.GetEditBox and self:GetEditBox())
+    return eb and eb:GetText() or ""
+  end
+  StaticPopupDialogs[key] = {
+    text = "%s", button1 = L.OK, button2 = L.CANCEL, hasEditBox = 1, editBoxWidth = 220,
+    OnAccept = function(self) fn(textOf(self)) end,
+    EditBoxOnEnterPressed = function(self) local p = self:GetParent(); fn(textOf(p)); p:Hide() end,
+    EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+  }
+  StaticPopup_Show(key, text)
+end
+
+local function onOff(v) return v and L.ON or L.OFF end
+
+-- The window menu (button "Menu" at the top right): everything the slash command can do and the
+-- window has no own button for. Entries depend on the situation (dealer, practice, no table).
+local MENU_ITEMS = {
+  {key = "sound", text = function() return L.MENU_SOUND:format(onOff(ns.db.sound ~= false)) end, run = function() ns.SetSound() end},
+  {key = "letters", text = function() return L.MENU_LETTERS:format(onOff(ns.db.letters)) end, run = function() ns.ToggleLetters() end},
+  {key = "status", text = function() return L.MENU_STATUS end, run = function() ns.Game.PrintStatus() end,
+    when = function(g) return g.tid ~= nil end},
+  {key = "inviteName", text = function() return L.MENU_INVITE_NAME end,
+    run = function() ask("TAVERNHOLDEM_INVITE_NAME", L.ASK_INVITE, function(name) if name ~= "" then ns.Game.Invite(name) end end) end,
+    when = function(g) return not g.practice end},
+  {key = "handoff", text = function() return L.MENU_HANDOFF end,
+    run = function() ask("TAVERNHOLDEM_HANDOFF", L.ASK_HANDOFF, function(name) if name ~= "" then ns.Game.Handoff(name) end end) end,
+    when = function(g) return ns.Game.IsHost() and not g.practice end},
+  {key = "close", text = function() return L.MENU_CLOSE end, run = function() ns.Game.Close() end,
+    when = function(g) return ns.Game.IsHost() end},
+  {key = "help", text = function() return L.MENU_HELP end, run = function() ns.PrintHelp() end},
+  {key = "debug", text = function() return L.MENU_DEBUG:format(onOff(ns.debug)) end, run = function() ns.ToggleDebug() end},
+}
+local MENU_W, MENU_ROW = 210, 22
+
+local function createMenu()
+  bMenu = button(frame, L.MENU_BTN, 64, 20, function() UI.ToggleMenu() end)
+  bMenu:SetPoint("TOPRIGHT", -10, -26)
+  menu = CreateFrame("Frame", nil, frame)
+  menu:SetFrameLevel(frame:GetFrameLevel() + 40)
+  menu:SetPoint("TOPRIGHT", bMenu, "BOTTOMRIGHT", 0, -2)
+  menu:SetWidth(MENU_W)
+  local bg = texture(menu, "BACKGROUND", nil, 0.04, 0.04, 0.05, 0.96); bg:SetAllPoints()
+  local edge = texture(menu, "BORDER", nil, 0.55, 0.45, 0.2, 1)
+  edge:SetPoint("TOPLEFT", -1, 1); edge:SetPoint("BOTTOMRIGHT", 1, -1)
+  menu.items = {}
+  for k, item in ipairs(MENU_ITEMS) do
+    local b = button(menu, "", MENU_W - 8, MENU_ROW - 2, function() menu:Hide(); item.run(); UI.Refresh() end)
+    b.item = item
+    menu.items[k] = b
+  end
+  menu:Hide()
+end
+
+function UI.ToggleMenu()
+  if not menu then return end
+  if menu:IsShown() then menu:Hide(); return end
+  local g, n = G(), 0
+  for _, b in ipairs(menu.items) do
+    if not b.item.when or b.item.when(g) then
+      b:ClearAllPoints(); b:SetPoint("TOP", menu, "TOP", 0, -4 - n * MENU_ROW)
+      b:SetText(b.item.text()); b:Show()
+      n = n + 1
+    else
+      b:Hide()
+    end
+  end
+  menu:SetHeight(8 + n * MENU_ROW)
+  menu:Show()
+end
+
 local function createTable()
   felt = CreateFrame("Frame", nil, frame)
   felt:SetSize(FELT_W + 24, FELT_H + 24)
@@ -226,17 +334,22 @@ local function createTable()
   local inner = oval(felt, "ARTWORK", FELT_W - 70, FELT_H - 60, 0.10, 0.36, 0.19, 0.55)
   inner:SetPoint("CENTER")
 
-  potText = font(felt, "GameFontNormalLarge"); potText:SetPoint("CENTER", 0, 58)
+  -- centre zone: one line for the pot (during the showdown the winner banner takes it), the board
+  potText = font(felt, "GameFontNormalLarge"); potText:SetPoint("CENTER", 0, POT_Y)
   for k = 1, 5 do
     local c = makeCard(felt, 40, 56)
-    c:SetPoint("CENTER", (k - 3) * 46, 8)
+    c:SetPoint("CENTER", (k - 3) * 46, BOARD_Y)
     c:SetFrameLevel(felt:GetFrameLevel() + 2)
     boardCards[k] = c
   end
-  banner = font(felt, "GameFontNormal"); banner:SetPoint("CENTER", 0, -38)
-  lastText = font(felt, "GameFontHighlightSmall"); lastText:SetPoint("CENTER", 0, -56); lastText:SetTextColor(0.85, 0.9, 0.85)
-  waitText = font(felt, "GameFontHighlight"); waitText:SetPoint("CENTER", 0, 8)
+  banner = font(felt, "GameFontNormal"); banner:SetPoint("CENTER", 0, POT_Y); banner:SetWidth(300); banner:SetWordWrap(false)
+  waitText = font(felt, "GameFontHighlight"); waitText:SetPoint("CENTER", 0, BOARD_Y)
   for i = 1, MAX_SEATS do seats[i] = makeSeat(felt) end
+  -- rebuy, under my seat (only at 0 chips and not in a hand)
+  bRebuy = button(felt, L.REBUY_BTN:format(ns.Game and ns.Game.START_CHIPS or 1000), 140, 22, function() ns.Game.Rebuy() end)
+  bRebuy:SetPoint("TOP", felt, "CENTER", 0, SLOTS[0].seat[2] - SEAT_H / 2 - 6)
+  bRebuy:SetFrameLevel(felt:GetFrameLevel() + 6)
+  bRebuy:Hide()
 
   -- my cards, large, bottom left
   for k = 1, 2 do
@@ -246,7 +359,9 @@ local function createTable()
   end
   handName = font(frame, "GameFontNormal"); handName:SetPoint("BOTTOMLEFT", 18, 76)
   header = font(frame, "GameFontDisableSmall"); header:SetPoint("BOTTOMLEFT", 14, 42)
-  topStatus = font(frame, "GameFontNormalLarge"); topStatus:SetPoint("TOP", 0, -30)
+  -- status line: between "Stand up" (left) and "Invite group" + "Menu" (right); long names are cut
+  topStatus = font(frame, "GameFontNormalLarge"); topStatus:SetPoint("TOPLEFT", 116, -29); topStatus:SetPoint("TOPRIGHT", -194, -29)
+  topStatus:SetJustifyH("CENTER"); topStatus:SetWordWrap(false)
   statusText = font(frame, "GameFontHighlight"); statusText:SetPoint("BOTTOMRIGHT", -16, 72); statusText:SetJustifyH("RIGHT")
 
   local Game = ns.Game
@@ -306,7 +421,7 @@ local function createTable()
   bBack = button(frame, L.BACK, 112, 22, function() Game.Back() end)
   bBack:SetPoint("LEFT", bHost, "RIGHT", 4, 0)
   bInvite = button(frame, L.INVITE_BTN, 112, 20, function() Game.Invite() end)
-  bInvite:SetPoint("TOPRIGHT", -10, -26)
+  bInvite:SetPoint("TOPRIGHT", bMenu, "TOPLEFT", -4, 0)
   bLeave = button(frame, L.LEAVE_BTN, 100, 20, function() Game.Leave() end)
   bLeave:SetPoint("TOPLEFT", 10, -26)
 
@@ -372,6 +487,15 @@ local function createLobby()
     local b = ns.db.blinds or {}
     Game.Open(b[1], b[2])
   end)
+  -- blinds for the next table (/poker open small big): each click the next step
+  lobby.blinds = CreateFrame("Button", nil, lobby, "UIPanelButtonTemplate")
+  lobby.blinds:SetSize(120, 28); lobby.blinds:SetPoint("RIGHT", lobby.open, "LEFT", -10, 0)
+  lobby.blinds:SetScript("OnClick", function()
+    local b, next = ns.db.blinds or {10, 20}, 1
+    for k, s in ipairs(BLIND_STEPS) do if s[1] == b[1] and s[2] == b[2] then next = k % #BLIND_STEPS + 1 end end
+    ns.db.blinds = {BLIND_STEPS[next][1], BLIND_STEPS[next][2]}
+    UI.RefreshLobby()
+  end)
   lobby:Hide()
 end
 
@@ -395,8 +519,9 @@ local function create()
   end
   title:SetText(L.TITLE)
   if type(frame.CloseButton) ~= "table" then
-    local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton"); close:SetPoint("TOPRIGHT", 2, 2)
+    closeButton = CreateFrame("Button", nil, frame, "UIPanelCloseButton"); closeButton:SetPoint("TOPRIGHT", 2, 2)
   end
+  createMenu()
   createTable()
   createLobby()
   frame:SetScript("OnShow", function() UI.Refresh() end)
@@ -408,15 +533,28 @@ end
 -------------------------------------------------------------------------------------------
 local STATUS = {f = "ST_FOLD", A = "ST_ALLIN", o = "ST_OUT", w = "ST_AWAY", x = "ST_LEFT"}
 
-local function lastActionText(g)
+-- Action texts at the seats: the last action of every player in the current betting round
+-- ("calls 20" at the seat of the one who called). A new round or a new hand clears them. An
+-- action that closed the previous round arrives together with the new board: not shown.
+local seatAction, streetKey, actionKey = {}, nil, nil
+
+local function actionText(l)
+  if l.action == "check" then return L.ACT_CHECK
+  elseif l.action == "call" then return L.ACT_CALL:format(l.amount or 0)
+  elseif l.action == "raise" then return color(YELLOW, L.ACT_RAISE:format(l.amount or 0)) end
+  -- fold: the status in the chips line says "folded"
+end
+
+local function trackActions(g, snap)
+  local sk = snap.phase ~= "idle" and (snap.hand .. ":" .. #snap.board) or nil
+  local fresh = sk ~= streetKey
+  if fresh then streetKey = sk; seatAction = {} end
   local l = g.last
-  local roster = ns.Game.ViewRoster()
-  if not l or not roster[l.seat] then return nil end
-  local who = ns.Net.Short(roster[l.seat])
-  if l.action == "fold" then return L.LAST_FOLD:format(who)
-  elseif l.action == "check" then return L.LAST_CHECK:format(who)
-  elseif l.action == "call" then return L.LAST_CALL:format(who)
-  elseif l.action == "raise" then return L.LAST_RAISE:format(who, l.amount) end
+  local ak = l and sk and (sk .. ":" .. l.seat .. ":" .. l.action .. ":" .. (l.amount or 0)) or nil
+  if ak ~= actionKey then
+    actionKey = ak
+    if ak and not fresh then seatAction[l.seat] = actionText(l) end
+  end
 end
 
 -- Screen position (0 = bottom centre, clockwise) of seat i: me at the bottom, the others
@@ -427,16 +565,12 @@ local function slot(i, me, n)
 end
 
 local function placeSeat(s, p)
-  local a = math.rad(270 - p * (360 / MAX_SEATS))
-  local x, y = RX * math.cos(a), RY * math.sin(a)
-  s:ClearAllPoints(); s:SetPoint("CENTER", felt, "CENTER", x, y)
-  s.bet:ClearAllPoints(); s.bet:SetPoint("LEFT", felt, "CENTER", x * 0.56 - 12, y * 0.48)
-  s.dealer:ClearAllPoints(); s.dealer:SetPoint("CENTER", felt, "CENTER", x * 0.72 + (x >= 0 and -22 or 22), y * 0.62 + 6)
+  local z = SLOTS[p]
+  s:ClearAllPoints(); s:SetPoint("CENTER", felt, "CENTER", z.seat[1], z.seat[2])
+  s.bet:ClearAllPoints(); s.bet:SetPoint(z.bet[1], felt, "CENTER", z.bet[2], z.bet[3])
+  s.dealer:ClearAllPoints(); s.dealer:SetPoint("CENTER", felt, "CENTER", z.dealer[1], z.dealer[2])
   for k, c in ipairs(s.cards) do
-    c:ClearAllPoints()
-    local off = (k - 1.5) * 24
-    if y < -1 then c:SetPoint("BOTTOM", s, "TOP", off, 2)        -- bottom half: cards above the seat
-    else c:SetPoint("TOP", s, "BOTTOM", off, -2) end             -- top half and sides: below
+    c:ClearAllPoints(); c:SetPoint("CENTER", felt, "CENTER", z.cards[1] + (k - 1.5) * CARD_GAP, z.cards[2])
   end
 end
 
@@ -487,7 +621,7 @@ function UI.Refresh()
     hideTable(); felt:Show(); bLeave:Show()
     for _, s in ipairs(seats) do s:Hide(); s.bet:Hide(); s.dealer:Hide(); s.cards[1]:Set(nil); s.cards[2]:Set(nil) end
     for _, c in ipairs(boardCards) do c:Set(nil) end
-    potText:SetText(""); banner:SetText(""); lastText:SetText("")
+    potText:SetText(""); banner:SetText(""); bRebuy:Hide()
     waitText:SetText(L.WAIT_PLAYERS)
     statusText:SetText(g.status or "")
     UI.Tick()
@@ -498,10 +632,10 @@ function UI.Refresh()
   local who = g.practice and L.PRACTICE_HEADER:format(ns.Net.Short(g.bot or "?")) or L.TABLE_OF:format(ns.Net.Short(g.host))
   header:SetText(L.BLINDS:format(snap.sb, snap.bb) .. "   " .. (snap.hand > 0 and L.HAND:format(snap.hand) or "") .. "   " .. who)
   local res = results(g, snap)
-  -- Pot and board
+  -- Pot and board. The pot is everything put in during this hand, the bets in front of the
+  -- seats included (they are part of it, shown where they lie; not counted twice).
   local total = 0
   for _, s in ipairs(snap.seats) do total = total + s.total end
-  potText:SetText(total > 0 and L.POT:format(total) or "")
   for k, c in ipairs(boardCards) do
     local card = snap.board[k]
     c:Set(card, res and res.best[card], res and res.name and not res.best[card])
@@ -513,10 +647,12 @@ function UI.Refresh()
     local t = (#who > 1 and L.BANNER_SPLIT or L.BANNER):format(table.concat(who, ", "), res.first.amount)
     if res.name then t = t .. " - " .. res.name end
     banner:SetText(color(YELLOW, t))
+    potText:SetText("")                 -- the banner takes the pot line
   else
     banner:SetText("")
+    potText:SetText(total > 0 and L.POT:format(total) or "")
   end
-  lastText:SetText(snap.phase ~= "idle" and (lastActionText(g) or "") or "")
+  trackActions(g, snap)
   -- Seats
   local me = Game.ViewIndex(ns.me)
   local n = #roster
@@ -543,7 +679,8 @@ function UI.Refresh()
       end
       s.timer:SetShown(active and true or false)
       s:SetAlpha(out and 0.6 or 1)
-      if st.bet > 0 then s.bet.text:SetText(tostring(st.bet)); s.bet:Show() else s.bet:Hide() end
+      s.action:SetText(snap.phase ~= "idle" and seatAction[i] or "")
+      if st.bet > 0 then s.bet:SetAmount(st.bet); s.bet:Show() else s.bet:Hide() end
       s.dealer:SetShown(snap.button == i)
       -- small cards: backs while the player is in the hand, faces at the showdown
       local shown = g.reveal and res and g.reveal[name] and Engine.ParseCards(g.reveal[name])
@@ -554,10 +691,13 @@ function UI.Refresh()
         else c:Set(nil) end
       end
     else
-      s:Hide(); s.bet:Hide(); s.dealer:Hide(); s.cards[1]:Set(nil); s.cards[2]:Set(nil)
+      s:Hide(); s.bet:Hide(); s.dealer:Hide(); s.cards[1]:Set(nil); s.cards[2]:Set(nil); s.action:SetText("")
       if s.pulsing then s.pulse:Stop(); s.pulsing = false end
     end
   end
+  -- Rebuy at my seat: at 0 chips and nothing of mine in the pot (Game.Rebuy checks it again)
+  local mine = me and snap.seats[me]
+  bRebuy:SetShown(mine and mine.chips == 0 and (snap.phase == "idle" or mine.status == "o") and true or false)
   -- My cards (running or just finished hand)
   local hole = g.hole and g.hole.hand == snap.hand and g.hole.cards
   if hole and #hole == 2 then
@@ -672,6 +812,8 @@ function UI.RefreshLobby()
   local Lobby = ns.Lobby
   lobby:Show()
   lobby.practiceChips:SetText(L.PRACTICE_CHIPS:format(ns.Game.PracticeChips()))
+  local b = ns.db.blinds or {10, 20}
+  lobby.blinds:SetText(L.BLINDS:format(b[1] or 10, b[2] or 20))
   local tables = Lobby.OpenTables()
   lobby.none:SetText(#tables == 0 and L.LOBBY_NONE or "")
   for i, r in ipairs(lobby.tables) do
@@ -700,6 +842,49 @@ function UI.RefreshLobby()
       cb:Hide(); cb.label:SetText("")
     end
   end
+end
+
+-- Every slash command (Main.lua) and the place in the window that does the same; DESIGN.md
+-- section 5 has the table for people, tests/test_commands.lua keeps both complete.
+UI.COMMANDS = {
+  show = "close",                                    -- the window itself: close button, Esc
+  open = "lobbyOpen", new = "lobbyOpen",             -- "Open a table" with the blinds button next to it
+  invite = "invite", inv = "invite",                 -- "Invite group"; one member: menu "Invite a member ..."
+  join = "lobbyJoin", accept = "lobbyJoin",          -- "Join" in the list of tables, and the invitation popup
+  leave = "leave",                                   -- "Stand up"
+  host = "menu.handoff", dealer = "menu.handoff",
+  ki = "level1", ai = "level1",                      -- Easy / Medium / Hard
+  rebuy = "rebuy",                                   -- under my seat at 0 chips
+  pause = "host",                                    -- "Pause" / "Deal" (dealer)
+  close = "menu.close",
+  letters = "menu.letters",
+  status = "menu.status",
+  sound = "menu.sound",
+  debug = "menu.debug",
+  help = "menu.help",
+}
+
+-- Named regions of the window, for the layout test and the mock pictures (tests/).
+function UI.Regions()
+  local r = {felt = felt, lobby = lobby, menu = menu, pot = potText, banner = banner, board = boardCards, seatList = seats,
+    topStatus = topStatus, status = statusText, header = header, handName = handName, rebuy = bRebuy, gear = bMenu,
+    blinds = lobby and lobby.blinds, myCard1 = myCards[1], myCard2 = myCards[2], fold = bFold, call = bCall, raise = bRaise,
+    half = bHalf, potBtn = bPot, allin = bAllin, amount = amount, slider = slider, host = bHost, back = bBack,
+    invite = bInvite, leave = bLeave, wait = waitText, window = frame, close = frame and (frame.CloseButton or closeButton)}
+  if lobby then
+    r.lobbyOpen = lobby.open
+    for k, b in ipairs(lobby.levels) do r["level" .. k] = b end
+    r.lobbyJoin = lobby.tables[1].join
+  end
+  if menu then for _, b in ipairs(menu.items) do r["menu." .. b.item.key] = b end end
+  for i, s in ipairs(seats) do
+    r["seat" .. i] = s; r["seat" .. i .. ".bet"] = s.bet; r["seat" .. i .. ".dealer"] = s.dealer
+    r["seat" .. i .. ".card1"] = s.cards[1]; r["seat" .. i .. ".card2"] = s.cards[2]
+    r["seat" .. i .. ".name"] = s.name; r["seat" .. i .. ".chips"] = s.chips; r["seat" .. i .. ".action"] = s.action
+    r["seat" .. i .. ".timer"] = s.timer
+  end
+  for k, c in ipairs(boardCards) do r["board" .. k] = c end
+  return r
 end
 
 function UI.IsShown() return frame ~= nil and frame:IsShown() and true or false end

@@ -34,3 +34,6 @@ jobs:
       - name: Tavern Hold'em AI (10000 hands vs random and vs itself, strength) and practice table
         working-directory: TavernHoldem
         run: luajit tests/test_ai.lua 10000 1 && luajit tests/test_practice.lua 500
+      - name: Tavern Hold'em table layout (no overlaps, 2-8 players, clean hand starts) and every command in the window
+        working-directory: TavernHoldem
+        run: luajit tests/test_layout.lua && luajit tests/test_commands.lua
