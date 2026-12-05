@@ -11,11 +11,12 @@ const { memKV, memGuard } = await import("../tools/memory-env.mjs");
 const CODE = "GS-AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-HHHH"; // throwaway, allowed in the tests
 const OTHER = "GS-ZZZZ-YYYY-XXXX-WWWW-VVVV-TTTT-SSSS-RRRR"; // throwaway, valid but not allowed
 const TOKEN = "test-read-token-0123456789";
+const ADMIN = "test-admin-token-9876543210";
 const DEV = "d".repeat(32);
 const NOW = 1_800_000_000_000;
 
 async function setup() {
-  const env = { FEEDBACK: memKV(), GUARD: memGuard(), READ_TOKEN: TOKEN };
+  const env = { FEEDBACK: memKV(), GUARD: memGuard(), READ_TOKEN: TOKEN, ADMIN_TOKEN: ADMIN };
   const g = await deriveFeedback(CODE);
   await env.FEEDBACK.put("allow:" + g.group, JSON.stringify({ key: g.key }));
   return env;
@@ -39,8 +40,9 @@ const report = (over = {}) => ({
   attachments: [{ name: "tanklist-debug-konto1.txt", text: "12.345 debug on\n12.400 UNIT_SPELLCAST_START nameplate1" }],
   ...over,
 });
-const admin = (path, method = "GET", body) => new Request("https://x" + path, {
-  method, body: body && JSON.stringify(body), headers: { authorization: "Bearer " + TOKEN },
+// admin: reading with READ_TOKEN, allow/block with ADMIN_TOKEN (or the token given).
+const admin = (path, method = "GET", body, token = path.startsWith("/v1/admin/feedback") ? TOKEN : ADMIN) => new Request("https://x" + path, {
+  method, body: body && JSON.stringify(body), headers: { authorization: "Bearer " + token },
 });
 
 test("a signed report of an allowed group is stored with all attachments and a number", async () => {
@@ -158,13 +160,56 @@ test("changing the code: allow the new group, remove the old one", async () => {
   assert.equal((await handle(await signed(CODE, "/v1/hello"), env, NOW)).status, 403);
 });
 
-test("admin endpoints need the read token", async () => {
+test("reading needs the read token", async () => {
   const env = await setup();
   const r = (auth) => new Request("https://x/v1/admin/feedback", { headers: auth ? { authorization: auth } : {} });
   assert.equal((await handle(r(), env, NOW)).status, 403);
   assert.equal((await handle(r("Bearer wrong-token-0123456789"), env, NOW)).status, 403);
   assert.equal((await handle(r("Bearer " + TOKEN), env, NOW)).status, 200);
   assert.equal((await handle(r("Bearer "), { FEEDBACK: memKV() }, NOW)).status, 403, "no READ_TOKEN set: closed");
+});
+
+test("roles: READ_TOKEN only reads, ADMIN_TOKEN only allows and blocks", async () => {
+  const env = await setup();
+  const g = await deriveFeedback(OTHER);
+  const allow = (tok) => admin("/v1/admin/allow", "POST", { group: g.group, key: g.key }, tok);
+  const block = (tok) => admin("/v1/admin/block", "POST", { kind: "device", id: DEV, on: true }, tok);
+  const unblock = (tok) => admin("/v1/admin/block", "POST", { kind: "device", id: DEV, on: false }, tok);
+  const remove = (tok) => admin("/v1/admin/allow/" + g.group, "DELETE", undefined, tok);
+  for (const tok of [TOKEN, "wrong-token-0123456789", ""]) {
+    for (const req of [allow(tok), block(tok), unblock(tok), remove(tok)]) {
+      const r = await handle(req, env, NOW);
+      assert.equal(r.status, 403, `${req.method} ${req.url} with ${tok || "no token"}`);
+      assert.equal(await r.text(), "");
+    }
+  }
+  assert.equal(env.FEEDBACK.m.has("allow:" + g.group), false, "read token allowed nothing");
+  assert.equal(env.FEEDBACK.m.has("block:d:" + DEV), false, "read token blocked nothing");
+  assert.equal((await handle(new Request("https://x/v1/admin/allow", { method: "POST", body: "{}" }), env, NOW)).status, 403, "no Authorization");
+  // ADMIN_TOKEN: allow, block, unblock, remove work; reading does not
+  assert.equal((await handle(allow(ADMIN), env, NOW)).status, 200);
+  assert.equal((await handle(block(ADMIN), env, NOW)).status, 200);
+  assert.equal(env.FEEDBACK.m.has("block:d:" + DEV), true);
+  assert.equal((await handle(unblock(ADMIN), env, NOW)).status, 200);
+  assert.equal(env.FEEDBACK.m.has("block:d:" + DEV), false);
+  assert.equal((await handle(remove(ADMIN), env, NOW)).status, 200);
+  assert.equal((await handle(admin("/v1/admin/feedback", "GET", undefined, ADMIN), env, NOW)).status, 403, "admin token does not read");
+  assert.equal((await handle(admin("/v1/admin/feedback", "GET", undefined, TOKEN), env, NOW)).status, 200);
+});
+
+test("without ADMIN_TOKEN (or with ADMIN_TOKEN = READ_TOKEN) nobody can allow or block", async () => {
+  const g = await deriveFeedback(OTHER);
+  for (const extra of [{ ADMIN_TOKEN: undefined }, { ADMIN_TOKEN: "" }, { ADMIN_TOKEN: "short" }, { ADMIN_TOKEN: TOKEN }]) {
+    const env = { ...(await setup()), ...extra };
+    for (const tok of [TOKEN, ADMIN, "short", ""]) {
+      assert.equal((await handle(admin("/v1/admin/allow", "POST", { group: g.group, key: g.key }, tok), env, NOW)).status, 403);
+      assert.equal((await handle(admin("/v1/admin/block", "POST", { kind: "group", id: g.group, on: true }, tok), env, NOW)).status, 403);
+    }
+    assert.equal(env.FEEDBACK.m.has("allow:" + g.group), false);
+  }
+  // READ_TOKEN = ADMIN_TOKEN also closes reading: one secret must never hold both roles
+  const same = { ...(await setup()), ADMIN_TOKEN: TOKEN };
+  assert.equal((await handle(admin("/v1/admin/feedback"), same, NOW)).status, 403);
 });
 
 test("validation of group members' reports", async () => {

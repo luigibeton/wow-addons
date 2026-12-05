@@ -2,7 +2,7 @@
 // this computer: the code is read from the launcher config (or typed in, not echoed), only
 // the derived feedback group id and HMAC key go to the worker's admin endpoint.
 //
-//   QB_FEEDBACK_TOKEN=<read token> node tools/allow-group.mjs [--config <launcher config.json>] [--remove] [--url <worker>]
+//   QB_FEEDBACK_ADMIN_TOKEN=<admin token> node tools/allow-group.mjs [--config <launcher config.json>] [--remove] [--url <worker>]
 //
 // Without --config the code is asked for on the terminal. Prints only the group id.
 import { readFileSync } from "node:fs";
@@ -11,8 +11,8 @@ import { deriveFeedback } from "./derive.mjs";
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const url = (opt("--url") || "https://questbond-feedback.baeblade.workers.dev").replace(/\/$/, "");
-const token = process.env.QB_FEEDBACK_TOKEN || "";
-if (token.length < 16) { console.error("QB_FEEDBACK_TOKEN fehlt (read token of the worker)"); process.exit(2); }
+const token = process.env.QB_FEEDBACK_ADMIN_TOKEN || "";
+if (token.length < 16) { console.error("QB_FEEDBACK_ADMIN_TOKEN fehlt (admin token of the worker; the read token cannot allow)"); process.exit(2); }
 
 async function askHidden(prompt) {
   process.stdout.write(prompt);

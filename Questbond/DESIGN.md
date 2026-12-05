@@ -833,7 +833,7 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
   (auch im Free-Plan): ein Objekt bearbeitet eine Anfrage nach der anderen, SQL läuft synchron.
   Übernommen für Nonce, Tageszähler und Wiederholung (`Guard`, eines je Gruppe).
 - Cloudflare [Worker-Secrets](https://developers.cloudflare.com/workers/configuration/secrets/):
-  Lese-Token nur als Secret, nie in `wrangler.toml`.
+  Lese- und Admin-Token nur als Secrets, nie in `wrangler.toml`.
 
 **Ablauf im Fenster** (`ui/index.html`, `launcher_feedback.go`):
 1. Knopf „Feedback senden“ oben rechts, nur wenn der Worker die Gruppe kennt (signiertes
@@ -905,7 +905,7 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
   Inhaltliche Grenzen: Text, Anhänge, Bild. Alles vor der geprüften Signatur und jede
   Wiederholung bekommt ein leeres 403. Restrisiko: Sperren und Zulassung (KV) wirken an anderen
   Standorten erst nach bis zu 60 s.
-  Sperren von Gerät oder Gruppe über KV bzw. den Admin-Endpunkt mit Lese-Token, ohne Release.
+  Sperren von Gerät oder Gruppe über KV bzw. den Admin-Endpunkt mit `ADMIN_TOKEN`, ohne Release.
   Code-Wechsel nach einem Leck: [Companion/feedback/README.md](../Companion/feedback/README.md).
 
 **Server** `questbond-feedback` (`Companion/feedback`, Muster wie `gruppenstand-sync`): Meldung
@@ -913,7 +913,9 @@ als JSON in KV `f:<Nummer>`, Bild als Bytes in `s:<Nummer>`, ein Jahr TTL; Numme
 `FB-XXXX-XXXX-XXXX-XXXX` mit 80 Zufallsbits, vom Worker nur vergeben, wenn `f:<Nummer>` frei ist
 (nie überschrieben, auch nicht von einer anderen Gruppe); Nonces, Zähler und
 `rid` im Durable Object `Guard` (SQLite, Migration `v1` in `wrangler.toml`). Lesen nur über
-`/v1/admin/…` mit `Authorization: Bearer <READ_TOKEN>` (Worker-Secret, vom Owner gesetzt).
+`GET /v1/admin/feedback…` mit `Authorization: Bearer <READ_TOKEN>`; Zulassen, Entfernen und
+Sperren nur mit `ADMIN_TOKEN` (zwei Worker-Secrets, vom Owner gesetzt; der Kundendienst-Bot, der
+fremde Texte liest, hält nur den Lese-Token; gleiche Werte schließen beide Rollen).
 Keine KI, keine Verarbeitung der Inhalte.
 
 **Tests:** `feedback_test.go` (Testvektor, Filter, Debug-Log-Reihenfolge, nur unsere Dateien, kein
@@ -923,7 +925,7 @@ Wörter in Schlüsseln, „Decoder-Realm“ bleibt, Code-Schreibweisen, Code als
 Debug-Einträge, Feld „Addon“, „zu groß“ vor dem Senden, Wiederholung nach verlorener Antwort),
 `Companion/feedback/test` (ohne Code, fremder Code, gefälschte Signatur, Wiederholung auch
 parallel, Zeitfenster, übergroß, chunked über der Grenze, Inhalt fremder Gruppen ungelesen,
-Ratenlimit auch parallel, gleiche Nummer bei gleicher `rid`, Sperren, Code-Wechsel, Lese-Token), `Companion/test_feedback_e2e.sh` (echter Launcher gegen den
+Ratenlimit auch parallel, gleiche Nummer bei gleicher `rid`, Sperren, Code-Wechsel, Rollen von Lese- und Admin-Token), `Companion/test_feedback_e2e.sh` (echter Launcher gegen den
 Worker-Code mit Wegwerf-Code: Anhänge, lesbarer Mitschnitt, Bild, kein Code, fremde Gruppe).
 
 ## 20. „In Questie öffnen“ repariert, Startort, /qb debug (Addon 0.9.2, im Client ungeprüft)
