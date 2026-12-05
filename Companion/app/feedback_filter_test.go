@@ -158,7 +158,7 @@ func TestFeedbackRetryAfterLostAnswerIsIdempotent(t *testing.T) {
 		t.Fatal("lost answer not reported")
 	}
 	id, err := l.FeedbackSend(r.ID)
-	if err != nil || id != "FB-7K3Q9X" {
+	if err != nil || id != "FB-7K3Q-9XAB-CD12-EF34" {
 		t.Fatalf("retry: %q %v", id, err)
 	}
 	worker.mu.Lock()

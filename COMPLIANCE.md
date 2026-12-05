@@ -93,9 +93,14 @@ Abschnitt 19, Server: [Companion/feedback/README.md](Companion/feedback/README.m
   Zeitüberschreitung schickt dieselbe Meldung (gleiche `rid`), der Worker speichert sie nur einmal.
   Belegt durch `TestFeedbackNothingSentWithoutClick`, `TestUISendsOnlyOnClick`,
   `TestFeedbackRetryAfterLostAnswerIsIdempotent` und `Companion/test_feedback_e2e.sh`.
-- **Ohne Klick, offen benannt (Owner-Entscheidung 05.12.):** Beim Öffnen des Fensters, höchstens
-  alle 10 Minuten, fragt der Launcher signiert bei unserem eigenen Feedback-Worker, ob die Gruppe
-  zugelassen ist (`/v1/hello`). Nur dann erscheint der Knopf. Diese Anfrage enthält nur die
+- **Ohne Klick, offen benannt (Owner-Entscheidung 05.12.):** Ohne Klick fragt der Launcher signiert bei unserem
+  eigenen Feedback-Worker, ob die Gruppe zugelassen ist (`/v1/hello`). Zeitpunkte: beim Start des
+  Launchers, bei jeder Update-Prüfung (`Launcher.Check`: im Infobereich-Betrieb alle 30 Minuten,
+  nach „Nach Updates suchen“ und nach einem Wechsel von WoW-Ordner oder Gruppencode), beim Öffnen
+  oder Neuladen des Fensters. Gedrosselt: eine Anfrage nur, wenn seit der letzten mindestens
+  10 Minuten vergangen sind oder sich der Gruppencode geändert hat, nie zwei gleichzeitig. Im
+  Dauerbetrieb also etwa alle 30 Minuten, dazu höchstens alle 10 Minuten beim Öffnen des Fensters. Nur bei
+  „zugelassen“ erscheint der Knopf. Diese Anfrage enthält nur die
   Feedback-Gruppenkennung (aus dem Code abgeleitet, nicht der Code) und die zufällige Geräte-ID
   des Launchers samt Zeit, Nonce und Signatur, keine Inhalte, keine Namen, keine Dateien. Sie
   geht nur an unseren Worker, der dabei nichts speichert.

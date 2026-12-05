@@ -10,10 +10,14 @@ KV-Namespace `FEEDBACK`:
 
 | Schlüssel | Inhalt | Lebensdauer |
 | --- | --- | --- |
-| `f:<FB-XXXXXX>` | Meldung: Art, Addon, Text, Launcher-Version, Betriebssystem, Textanhänge, Gruppen- und Gerätekennung, `rid` | 1 Jahr |
-| `s:<FB-XXXXXX>` | Screenshot (Bytes) | 1 Jahr |
+| `f:<FB-XXXX-XXXX-XXXX-XXXX>` | Meldung: Art, Addon, Text, Launcher-Version, Betriebssystem, Textanhänge, Gruppen- und Gerätekennung, `rid` | 1 Jahr |
+| `s:<FB-XXXX-XXXX-XXXX-XXXX>` | Screenshot (Bytes) | 1 Jahr |
 | `allow:<gruppe>` | `{key}`: HMAC-Schlüssel der zugelassenen Gruppe (aus dem Code abgeleitet, nicht der Code) | bis gelöscht |
 | `block:g:<gruppe>`, `block:d:<gerät>` | Sperre | bis gelöscht |
+
+Die Feedback-Nummer `FB-XXXX-XXXX-XXXX-XXXX` hat 80 Zufallsbits und ist global eindeutig: Der
+Worker nimmt nur eine Nummer, unter der noch keine Meldung liegt, und überschreibt nie eine
+bestehende (Test „feedback numbers“ mit erzwungener Kollision zweier Gruppen).
 
 Durable Object `Guard` (SQLite, Free-Plan), eines je Gruppe, Tabelle `kv`:
 
@@ -44,8 +48,14 @@ gesperrt, zu alt, wiederholt oder zu groß ist, bekommt ein leeres 403 ohne Erkl
 
 ## Entscheidungen des Owners (05.12.2026)
 
-- **`/v1/hello` ohne Klick bleibt.** Der Launcher fragt beim Öffnen des Fensters (höchstens alle
-  10 Minuten) signiert, ob die Gruppe zugelassen ist; nur dann erscheint der Knopf. Gesendet
+- **`/v1/hello` ohne Klick bleibt.** Ohne Klick fragt der Launcher signiert bei unserem
+  eigenen Feedback-Worker, ob die Gruppe zugelassen ist (`/v1/hello`). Zeitpunkte: beim Start des
+  Launchers, bei jeder Update-Prüfung (`Launcher.Check`: im Infobereich-Betrieb alle 30 Minuten,
+  nach „Nach Updates suchen“ und nach einem Wechsel von WoW-Ordner oder Gruppencode), beim Öffnen
+  oder Neuladen des Fensters. Gedrosselt: eine Anfrage nur, wenn seit der letzten mindestens
+  10 Minuten vergangen sind oder sich der Gruppencode geändert hat, nie zwei gleichzeitig. Im
+  Dauerbetrieb also etwa alle 30 Minuten, dazu höchstens alle 10 Minuten beim Öffnen des Fensters. Nur bei „zugelassen“
+  erscheint der Knopf. Gesendet
   werden nur Gruppenkennung und Geräte-ID samt Zeit, Nonce und Signatur, keine Inhalte, und nur
   an diesen Worker. Der Worker speichert dabei nichts.
 - **Die Zulassungsliste enthält den abgeleiteten Feedback-Schlüssel, nicht den Code.** Bei HMAC
@@ -73,15 +83,17 @@ QB_FEEDBACK_TOKEN=<Lese-Token> node tools/allow-group.mjs --config "<Pfad zur La
 
 Pfad der Launcher-Konfiguration: Windows `%AppData%\Questbond\config.json`, macOS
 `~/Library/Application Support/Questbond/config.json`. Ab dann zeigt der Launcher den Knopf
-(beim nächsten Öffnen des Fensters, spätestens nach 10 Minuten).
+(nach der nächsten Anfrage: beim Neustart des Launchers sofort, sonst beim nächsten Öffnen des
+Fensters, sobald 10 Minuten seit der letzten Anfrage vergangen sind, spätestens mit der
+30-Minuten-Prüfung).
 
 ## Meldungen lesen (nur mit Lese-Token)
 
 ```sh
 T=<Lese-Token>; U=https://questbond-feedback.baeblade.workers.dev
 curl -s -H "Authorization: Bearer $T" $U/v1/admin/feedback                  # Liste, neueste zuerst
-curl -s -H "Authorization: Bearer $T" $U/v1/admin/feedback/FB-XXXXXX        # eine Meldung (JSON)
-curl -s -H "Authorization: Bearer $T" $U/v1/admin/feedback/FB-XXXXXX/shot -o shot.png
+curl -s -H "Authorization: Bearer $T" $U/v1/admin/feedback/FB-XXXX-XXXX-XXXX-XXXX        # eine Meldung (JSON)
+curl -s -H "Authorization: Bearer $T" $U/v1/admin/feedback/FB-XXXX-XXXX-XXXX-XXXX/shot -o shot.png
 ```
 
 Den Token nie in Dateien im Repo, Tickets oder Chat-Logs schreiben; in Befehlen über eine

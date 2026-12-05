@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto, createHash, randomBytes } from "node:crypto";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
-const { handle, LIMITS, canonical, sign, readBody } = await import("../src/index.js");
+const { handle, LIMITS, canonical, sign, readBody, ids, newID } = await import("../src/index.js");
 const { deriveFeedback } = await import("../tools/derive.mjs");
 const { memKV, memGuard } = await import("../tools/memory-env.mjs");
 
@@ -49,7 +49,7 @@ test("a signed report of an allowed group is stored with all attachments and a n
   const r = await handle(await signed(CODE, "/v1/feedback", report({ shot: { name: "shot.png", type: "image/png", data: png.toString("base64") } })), env, NOW);
   assert.equal(r.status, 200);
   const { id } = await r.json();
-  assert.match(id, /^FB-[0-9A-Z]{6}$/);
+  assert.match(id, /^FB-[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$/);
   const got = await (await handle(admin("/v1/admin/feedback/" + id), env, NOW)).json();
   assert.equal(got.text, "Zauber fehlt");
   assert.equal(got.attachments[0].text, "12.345 debug on\n12.400 UNIT_SPELLCAST_START nameplate1");
@@ -243,6 +243,34 @@ test("a retry of the same report (same rid, new nonce) gets the same number and 
   for (let i = 0; i < LIMITS.perDeviceDay; i++) if ((await handle(await signed(CODE, "/v1/feedback", report()), env, NOW)).status === 200) ok++;
   assert.equal(ok, LIMITS.perDeviceDay - 1);
   assert.equal((await handle(await signed(CODE, "/v1/feedback", report({ rid: "nothex" })), env, NOW)).status, 400);
+});
+
+test("feedback numbers: 80 random bits, and a number in use is never overwritten (other group)", async () => {
+  const seen = new Set();
+  for (let i = 0; i < 2000; i++) seen.add(newID());
+  assert.equal(seen.size, 2000);
+  for (const id of seen) assert.match(id, /^FB-[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$/);
+  // force a collision: both groups' first candidate is the same number
+  const env = await setup();
+  const other = await deriveFeedback(OTHER);
+  await env.FEEDBACK.put("allow:" + other.group, JSON.stringify({ key: other.key }));
+  const queue = ["FB-AAAA-AAAA-AAAA-AAAA", "FB-AAAA-AAAA-AAAA-AAAA", "FB-BBBB-BBBB-BBBB-BBBB"];
+  ids.next = () => queue.shift() || newID();
+  try {
+    const a = await (await handle(await signed(CODE, "/v1/feedback", report({ text: "von Gruppe A", rid: "1".repeat(32) })), env, NOW)).json();
+    const b = await (await handle(await signed(OTHER, "/v1/feedback", report({ text: "von Gruppe B", rid: "1".repeat(32) })), env, NOW)).json();
+    assert.equal(a.id, "FB-AAAA-AAAA-AAAA-AAAA");
+    assert.equal(b.id, "FB-BBBB-BBBB-BBBB-BBBB");
+    const ra = await (await handle(admin("/v1/admin/feedback/" + a.id), env, NOW)).json();
+    const rb = await (await handle(admin("/v1/admin/feedback/" + b.id), env, NOW)).json();
+    assert.equal(ra.text, "von Gruppe A", "report of group A not overwritten");
+    assert.equal(rb.text, "von Gruppe B");
+    // a retry of group A (same rid) still resolves to A's report
+    const again = await (await handle(await signed(CODE, "/v1/feedback", report({ text: "von Gruppe A", rid: "1".repeat(32) })), env, NOW)).json();
+    assert.equal(again.id, a.id);
+  } finally {
+    ids.next = newID;
+  }
 });
 
 test("derivation matches the launcher (fixed vector of a throwaway code)", async () => {

@@ -140,7 +140,7 @@ func FeedbackAllowed(server, code, device string) (bool, error) {
 	return resp.StatusCode == http.StatusNoContent, nil
 }
 
-// SendFeedback posts a prepared report and returns its number (FB-XXXXXX).
+// SendFeedback posts a prepared report and returns its number (FB-XXXX-XXXX-XXXX-XXXX).
 func SendFeedback(server, code, device string, body []byte) (string, error) {
 	resp, err := feedbackPost(server, "/v1/feedback", code, device, body)
 	if err != nil {

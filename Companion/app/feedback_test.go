@@ -223,7 +223,7 @@ func (f *fakeFeedbackWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"id":"FB-7K3Q9X"}`)
+		io.WriteString(w, `{"id":"FB-7K3Q-9XAB-CD12-EF34"}`)
 	}
 }
 
@@ -309,7 +309,7 @@ func TestFeedbackNothingSentWithoutClick(t *testing.T) {
 	}
 	// The click on "Senden": exactly one report, with the reviewed content.
 	code3, sent := call("POST", "/api/feedback/send", map[string]string{"ready": ready.ID})
-	if code3 != 200 || !strings.Contains(string(sent), "FB-7K3Q9X") {
+	if code3 != 200 || !strings.Contains(string(sent), "FB-7K3Q-9XAB-CD12-EF34") {
 		t.Fatalf("send %d %s", code3, sent)
 	}
 	_, n := worker.count()

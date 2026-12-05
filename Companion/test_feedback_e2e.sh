@@ -78,7 +78,7 @@ sleep 1
 [ "$(reports)" = 0 ] && ok "Formular und Prüfschritt senden nichts" || bad "ohne Klick gesendet"
 sent=$(api $PA "{\"ready\":\"$(field 's["id"]' <<<"$rd")\"}" send)
 id=$(field 's["id"]' <<<"$sent")
-[[ "$id" =~ ^FB-[0-9A-Z]{6}$ ]] && ok "Klick auf Senden: Feedback-Nummer $id" || bad "Senden: $sent"
+[[ "$id" =~ ^FB-[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$ ]] && ok "Klick auf Senden: Feedback-Nummer $id" || bad "Senden: $sent"
 [ "$(reports)" = 1 ] && ok "genau eine Meldung angekommen" || bad "Meldungen: $(reports)"
 again=$(api $PA "{\"ready\":\"$(field 's["id"]' <<<"$rd")\"}" send || true)
 [ "$(reports)" = 1 ] && ok "zweiter Klick sendet nicht doppelt" || bad "doppelt gesendet: $again"

@@ -839,8 +839,10 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
 
 **Ablauf im Fenster** (`ui/index.html`, `launcher_feedback.go`):
 1. Knopf „Feedback senden“ oben rechts, nur wenn der Worker die Gruppe kennt (signiertes
-   `POST /v1/hello` → 204). Geprüft beim Öffnen des Fensters und bei „Nach Updates suchen“,
-   höchstens alle 10 Minuten, sofort nach einem Codewechsel. Fehler oder fremder Code: kein Knopf.
+   `POST /v1/hello` → 204). Angestoßen beim Start, bei jedem `Launcher.Check` (im Infobereich alle
+   30 Minuten, „Nach Updates suchen“, Wechsel von WoW-Ordner oder Code) und beim Öffnen oder
+   Neuladen des Fensters; gesendet nur, wenn die letzte Anfrage mindestens 10 Minuten her ist
+   oder der Code wechselte, nie zwei gleichzeitig. Fehler oder fremder Code: kein Knopf.
    Diese Anfrage geht ohne Klick (Owner-Entscheidung 05.12.), enthält aber nur
    Feedback-Gruppenkennung und Geräte-ID samt Zeit, Nonce, Signatur und geht nur an unseren Worker.
 2. Formular: Art (Fehler/Wunsch/Sonstiges), Addon (Katalog, „Launcher“, „Allgemein“), Text
@@ -859,7 +861,7 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
    des Workers selbst (höchstens 32 Anhänge, zusammen 3 MB Text, Bild 5 MB, Anfrage 12 MB) und
    meldet „zu groß“ mit dem Hinweis, Anhänge abzuwählen.
 5. Bestätigung bleibt stehen, bis man sie schließt: „Danke, angekommen!“ mit Feedback-Nummer
-   `FB-XXXXXX` und „Nummer kopieren“. Das Launcher-Log enthält nur die Nummer, nie den Inhalt.
+   `FB-XXXX-XXXX-XXXX-XXXX` und „Nummer kopieren“. Das Launcher-Log enthält nur die Nummer, nie den Inhalt.
 
 **Datenschutz** (`feedback.go`):
 - Gelesen werden nur `WTF/Account/<Konto>/SavedVariables/{Questbond,TankList,TavernHoldem}.lua`
@@ -909,7 +911,9 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
   Code-Wechsel nach einem Leck: [Companion/feedback/README.md](../Companion/feedback/README.md).
 
 **Server** `questbond-feedback` (`Companion/feedback`, Muster wie `gruppenstand-sync`): Meldung
-als JSON in KV `f:<Nummer>`, Bild als Bytes in `s:<Nummer>`, ein Jahr TTL; Nonces, Zähler und
+als JSON in KV `f:<Nummer>`, Bild als Bytes in `s:<Nummer>`, ein Jahr TTL; Nummer
+`FB-XXXX-XXXX-XXXX-XXXX` mit 80 Zufallsbits, vom Worker nur vergeben, wenn `f:<Nummer>` frei ist
+(nie überschrieben, auch nicht von einer anderen Gruppe); Nonces, Zähler und
 `rid` im Durable Object `Guard` (SQLite, Migration `v1` in `wrangler.toml`). Lesen nur über
 `/v1/admin/…` mit `Authorization: Bearer <READ_TOKEN>` (Worker-Secret, vom Owner gesetzt).
 Keine KI, keine Verarbeitung der Inhalte.

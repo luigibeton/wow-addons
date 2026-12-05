@@ -14,7 +14,7 @@
 // "rid" in the body, new nonce) gets the same number and is stored once.
 //
 //   POST /v1/hello      signed, empty body   -> 204 (group allowed, not blocked) | 403
-//   POST /v1/feedback   signed, JSON report  -> {id: "FB-XXXXXX"}
+//   POST /v1/feedback   signed, JSON report  -> {id: "FB-XXXX-XXXX-XXXX-XXXX"}
 // Owner only (Authorization: Bearer <READ_TOKEN>, a Worker secret):
 //   GET    /v1/admin/feedback[?cursor=]       -> {items: [{id, t, kind, addon}], cursor}
 //   GET    /v1/admin/feedback/<id>            -> the stored report
@@ -44,7 +44,7 @@ export const LIMITS = {
 
 const HEX32 = /^[0-9a-f]{32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
-const ID = /^FB-[0-9A-HJKMNP-TV-Z]{6}$/;
+const ID = /^FB-[0-9A-HJKMNP-TV-Z]{4}(?:-[0-9A-HJKMNP-TV-Z]{4}){3}$/;
 const KINDS = new Set(["bug", "wish", "other"]);
 const NAME = /^[A-Za-z0-9._-]{1,80}$/;
 const SHOT_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
@@ -147,9 +147,10 @@ async function authenticate(request, env, path, nowMs, maxBody) {
 // Durable Object backs it with SQLite, the tests with a Map.
 export class GuardCore {
   constructor(store) { this.s = store; }
-  // admit: {now (s), nonce, rid, counters: [{key, limit}]} ->
+  // admit: {now (s), nonce, rid, id, counters: [{key, limit}]} ->
   //   {ok: true, id, dup} | {ok: false, reason: "replay" | "rate"}
-  admit({ now, nonce, rid, counters }) {
+  // id is the number the worker picked (globally unique, see receive); a known rid keeps its own.
+  admit({ now, nonce, rid, id, counters }) {
     const s = this.s;
     s.sweep(now);
     if (s.get("n:" + nonce) !== null) return { ok: false, reason: "replay" };
@@ -158,7 +159,6 @@ export class GuardCore {
     if (known !== null) return { ok: true, id: known, dup: true }; // a retry of a stored report
     for (const c of counters) if ((Number(s.get("c:" + c.key)) || 0) >= c.limit) return { ok: false, reason: "rate" };
     for (const c of counters) s.set("c:" + c.key, String((Number(s.get("c:" + c.key)) || 0) + 1), now + 2 * 86400);
-    const id = newID();
     if (rid) s.set("rid:" + rid, id, now + LIMITS.ridTtl);
     return { ok: true, id, dup: false };
   }
@@ -185,10 +185,15 @@ async function admit(env, group, args) {
   return r.json();
 }
 
-function newID() {
-  const b = crypto.getRandomValues(new Uint8Array(6));
-  return "FB-" + [...b].map((x) => ALPHABET[x & 31]).join("");
+// Feedback number: 16 Crockford characters = 80 random bits, "FB-XXXX-XXXX-XXXX-XXXX". It is
+// the global KV key (f:<id>), so it must never repeat across groups: 80 bits plus the existence
+// check in receive(). ids.next can be replaced by tests to force a collision.
+export function newID() {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  const c = [...b].map((x) => ALPHABET[x & 31]).join("");
+  return "FB-" + c.match(/.{4}/g).join("-");
 }
+export const ids = { next: newID };
 
 function b64bytes(s) {
   const bin = atob(s);
@@ -239,15 +244,26 @@ async function receive(request, env, nowMs) {
   if (v.error) return json(v.status, { error: v.error });
   const day = new Date(nowMs).toISOString().slice(0, 10);
   const t = Math.floor(nowMs / 1000);
+  // A number not used by any report of any group (80 bits make a repeat practically impossible;
+  // the check makes sure an existing report is never overwritten).
+  let fresh = null;
+  for (let i = 0; i < 8 && fresh === null; i++) {
+    const c = ids.next();
+    if (await env.FEEDBACK.get("f:" + c) === null) fresh = c;
+  }
+  if (fresh === null) return json(503, { error: "retry" });
   const g = await admit(env, auth.group, {
-    now: t, nonce: auth.nonce, rid: body.rid || "",
+    now: t, nonce: auth.nonce, rid: body.rid || "", id: fresh,
     counters: [{ key: `${day}`, limit: LIMITS.perGroupDay }, { key: `${day}:${auth.device}`, limit: LIMITS.perDeviceDay }],
   });
   if (!g.ok && g.reason === "replay") return reject();
   if (!g.ok) return json(429, { error: "rate" });
   const id = g.id;
   // A retry of a report that is already stored (same rid) gets the same number, stored once.
-  if (g.dup && await env.FEEDBACK.get("f:" + id) !== null) return json(200, { id });
+  if (g.dup) {
+    const old = await env.FEEDBACK.get("f:" + id, "json");
+    if (old !== null) return old.group === auth.group ? json(200, { id }) : json(503, { error: "retry" });
+  }
   const rec = { id, t, group: auth.group, device: auth.device, ...v.report };
   if (v.shot) {
     rec.shot = { name: v.shot.name, type: v.shot.type, size: v.shot.bytes.length };
