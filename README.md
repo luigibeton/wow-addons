@@ -26,3 +26,9 @@ Freunde, fest: <https://github.com/luigibeton/wow-addons/releases/latest/downloa
 Neues Addon: Ordner anlegen, in `release.yml` bei Zips und `catalog.py` eintragen. Vor dem Tag die `CHANGELOG.md` ergänzen. Ein Push auf `main` baut alles nur zur Probe
 (Artefakte im Actions-Lauf). Die App fragt `releases/latest` beim Start und alle 30 Minuten ab.
 Kein CurseForge: die Tags `tanklist-v1.1.0` (einmal hochgeladen) und `companion-v0.4.0` sind Altlasten.
+
+## Nutzungsbedingungen
+
+Jede Änderung wird vor dem Release gegen die Prüfliste in [COMPLIANCE.md](COMPLIANCE.md) geprüft
+(Blizzard-EULA, UI Add-On Development Policy, Forever-Einschränkungen). Stand je Addon und Launcher steht dort. Im Zweifel nicht bauen,
+sondern den Owner fragen.

@@ -177,3 +177,9 @@ Wunsch des Owners: allein im Hauptmenü wählen und 1 gegen 1 gegen eine KI spie
   legale Aktionen, Chips erhalten, jede Hand endet; Schwer schlägt den Zufallsspieler mit ≥ 300 bb/100),
   `tests/test_practice.lua` (ganzer Client: Startbereich, kein Netz, Denkzeit, Übungschips getrennt,
   Aufstehen). Beide laufen bei jedem Push und vor jedem Release.
+
+## Nutzungsbedingungen
+
+Jede Änderung wird vor dem Release gegen die Prüfliste in [COMPLIANCE.md](../COMPLIANCE.md) geprüft
+(Blizzard-EULA, UI Add-On Development Policy, Forever-Einschränkungen). Im Zweifel nicht bauen,
+sondern den Owner fragen.

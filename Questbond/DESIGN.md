@@ -775,3 +775,9 @@ App-Weg (Freunde, die offline sind).
   Freund offline nur im Log, Questgeber hier, ohne Questie-Daten, Questie-Filter, Modus alle,
   live annehmen/fertig/abgeben, deDE, ohne Questie; Stormwind zeigt jetzt die dort abzugebende
   fertige Westfall-Quest).
+
+## Nutzungsbedingungen
+
+Jede Änderung wird vor dem Release gegen die Prüfliste in [COMPLIANCE.md](../COMPLIANCE.md) geprüft
+(Blizzard-EULA, UI Add-On Development Policy, Forever-Einschränkungen). Im Zweifel nicht bauen,
+sondern den Owner fragen.
