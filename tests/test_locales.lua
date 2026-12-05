@@ -13,7 +13,9 @@ local ADDONS = {
     friends = {TR_HAVE_N = {enUS = "friends", deDE = "Freunden"}, TR_TITLE = {enUS = "Straggler", deDE = "Nachzügler"},
       OV_ALL = {enUS = "All others", deDE = "Alle anderen"}, OV_SOME = {enUS = "Some", deDE = "Einige"}}},
   {dir = "TankList", langs = {"deDE"}, required = {"LEAD_TANK", "LEAD_DD", "LEAD_STRONG",
-    "LEAD_GOOD", "LEAD_WEAK", "LEAD_LOST", "LEAD_PULLED", "LEAD_UNKNOWN"}},
+    "LEAD_GOOD", "LEAD_WEAK", "LEAD_LOST", "LEAD_PULLED", "CAST_UNKNOWN"},
+    -- 1.6: no "Unknown" word for an unknown threat lead (read as an unknown spell in melee)
+    forbidden = {"LEAD_UNKNOWN"}},
   {dir = "TavernHoldem", langs = {"deDE"}},
 }
 -- Words that may stay as they are inside literal text (proper names, slash commands).

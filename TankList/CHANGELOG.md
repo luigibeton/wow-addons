@@ -1,3 +1,8 @@
+# TankList 1.6.0
+
+- Neu, im Spiel noch ungeprüft: Gegnerzauber haben eine feste, schmale Leiste unter dem Namen über die ganze Zeile. Sie füllt sich hell, gelb-orange heißt unterbrechbar, grau mit Schild nicht unterbrechbar, rot unterbrochen. Am Ende blendet sie kurz aus. Im reinen Nahkampf steht dort nichts mehr, auch nicht „Unbekannt“. Die Zeilen sind dafür etwas höher. Wenn etwas nicht stimmt: bitte `/tl debug`, normal spielen, `/reload` und die Datei `TankList.lua` aus `WTF/…/SavedVariables` an uns schicken.
+- New, not yet tested in the game: enemy casts get a fixed thin bar under the name across the whole row. It fills brightly: yellow-orange can be interrupted, grey with a shield cannot, red was interrupted. At the end it fades out. Plain melee shows nothing there any more, not even "Unknown". Rows are a little taller for it. If something looks wrong: please type `/tl debug`, play normally, `/reload` and send the file `TankList.lua` from `WTF/…/SavedVariables` to us.
+
 # TankList 1.5.2
 
 - Neu, im Spiel noch ungeprüft: Bei Gegnerzaubern siehst du wieder „+“ (unterbrechbar) oder „×“ (nicht unterbrechbar), auch wenn WoW die Angabe geheim hält. Das Spiel blendet das passende Zeichen ein, TankList liest den Wert nicht. Wenn es nicht klappt: bitte `/tl debug`, normal spielen, `/reload` und die Datei `TankList.lua` aus `WTF/…/SavedVariables` an uns schicken.

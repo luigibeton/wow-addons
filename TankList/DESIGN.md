@@ -48,55 +48,143 @@ TankList macht es genauso:
   Höhe und Position in `TankListDB` gespeichert. Ist die Höhe nicht größer als die
   automatische, folgt die Höhe wieder der Liste.
 
-## Gegnerzauber (1.5.1)
+## Zeile
 
-**Ursache in 1.5.0:** `UnitCastingInfo`/`UnitChannelInfo` und die `UNIT_SPELLCAST_*`-Events
-tragen `SecretWhenUnitSpellCastRestricted`
-([UnitDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua#L828-L892)). Laut Blizzard heißt das:
-„Guarded APIs and events produce secret values if the unit being queried for cast
-information is not the player or their pet. Individual spells may be flagged as never or
-always secret, which takes priority.“
-([SecretPredicatesDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SecretPredicatesDocumentation.lua#L115-L118)).
-Gegnerzauber sind in Forever also immer geheim, nicht nur im Kampf. 1.5.0 verwarf geheime
-Namen und zeigte deshalb nie einen Zauber.
+Zeilenabstand 20 (vorher 18), Zeilenhöhe 18. Oben die Textzeile: Bedrohungsmarke, Gegnername,
+Aggroziel, Bedrohungsstufe bzw. Zaubername, Bedrohungsbalken, Entfernung. Darunter liegt die
+Zauberleiste über die volle Zeilenbreite (1 Einheit Abstand links, rechts und unten), Höhe
+`max(4, ⌊Abstand/4⌋)`, also 5 bei Standardgröße. Alle Texte sitzen um die halbe Leistenhöhe
+höher, damit die Leiste nichts verdeckt. Die Leiste hat immer diesen Platz, auch beim
+Vergrößern. Ohne Zauber ist sie unsichtbar.
 
-**Lösung:**
+Der Bedrohungsbalken (Spur in derselben helleren Farbe wie die Zauberleiste) erscheint nur mit
+einem Wert. Ein unbekannter Vorsprung zeigt nur den grauen Strich links und **kein Wort**.
 
-- *Wann:* Ein kleiner Frame je Unit-Token (`target`, `nameplate1`–`40`) registriert mit
-  `RegisterUnitEvent` `UNIT_SPELLCAST_START/STOP/FAILED/INTERRUPTED`,
-  `CHANNEL_START/STOP` und `EMPOWER_START/STOP`, wie Blizzards Zauberleiste
-  ([CastingBarFrame.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_UIPanels_Game/Shared/CastingBarFrame.lua#L229-L250)).
-  Der Token kommt aus der Registrierung, die (geheime) Nutzlast wird nicht ausgewertet.
-  `NAME_PLATE_UNIT_ADDED`/`REMOVED` ([NamePlateManagerDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/NamePlateManagerDocumentation.lua#L118-L126)),
-  `PLAYER_TARGET_CHANGED` und `PLAYER_ENTERING_WORLD` fragen den Stand einmal ab.
-  Bis zum ersten Cast-Event einer Sitzung fragen sichtbare Zeilen zusätzlich bei jedem Zeichnen
-  ab, falls ein Client die Events nicht liefert.
-- *Was:* Zaubername, Start und Ende gehen unverändert an Setter mit
-  `SecretArguments = "AllowedWhenTainted"`: `FontString:SetText`
-  ([SimpleFontStringAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleFontStringAPIDocumentation.lua#L664-L673)),
-  `StatusBar:SetMinMaxValues(start, ende)` und `StatusBar:SetValue(jetzt)`
-  ([SimpleStatusBarAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleStatusBarAPIDocumentation.lua#L229-L240)).
-  Der Client zeichnet sie, TankList vergleicht, rechnet oder prüft sie nie. Der Balken füllt
-  sich beim Wirken und beim Kanalisieren (ein Leerlaufen ginge nur mit Rechnen auf geheimen Zeiten).
-- *Unterbrechbar:* `notInterruptible` steht an Position 8 bei Zaubern und 7 bei
-  Kanalisierungen. Lesbar `false` ergibt „+“, lesbar `true` „×“, fehlend „?“.
-- *Geheime Unterbrechbarkeit (1.5.2, Freigabe Bibi):* Beide Zeichen liegen als eigene kleine
-  Frames übereinander. Das geheime Flag geht direkt an `Frame:SetAlphaFromBoolean(flag, 0, 1)`
-  für „+“ und `(flag, 1, 0)` für „×“. Der Client blendet das passende Zeichen ein. TankList
-  prüft nur `issecretvalue`, nie den Wert. Das Flag wird nicht gespeichert, nicht ins
-  Debug-Protokoll geschrieben (dort steht nur „secret“) und nur als Rückgabe von `castFor`
-  direkt an den Setter gereicht. Der Fortschrittsbalken bleibt dann neutral grau.
-  Belege: [SimpleFrameAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleFrameAPIDocumentation.lua#L1145-L1156)
-  (`SecretArguments = "AllowedWhenTainted"`) und Blizzards Hinweis in
-  [UnitFrameUtil.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_UnitFrame/Shared/UnitFrameUtil.lua#L487), siehe
-  [COMPLIANCE.md](../COMPLIANCE.md). Im Client noch ungeprüft.
+## Zauberleiste (1.6.0)
+
+### Befund aus dem Spiel (Owner, Forever 1.60.1, mit 1.5.2)
+
+1. Die Leiste war fast schwarz, merkwürdig platziert und auf dunklem Grund kaum lesbar. Ob sie
+   sich am Ende weiß füllt, war unklar.
+2. Im Nahkampf ohne Zauber stand „unknown“.
+
+### Ursachen in 1.5.2
+
+- **„unknown“ im Nahkampf:** Die Bedrohungsstufe zeigte bei unbekanntem Vorsprung das Wort
+  `LEAD_UNKNOWN` („Unknown“/„Unbekannt“), genau in der Spalte, die ein Zauber übernahm. Im
+  Tankmodus ist der Vorsprung ohne Gruppenmitglied mit lesbarer Bedrohung immer unbekannt, also
+  solo und bei geheimer Bedrohung stets. Das Wort hatte mit Zaubern nichts zu tun.
+- **Schwarze Fläche:** Daneben lag die leere Spur des Bedrohungsbalkens (Farbe 0,06, 90 %
+  Deckung), auch ohne Wert. Die Zauberleiste selbst war 2 Einheiten hoch auf derselben
+  fast schwarzen Spur, in der Stufenspalte statt an festem Platz. Bei geheimer
+  Unterbrechbarkeit war die Füllung hellgrau (0,8): Lief ein Zauber über sein Ende, ohne dass ein
+  End-Event ankam, stand sie voll hellgrau („weiß“) bis zum nächsten Abfragen.
+- **Zauberzustand zu weich:** Ein *geheimer* Name zählte als „es wird gezaubert“ (beim Erscheinen
+  einer Nameplate, nach `/reload` und bis zum ersten Cast-Event der Sitzung bei jedem Zeichnen).
+  Ein geheimer Rückgabewert belegt aber keinen laufenden Zauber.
+
+### Was die Quellen hergeben (Forever 1.60.1, e52e9b1)
+
+Basis-URL: `https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/`
+
+- *Geheim:* `UnitCastingInfo` und `UnitChannelInfo` (`Blizzard_APIDocumentationGenerated/UnitDocumentation.lua`,
+  Zeile 828–852 und 870–894) sowie alle `UNIT_SPELLCAST_*`-Events mit Nutzlast (Zeile 4613–4857)
+  tragen `SecretWhenUnitSpellCastRestricted`. Bedeutung (`SecretPredicatesDocumentation.lua`,
+  Zeile 115–118): geheim für jede Unit außer Spieler und Begleiter, einzelne Zauber können nie
+  oder immer geheim sein. Für Gegner über `nameplateN`, `target`, `mouseover` und `bossN` ist also
+  alles geheim, was nicht `NeverSecret` ist. `C_Secrets.ShouldUnitSpellCastingBeSecret(unit)`
+  (`SecretPredicateAPIDocumentation.lua`, Zeile 372–386) sagt das vorab.
+- *Nie geheim:* `isTradeskill` (6. Rückgabe beider Funktionen, `Nilable = false`, Zeile 845 und
+  887), `castBarID`, `delayTimeMs`, `isEmpowered`, `numEmpowerStages` sowie `castBarID` in der
+  Event-Nutzlast. Der Event-Name selbst und das registrierte Unit-Token sind lesbar.
+- *Existenz und Ende:* Ein Zauber beginnt mit `UNIT_SPELLCAST_START`/`CHANNEL_START`/
+  `EMPOWER_START` und endet mit `STOP`, `SUCCEEDED`, `FAILED`, `INTERRUPTED` bzw.
+  `CHANNEL_STOP`/`EMPOWER_STOP`. Blizzards eigene Leiste (`Blizzard_UIPanels_Game/Shared/CastingBarFrame.lua`)
+  registriert diese Events je Unit (Zeile 237–250), wertet `STOP` nur für Zauber und
+  `CHANNEL_STOP`/`EMPOWER_STOP` nur für Kanalisierungen aus (Zeile 449–450) und `FAILED` nur für
+  Zauber (Zeile 542). Sie liest beim Start `UnitCastingInfo` und zeigt nichts, wenn kein Name kommt
+  (Zeile 371). Für Gegner-Nameplates (`Blizzard_UnitFrame/Shared/CompactUnitFrame.lua`, Zeile 267)
+  und Ziel/Boss (`Blizzard_UnitFrame/Mainline/TargetFrame.lua`, Zeile 720) nutzt sie dasselbe.
+  Also liefert die API für zaubernde Gegner Werte, und `isTradeskill` ist dann lesbar nicht nil.
+  Läuft nichts, kommt nichts zurück: lesbar nil.
+- *Unit-Wechsel:* `NAME_PLATE_UNIT_ADDED`/`REMOVED` mit lesbarem Token
+  (`NamePlateManagerDocumentation.lua`, Zeile 118–147), `PLAYER_TARGET_CHANGED` (UnitDocumentation.lua,
+  Zeile 3974–3978), `UPDATE_MOUSEOVER_UNIT` (Zeile 4917–4921), `INSTANCE_ENCOUNTER_ENGAGE_UNIT`
+  (`InstanceEncounterDocumentation.lua`, Zeile 73–77), alle ohne geheime Nutzlast. TankList
+  listet nur Nameplates und braucht deshalb nur die ersten beiden.
+- *Nicht nutzbar:* `UnitCastingDuration`/`UnitChannelDuration` (UnitDocumentation.lua, Zeile
+  811–826, `SecretReturns = true`) und `StatusBar:SetTimerDuration` (`SimpleStatusBarAPIDocumentation.lua`,
+  Zeile 334–344) sind `SecretArguments = "AllowedWhenUntainted"`, also nur für Blizzard-Code.
+
+### Regeln
+
+- **Aktiv** ist ein Zauber nur zwischen einem Start-Event für dieses Nameplate-Token und seinem
+  End-Event: Zauber enden mit `STOP`, `SUCCEEDED`, `FAILED` oder `INTERRUPTED`, Kanalisierungen
+  mit `CHANNEL_STOP`, `EMPOWER_STOP` oder `INTERRUPTED`. `SUCCEEDED` beendet keine Kanalisierung,
+  weil es bei Kanalisierungen am Anfang kommt; `STOP` und `FAILED` beenden keine Kanalisierung
+  wie bei Blizzard.
+- Ein **geheimer Rückgabewert allein** startet nie etwas. Ohne Event-Vorgeschichte (Nameplate
+  erscheint mitten im Zauber, `/reload` über `PLAYER_ENTERING_WORLD`) zählt nur der lesbare Beleg
+  `isTradeskill ~= nil`. Derselbe Beleg beendet einen Zauber, dessen End-Event verpasst wurde
+  (lesbar nil). Ist er geheim oder der Aufruf scheitert, bleibt der Zustand, wie er ist.
+- `NAME_PLATE_UNIT_REMOVED` vergisst den Zauber des Tokens sofort, ohne Ausblenden, weil das Token
+  danach einem anderen Gegner gehören kann. Wechselt eine Zeile den Gegner, während der alte Zauber
+  ausblendet, zeigt sie keinen fremden Balken.
+
+### Darstellung
+
+- Zaubername weiß mit Kontur (`OUTLINE`) in der Textzeile, an der Stelle der Bedrohungsstufe und
+  ein Stück in die Namensspalte hinein. Davor ein Platz für das Schild-Symbol (Atlas
+  `nameplates-InterruptShield` wie in `Blizzard_NamePlates/Blizzard_NamePlateCastingBar.xml`,
+  Zeile 47). Den Namen zeichnet der Client aus dem geheimen Wert. „Unbekannt“ steht nur, wenn ein
+  Zauber belegt läuft, der Name aber lesbar fehlt.
+- Leiste: dünner dunkler Rand (0, 0, 0, 95 %), darin die Spur (0,32/0,33/0,36, 95 %), heller als
+  das Fenster auf dunklem wie auf hellem Grund, darin die Füllung als glatte, helle Fläche.
+- Farben nach Blizzards Leistentypen (`CastingBarFrame.lua`, `CastingBarTypeInfo`, Zeile 27–84:
+  Standard gelb, Uninterruptable grau, Interrupted rot): unterbrechbar gelb-orange (1/0,7/0),
+  nicht unterbrechbar grau (0,62) mit Schild, unterbrochen oder fehlgeschlagen rot (1/0,22/0,18),
+  neutral hellblau (0,7/0,84/1), wenn das Flag fehlt oder der Boolean-Setter scheitert.
+- Geheime Unterbrechbarkeit (Freigabe Bibi, 05.12.): Das Flag geht unverändert an
+  `Texture:SetVertexColorFromBoolean(flag, grau, gelb-orange)` für die Füllung und an
+  `Frame:SetAlphaFromBoolean(flag, 1, 0)` für das Schild. Der Client wählt Farbe und Schild.
+  TankList vergleicht, speichert und protokolliert den Wert nie; `pcall` fängt einen API-Fehler ab,
+  dann neutral. Belege in [COMPLIANCE.md](../COMPLIANCE.md).
+- Fortschritt: Start und Ende gehen unverändert an `StatusBar:SetMinMaxValues`, die Zeit jedes
+  Bild an `SetValue` (`SimpleStatusBarAPIDocumentation.lua`, Zeile 229–240 und 355–365,
+  `AllowedWhenTainted`). So wächst die Füllung flüssig, beim Zaubern wie beim Kanalisieren.
+- Ende: Die Füllung bleibt auf ihrem letzten Stand stehen (rot nach Unterbrechung oder
+  Fehlschlag), hält 0,2 s und blendet in 0,3 s aus wie Blizzards `FadeOutAnim`
+  (`Blizzard_UIPanels_Game/Shared/CastingBarFrameTemplates.xml`, Zeile 5–7). Sie springt nie
+  auf voll.
+
+### Bilder ohne Client
+
+`TankList/tests/render_mock.sh [Zielordner]` (Standard `build/tanklist-mock`) lädt
+`Locales.lua` und `TankList.lua` in eine Mock-API mit Geometrie, spielt Gegner und Cast-Events
+durch und zeichnet mit ImageMagick je Zustand ein Bild auf dunklem und hellem Hintergrund, dazu
+eine Übersicht. Der Mock-„Client“ kennt die geheimen Werte, der Addon-Code nicht. Näherungen:
+Arial Narrow statt Friz Quadrata, flache Texturen, einfaches Schild statt Atlas.
+
+### Vorbilder
+
+- Blizzards Zauberleiste und Nameplate-Leiste (Forever 1.60.1, Dateien oben): Event-Logik, Farben,
+  Schild, Ausblenden. Übernommen. Nicht übernommen: Leerlaufen beim Kanalisieren (bräuchte
+  Rechnen auf geheimen Zeiten) und `castID`-Abgleich (geheim).
+- Blizzards Hinweis zu geheimen Booleans
+  ([UnitFrameUtil.lua, Zeile 487](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_UnitFrame/Shared/UnitFrameUtil.lua#L487)):
+  `SetAlphaFromBoolean` statt `SetShown`. Übernommen, ebenso die Schwester `SetVertexColorFromBoolean`.
 
 ## Diagnose `/tl debug`
 
 Ringpuffer mit 400 Einträgen in `TankListDB.debugLog` (`entries`, `next` = nächster
 Schreibplatz). Er enthält Client- und Addon-Version, alle Rückgabewerte von
-`UnitCastingInfo`/`UnitChannelInfo` je Unit bei Änderung, jedes Cast-Event mit Unit,
-Zustand und maskierter Nutzlast, Nameplate- und Zielwechsel, den Resize-Zustand
-(Sperre, Kampf, Griff sichtbar, Maus, Ebenen, Größe, `IsResizable`, `GetResizeBounds`) bei
-Mausdruck, Start, Ende und Griffwechsel sowie Zeichenfehler. Geheime Werte stehen nur als
-`secret` darin. Die Datei schreibt WoW beim `/reload` oder Ausloggen.
+`UnitCastingInfo`/`UnitChannelInfo` je Nameplate bei Änderung neben TankLists Zustand
+(`state=cast|channel|ended <wie>|none`), jedes Cast-Event mit Unit, Zustand und maskierter
+Nutzlast, je Zauber `cast start <unit> kind=… by=<Event|Beleg>` und
+`cast end <unit> kind=… how=done|interrupted|failed|gone by=…`, je Zeile den Anzeigezustand bei
+Änderung (`cast show row=<n> <unit> active kind=… name=secret|text|unknown times=… colour=… shield=…`,
+`… fade how=…`, `… none`), Nameplate-Wechsel, einen fehlgeschlagenen Boolean-Setter mit
+`pcall`-Fehler, den Resize-Zustand (Sperre, Kampf, Griff sichtbar, Maus, Ebenen, Größe,
+`IsResizable`, `GetResizeBounds`) bei Mausdruck, Start, Ende und Griffwechsel sowie
+Zeichenfehler. Geheime Werte stehen nur als `secret` darin; bei geheimer Unterbrechbarkeit steht
+nur `colour=boolean shield=boolean`.
