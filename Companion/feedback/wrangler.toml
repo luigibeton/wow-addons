@@ -4,10 +4,10 @@ compatibility_date = "2024-11-01"
 workers_dev = true
 
 # Reports, screenshots, allow list and blocks (see README.md).
-# The id is filled in at the first deploy: npx wrangler kv namespace create FEEDBACK
+# Created 05.12.2026 with: npx wrangler kv namespace create FEEDBACK (the id is not a secret)
 [[kv_namespaces]]
 binding = "FEEDBACK"
-id = "KV_ID_BEIM_ERSTEN_DEPLOY_EINTRAGEN"
+id = "5b6dbf298c3c40a7a08152b2a9593f84"
 
 # Guard: one Durable Object per group with SQLite storage (Free plan): used nonces, daily
 # counters and report numbers per launcher report id, checked and written atomically.

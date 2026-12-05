@@ -64,33 +64,43 @@ gesperrt, zu alt, wiederholt oder zu groß ist, bekommt ein leeres 403 ohne Erkl
   Sync-Schlüssel kann er daraus nicht ableiten (HKDF ist eine Einwegfunktion, eigener Kontext
   `feedback`). Abhilfe bei Verdacht: Code wechseln (unten).
 
-## Erstes Deploy (Owner)
+## Deploy
+
+Erledigt am 05.12.2026: KV-Namespace `questbond-feedback-FEEDBACK` (id in `wrangler.toml`),
+Worker mit Durable Object `Guard` unter https://questbond-feedback.baeblade.workers.dev.
+Spätere Deploys: `cd Companion/feedback && npx wrangler deploy`.
+
+## Lese-Token und Zulassung (Owner, einmalig)
+
+Der Token wird nie angezeigt: er geht direkt an Cloudflare und in den macOS-Schlüsselbund.
 
 ```sh
 cd Companion/feedback
-npx wrangler kv namespace create FEEDBACK      # die ausgegebene id in wrangler.toml eintragen
-npx wrangler deploy                            # legt auch das Durable Object Guard an (Migration v1)
-openssl rand -hex 24 | tee /dev/tty | npx wrangler secret put READ_TOKEN   # Token notieren (Passwortmanager)
+T=$(openssl rand -hex 24)
+printf %s "$T" | npx wrangler secret put READ_TOKEN
+security add-generic-password -a "$USER" -s questbond-feedback-read-token -w "$T"
+unset T
 ```
 
 Danach die eigene Gruppe zulassen. Der Code bleibt auf dem Rechner, zum Worker gehen nur
-Gruppenkennung und Schlüssel:
+Gruppenkennung und abgeleiteter Schlüssel (Node 18 oder neuer):
 
 ```sh
-QB_FEEDBACK_TOKEN=<Lese-Token> node tools/allow-group.mjs --config "<Pfad zur Launcher-config.json>"
+QB_FEEDBACK_TOKEN=$(security find-generic-password -s questbond-feedback-read-token -w) \
+  node tools/allow-group.mjs --config "$HOME/Library/Application Support/Questbond/config.json"
 # ohne --config fragt das Werkzeug den Code verdeckt ab
 ```
 
-Pfad der Launcher-Konfiguration: Windows `%AppData%\Questbond\config.json`, macOS
-`~/Library/Application Support/Questbond/config.json`. Ab dann zeigt der Launcher den Knopf
-(nach der nächsten Anfrage: beim Neustart des Launchers sofort, sonst beim nächsten Öffnen des
-Fensters, sobald 10 Minuten seit der letzten Anfrage vergangen sind, spätestens mit der
-30-Minuten-Prüfung).
+Pfad der Launcher-Konfiguration: macOS `~/Library/Application Support/Questbond/config.json`,
+Windows `%AppData%\Questbond\config.json`; im portablen Betrieb `questbond-config.json` neben
+der App. Ab dann zeigt der Launcher den Knopf (nach der nächsten Anfrage: beim Neustart des
+Launchers sofort, sonst beim nächsten Öffnen des Fensters, sobald 10 Minuten seit der letzten
+Anfrage vergangen sind, spätestens mit der 30-Minuten-Prüfung).
 
 ## Meldungen lesen (nur mit Lese-Token)
 
 ```sh
-T=<Lese-Token>; U=https://questbond-feedback.baeblade.workers.dev
+T=$(security find-generic-password -s questbond-feedback-read-token -w); U=https://questbond-feedback.baeblade.workers.dev
 curl -s -H "Authorization: Bearer $T" $U/v1/admin/feedback                  # Liste, neueste zuerst
 curl -s -H "Authorization: Bearer $T" $U/v1/admin/feedback/FB-XXXX-XXXX-XXXX-XXXX        # eine Meldung (JSON)
 curl -s -H "Authorization: Bearer $T" $U/v1/admin/feedback/FB-XXXX-XXXX-XXXX-XXXX/shot -o shot.png
