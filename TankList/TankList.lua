@@ -19,7 +19,9 @@ local _, ns = ...
 local L = ns.L
 local CLICK_ROWS, EXTRA_ROWS = 10, 6
 local ROW_COUNT, HEADER_H, FOOTER_H = CLICK_ROWS + EXTRA_ROWS, 20, 14
-local WIDTH, HEIGHT = 340, HEADER_H + FOOTER_H + ROW_COUNT * 18
+-- 1.6: rows are 20 px apart (was 18): the text line plus a thin cast bar below it.
+local ROW_PITCH = 20
+local WIDTH, HEIGHT = 340, HEADER_H + FOOTER_H + ROW_COUNT * ROW_PITCH
 local MIN_PITCH = 16
 local C = {
   -- mode "tank": you are the tank
@@ -127,16 +129,21 @@ local function clippedName(bar)
   return text, column
 end
 
-local function glyphFrame(parent, glyph, red, green, blue)
-  local holder = CreateFrame("Frame", nil, parent)
-  holder:SetAllPoints()
-  local text = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  text:SetPoint("LEFT", 0, 1)
-  text:SetText(glyph)
-  text:SetTextColor(red, green, blue)
-  holder:Hide()
-  return holder, text
-end
+-- Cast bar look (1.6). Colours follow Blizzard's cast bars (CastingBarFrame.lua,
+-- CastingBarTypeInfo): yellow/orange = can be interrupted, grey with a shield = cannot,
+-- red = interrupted or failed. Neutral pale blue: TankList cannot tell (flag missing).
+local CAST_COLOR = {
+  interruptible = {1.00, 0.70, 0.00},
+  blocked = {0.62, 0.62, 0.62},
+  neutral = {0.70, 0.84, 1.00},
+  interrupted = {1.00, 0.22, 0.18},
+}
+local CAST_EDGE = {0, 0, 0, 0.95}            -- thin dark border around the bar
+local CAST_TRACK = {0.32, 0.33, 0.36, 0.95}  -- bar background, a bit lighter than the window
+local SHIELD_ATLAS = "nameplates-InterruptShield" -- Blizzard_NamePlateCastingBar.xml
+-- ColorMixin objects for Texture:SetVertexColorFromBoolean (needs CreateColor, SharedXML).
+local function colorObject(c) return CreateColor and CreateColor(c[1], c[2], c[3], 1) end
+local BLOCKED_RGBA, INTERRUPTIBLE_RGBA = colorObject(CAST_COLOR.blocked), colorObject(CAST_COLOR.interruptible)
 
 local function makeRow(i, clickable)
   local r
@@ -152,31 +159,43 @@ local function makeRow(i, clickable)
   r.bg = r.bar:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints(); r.bg:SetColorTexture(0, 0, 0, 0.5)
   r.mark = r.bar:CreateTexture(nil, "OVERLAY")
   r.track = r.bar:CreateTexture(nil, "ARTWORK", nil, 1)
-  r.track:SetColorTexture(0.06, 0.07, 0.08, 0.9)
+  r.track:SetColorTexture(CAST_TRACK[1], CAST_TRACK[2], CAST_TRACK[3], CAST_TRACK[4]) -- 1.6: lighter than the window
   r.lead = r.bar:CreateTexture(nil, "OVERLAY")
   r.lead:SetPoint("LEFT", r.track, "LEFT")
   r.stage = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   r.stage:SetJustifyH("LEFT"); r.stage:SetWordWrap(false)
   r.name, r.nameColumn = clippedName(r.bar)
   r.who, r.whoColumn = clippedName(r.bar)
+  -- Cast (1.6): spell name in white with an outline in the text line, a shield for casts
+  -- that cannot be interrupted, and a thin bar across the full row below the names.
+  -- The bar always has the same place; without a running cast nothing of it shows.
   r.cast = CreateFrame("Frame", nil, r.bar)
   r.castName, r.castColumn = clippedName(r.cast)
-  r.castMark = r.cast:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.castMark:SetPoint("LEFT", 0, 1)
-  -- Secret notInterruptible: both glyphs exist, the client picks the visible one through
-  -- Frame:SetAlphaFromBoolean (see paintCast). Addon code never branches on the flag.
-  r.castPlus, r.castPlusText = glyphFrame(r.cast, "+", 0.38, 0.90, 1)
-  r.castCross, r.castCrossText = glyphFrame(r.cast, "×", 1, 0.69, 0.39)
-  r.castProgress = CreateFrame("StatusBar", nil, r.cast)
-  r.castProgress:SetPoint("BOTTOMLEFT")
-  r.castProgress:SetPoint("BOTTOMRIGHT")
-  r.castProgress:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+  r.castName:SetTextColor(1, 1, 1)
+  -- Secret notInterruptible: the client shows or hides the shield (SetAlphaFromBoolean).
+  r.castShield = CreateFrame("Frame", nil, r.cast)
+  local shield = r.castShield:CreateTexture(nil, "OVERLAY")
+  shield:SetAllPoints()
+  shield:SetAtlas(SHIELD_ATLAS)
+  r.castShield:Hide()
+  r.castBar = CreateFrame("Frame", nil, r.bar)
+  r.castBar:SetPoint("BOTTOMLEFT", 1, 1)
+  r.castBar:SetPoint("BOTTOMRIGHT", -1, 1)
+  local edge = r.castBar:CreateTexture(nil, "BACKGROUND")
+  edge:SetAllPoints()
+  edge:SetColorTexture(CAST_EDGE[1], CAST_EDGE[2], CAST_EDGE[3], CAST_EDGE[4])
+  local track = r.castBar:CreateTexture(nil, "BORDER")
+  track:SetPoint("TOPLEFT", 1, -1)
+  track:SetPoint("BOTTOMRIGHT", -1, 1)
+  track:SetColorTexture(CAST_TRACK[1], CAST_TRACK[2], CAST_TRACK[3], CAST_TRACK[4])
+  r.castProgress = CreateFrame("StatusBar", nil, r.castBar)
+  r.castProgress:SetPoint("TOPLEFT", 1, -1)
+  r.castProgress:SetPoint("BOTTOMRIGHT", -1, 1)
+  r.castProgress:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
   r.castProgress:SetMinMaxValues(0, 1)
-  local castTrack = r.castProgress:CreateTexture(nil, "BACKGROUND")
-  castTrack:SetAllPoints()
-  castTrack:SetColorTexture(0.06, 0.07, 0.08, 0.9)
+  r.castFill = r.castProgress:GetStatusBarTexture()
   r.casting = false
-  r.cast:Hide()
+  r.cast:Hide(); r.castBar:Hide()
   r.dist = r.bar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   r.dist:SetJustifyH("RIGHT"); r.dist:SetWordWrap(false)
   -- Target highlight: bright border and arrow on the left.
@@ -195,15 +214,19 @@ local function makeRow(i, clickable)
   r.healIcon:SetText("|cffff33e6" .. L.HEALER .. "|r")
   r.heal:Hide()
   r:SetAlpha(0)
+  r.index = i
   return r
 end
 local rows, extras = {}, {}
 for i = 1, CLICK_ROWS do rows[i] = makeRow(i, true) end
 for i = 1, EXTRA_ROWS do extras[i] = makeRow(CLICK_ROWS + i, false) end
+local allRows = {}
+for i = 1, CLICK_ROWS do allRows[i] = rows[i] end
+for i = 1, EXTRA_ROWS do allRows[CLICK_ROWS + i] = extras[i] end
 
-local function setFontSize(text, size)
+local function setFontSize(text, size, outline)
   local font, _, flags = text:GetFont()
-  if type(font) == "string" then text:SetFont(font, size, flags or "") end
+  if type(font) == "string" then text:SetFont(font, size, outline and "OUTLINE" or flags or "") end
 end
 
 local nameRuler = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -240,7 +263,7 @@ local function paintNames(r, enemy, target)
   local width = (hasTarget and r.shortNameWidth or r.longNameWidth) - inset
   if r.nameInset ~= inset then
     r.nameInset = inset
-    r.whoColumn:SetPoint("LEFT", r.whoX - inset, 0)
+    r.whoColumn:SetPoint("LEFT", r.whoX - inset, r.textY)
   end
   if r.name:GetWidth() ~= width then
     r.nameColumn:SetWidth(width)
@@ -250,7 +273,7 @@ local function paintNames(r, enemy, target)
   setName(r.who, target, r.targetNameWidth)
 end
 
-local pitch, occupied, manualHeight = 18, 0, 0
+local pitch, occupied, manualHeight = ROW_PITCH, 0, 0
 local function updatePanel()
   local height = math.max(manualHeight, HEADER_H + FOOTER_H + math.max(1, occupied) * pitch)
   if panel:GetHeight() ~= height then panel:SetHeight(height) end
@@ -274,35 +297,41 @@ local function layout(width, height)
   local whoX = stageX - whoWidth - 4
   local castInset = math.floor((stageX - nameX) * 0.24)
   local castWidth = stageWidth + castInset
+  -- Fixed cast bar at the bottom of every row (border included); the text line sits above it.
+  local castHeight = math.max(4, math.floor(pitch / 4))
+  local textHeight = pitch - 2 - castHeight
+  local textY = castHeight / 2
+  local shieldSize = math.min(textHeight, font + 2)
   for i = 1, ROW_COUNT do
     local r = rows[i] or extras[i - CLICK_ROWS]
     r:SetPoint("TOPLEFT", 4, -HEADER_H - (i - 1) * pitch)
     r:SetSize(rowWidth, pitch - 2)
-    r.leadWidth, r.markScale = leadWidth, math.min(pitch / 18, font / 10)
-    r.track:SetPoint("LEFT", leadX, 0); r.track:SetSize(leadWidth, pitch / 5)
-    r.lead:SetHeight(pitch / 5)
+    r.textY = textY
+    r.leadWidth, r.markScale = leadWidth, math.min(pitch / ROW_PITCH, font / 10)
+    r.track:SetPoint("LEFT", leadX, textY); r.track:SetSize(leadWidth, math.max(2, textHeight / 4))
+    r.lead:SetHeight(math.max(2, textHeight / 4))
     local nameWidth = whoX - nameX - 4
     r.shortNameWidth, r.longNameWidth, r.targetNameWidth = nameWidth, stageX - nameX - 4, whoWidth
     r.whoX, r.castInset, r.nameInset = whoX, castInset, nil
     r.name.nameWidth, r.who.nameWidth = nil, nil
-    r.nameColumn:SetPoint("LEFT", nameX, 0); r.nameColumn:SetSize(nameWidth, pitch - 2)
+    r.nameColumn:SetPoint("LEFT", nameX, textY); r.nameColumn:SetSize(nameWidth, textHeight)
     r.name:SetWidth(nameWidth)
-    r.whoColumn:SetPoint("LEFT", whoX, 0); r.whoColumn:SetSize(whoWidth, pitch - 2)
+    r.whoColumn:SetPoint("LEFT", whoX, textY); r.whoColumn:SetSize(whoWidth, textHeight)
     r.who:SetWidth(whoWidth)
-    r.stage:SetPoint("LEFT", stageX, 0); r.stage:SetWidth(stageWidth)
-    r.cast:SetPoint("LEFT", stageX - castInset, 0)
-    r.cast:SetSize(castWidth, pitch - 2)
-    r.castNameWidth = castWidth - font - 2
-    r.castColumn:SetPoint("LEFT", font + 2, 1)
-    r.castColumn:SetSize(r.castNameWidth, pitch - 4)
+    r.stage:SetPoint("LEFT", stageX, textY); r.stage:SetWidth(stageWidth)
+    r.cast:SetPoint("LEFT", stageX - castInset, textY)
+    r.cast:SetSize(castWidth, textHeight)
+    r.castShield:SetPoint("LEFT", 0, 0); r.castShield:SetSize(shieldSize, shieldSize)
+    r.castNameWidth = castWidth - shieldSize - 3
+    r.castColumn:SetPoint("LEFT", shieldSize + 3, 0)
+    r.castColumn:SetSize(r.castNameWidth, textHeight)
     r.castName:SetWidth(r.castNameWidth)
     r.castName.nameWidth = nil
-    r.castProgress:SetHeight(math.max(2, math.floor(pitch / 8)))
-    r.dist:SetPoint("RIGHT", -3, 0); r.dist:SetWidth(distanceWidth)
+    r.castBar:SetHeight(castHeight)
+    r.dist:SetPoint("RIGHT", -3, textY); r.dist:SetWidth(distanceWidth)
     setFontSize(r.name, font); setFontSize(r.who, font)
     setFontSize(r.stage, font); setFontSize(r.dist, font)
-    setFontSize(r.castName, font); setFontSize(r.castMark, font)
-    setFontSize(r.castPlusText, font); setFontSize(r.castCrossText, font)
+    setFontSize(r.castName, font, true)
   end
   updatePanel()
 end
@@ -334,7 +363,7 @@ local function finishResize()
   f:StopMovingOrSizing()
   resizing = nil
   local width, height = windowSize(f:GetWidth(), f:GetHeight())
-  local autoHeight = HEADER_H + FOOTER_H + math.max(1, occupied) * 18
+  local autoHeight = HEADER_H + FOOTER_H + math.max(1, occupied) * ROW_PITCH
   db.width = width
   db.height = height > autoHeight and height or nil
   local left, top = f:GetLeft(), f:GetTop()
@@ -615,16 +644,19 @@ local function leadFor(e, mode, key)
   return "weak", lead
 end
 
+-- Unknown lead: no word (1.6). The grey dash says it; the word "Unknown" stood where the
+-- cast appears and was read as an unknown spell during plain melee.
 local LEAD_LABEL = {
   strong = L.LEAD_STRONG, good = L.LEAD_GOOD, weak = L.LEAD_WEAK, lost = L.LEAD_LOST,
-  unknown = L.LEAD_UNKNOWN, idle = "",
+  unknown = "", idle = "",
 }
 
 local function paintLead(r, state, lead, c)
   local size = (lead and (4 + 8 * lead) or (state == "lost" and 12 or 6)) * r.markScale
   r.mark:SetSize(size, lead and size or 2 * r.markScale)
-  r.mark:SetPoint("LEFT", r.bar, "LEFT", math.max(1, 10 - size / 2), 0)
+  r.mark:SetPoint("LEFT", r.bar, "LEFT", math.max(1, 10 - size / 2), r.textY)
   if lead then
+    r.track:Show()
     -- Blend from dim amber to bright mint continuously. Keep the weakest mark visible.
     local red, green, blue = 1 - 0.60 * lead, 0.58 + 0.38 * lead, 0.22 + 0.51 * lead
     local alpha = 0.55 + 0.45 * lead
@@ -635,90 +667,91 @@ local function paintLead(r, state, lead, c)
   else
     local mark = state == "lost" and c or C.none
     r.mark:SetColorTexture(mark[1], mark[2], mark[3], state == "lost" and 1 or 0.55)
-    r.lead:Hide()
+    -- 1.6: no empty dark gauge without a value (players took it for the cast bar).
+    r.lead:Hide(); r.track:Hide()
   end
 end
 
 -- Enemy casts. Forever 1.60.1 (UnitDocumentation.lua): UnitCastingInfo/UnitChannelInfo
 -- and the UNIT_SPELLCAST_* events are SecretWhenUnitSpellCastRestricted, i.e. secret for
 -- every unit except the player and the pet (single spells may be flagged never secret).
--- 1.5.0 dropped secret names, so enemy casts never showed. Now:
--- * When: events per unit token (RegisterUnitEvent, like Blizzard's CastingBarFrame), the
---   payload is never read. Seeded from the API on NAME_PLATE_UNIT_ADDED, PLAYER_TARGET_CHANGED
---   and login/reload, cleared on STOP/FAILED/INTERRUPTED/CHANNEL_STOP and NAME_PLATE_UNIT_REMOVED.
+-- 1.6 rules (DESIGN.md, "Zauberleiste"):
+-- * A cast is active only between a start event for that nameplate token
+--   (UNIT_SPELLCAST_START, CHANNEL_START, EMPOWER_START) and its end event. A secret
+--   return value alone never means "casting". Ends: a cast with STOP, SUCCEEDED, FAILED or
+--   INTERRUPTED; a channel with CHANNEL_STOP, EMPOWER_STOP or INTERRUPTED (like Blizzard's
+--   CastingBarFrame, which ignores STOP and FAILED for channels).
+-- * Readable proof: isTradeskill (6th return of both APIs) is NeverSecret and never nil
+--   while a cast runs. Only this readable value may start a cast without an event (a
+--   nameplate appears mid-cast, /reload) or end one whose end event was missed.
 -- * What: name, start and end go unmodified into setters documented as
 --   SecretArguments = "AllowedWhenTainted" (FontString:SetText, StatusBar:SetMinMaxValues,
 --   StatusBar:SetValue). Addon code never compares, computes or tests them.
--- * notInterruptible: readable true/false gives "x"/"+", missing "?". A secret flag goes to
---   Frame:SetAlphaFromBoolean on both glyphs (1.5.2), the client shows the matching one.
--- * Fallback: until the first UNIT_SPELLCAST_* event arrives in this session, listed rows
---   also ask the API each draw (as 1.5.0 did), in case a client does not deliver the events.
-local CAST_EVENTS = {
+-- * notInterruptible: readable true/false gives grey with a shield / yellow-orange, missing
+--   gives neutral. A secret flag goes unmodified to Texture:SetVertexColorFromBoolean (fill)
+--   and Frame:SetAlphaFromBoolean (shield): the client picks colour and shield.
+-- * End: the bar keeps its last fill (red after an interrupt or failure), holds briefly
+--   and fades out like Blizzard's FadeOutAnim (0.2 s delay, 0.3 s fade).
+local CAST_START = {
   UNIT_SPELLCAST_START = "cast", UNIT_SPELLCAST_CHANNEL_START = "channel", UNIT_SPELLCAST_EMPOWER_START = "channel",
-  UNIT_SPELLCAST_STOP = "stop cast", UNIT_SPELLCAST_FAILED = "stop cast",
-  UNIT_SPELLCAST_CHANNEL_STOP = "stop channel", UNIT_SPELLCAST_EMPOWER_STOP = "stop channel",
-  UNIT_SPELLCAST_INTERRUPTED = "stop",
 }
-local castState = {} -- unit token -> "cast" | "channel"
-local castEventsSeen = false
-local function present(name) return secret(name) or str(name) ~= nil end
-local function seedCast(unit)
-  local ok, name = pcall(UnitCastingInfo, unit)
-  if ok and present(name) then castState[unit] = "cast"; return end
-  ok, name = pcall(UnitChannelInfo, unit)
-  castState[unit] = ok and present(name) and "channel" or nil
+local CAST_END = { -- event -> {kind -> how it ended}
+  UNIT_SPELLCAST_STOP = {cast = "done"}, UNIT_SPELLCAST_SUCCEEDED = {cast = "done"},
+  UNIT_SPELLCAST_FAILED = {cast = "failed"},
+  UNIT_SPELLCAST_INTERRUPTED = {cast = "interrupted", channel = "interrupted"},
+  UNIT_SPELLCAST_CHANNEL_STOP = {channel = "done"}, UNIT_SPELLCAST_EMPOWER_STOP = {channel = "done"},
+}
+local FADE_HOLD, FADE_TIME = 0.2, 0.3
+local casts = {} -- nameplate token -> {kind = "cast"|"channel", ended = time|nil, how = string|nil}
+
+local function castInfo(unit, kind)
+  if kind == "channel" then return pcall(UnitChannelInfo, unit) end
+  return pcall(UnitCastingInfo, unit)
+end
+-- true: a cast/channel of this kind runs; false: provably none; nil: cannot tell.
+local function castProof(unit, kind)
+  local ok, _, _, _, _, _, tradeskill = castInfo(unit, kind)
+  if not ok or secret(tradeskill) then return nil end
+  return tradeskill ~= nil
+end
+local function startCast(unit, kind, why)
+  casts[unit] = {kind = kind}
+  if debugLast then trace(("cast start %s kind=%s by=%s"):format(unit, kind, why)) end
+end
+local function endCast(unit, how, why)
+  local c = casts[unit]
+  if not c or c.ended then return end
+  c.ended, c.how = GetTime(), how
+  if debugLast then trace(("cast end %s kind=%s how=%s by=%s"):format(unit, c.kind, how, why)) end
 end
 local function onCastEvent(unit, ev)
-  local kind = CAST_EVENTS[ev]
-  if kind == "cast" or kind == "channel" then castState[unit] = kind
-  elseif kind == "stop" or kind == "stop " .. tostring(castState[unit]) then castState[unit] = nil end
+  local kind = CAST_START[ev]
+  if kind then startCast(unit, kind, ev); return end
+  local c = casts[unit]
+  local how = c and CAST_END[ev] and CAST_END[ev][c.kind]
+  if how then endCast(unit, how, ev) end
+end
+-- No event history for this token (nameplate added, reload): only the readable proof counts.
+local function seedCast(unit, why)
+  casts[unit] = nil
+  if castProof(unit, "cast") then startCast(unit, "cast", why)
+  elseif castProof(unit, "channel") then startCast(unit, "channel", why) end
 end
 local castWatch = {}
 local function watchCasts(unit)
   local w = CreateFrame("Frame")
-  for ev in pairs(CAST_EVENTS) do w:RegisterUnitEvent(ev, unit) end
+  for ev in pairs(CAST_START) do w:RegisterUnitEvent(ev, unit) end
+  for ev in pairs(CAST_END) do w:RegisterUnitEvent(ev, unit) end
   w:SetScript("OnEvent", function(_, ev, ...)
-    castEventsSeen = true
     onCastEvent(unit, ev)
-    if debugLast then trace(("%s %s state=%s payload=%s"):format(ev, unit, tostring(castState[unit]), dump(...))) end
+    if debugLast then
+      local c = casts[unit]
+      trace(("%s %s state=%s payload=%s"):format(ev, unit, c and (c.ended and "ended" or c.kind) or "none", dump(...)))
+    end
   end)
   castWatch[unit] = w
 end
-watchCasts("target")
 for i = 1, 40 do watchCasts("nameplate" .. i) end
-
--- Returns name, startMs, endMs, status, flag for the unit's current cast or channel.
--- status "secret": flag is the secret notInterruptible, returned only so that paintCast
--- can hand it straight to SetAlphaFromBoolean. It is not stored, logged or tested.
--- Cast and channel APIs put notInterruptible in different return slots.
-local function castFor(unit)
-  if not castState[unit] and not castEventsSeen then seedCast(unit) end
-  local kind = castState[unit]
-  if not kind then return end
-  local ok, name, startMs, endMs, blocked, _
-  if kind == "cast" then
-    ok, name, _, _, startMs, endMs, _, _, blocked = pcall(UnitCastingInfo, unit)
-  else
-    ok, name, _, _, startMs, endMs, _, blocked = pcall(UnitChannelInfo, unit)
-  end
-  if not ok then return end
-  -- A readable empty answer means the cast is over (missed event): forget it.
-  if not present(name) then castState[unit] = nil; return end
-  local s, e = num(startMs), num(endMs)
-  if s and e and GetTime() * 1000 >= e then return end
-  if secret(blocked) then return name, startMs, endMs, "secret", blocked end
-  local status = "unknown"
-  if open(blocked) and blocked == false then status = "interruptible"
-  elseif yes(blocked) then status = "blocked" end
-  return name, startMs, endMs, status
-end
-
-local CAST_MARK = {
-  interruptible = {"+", 0.38, 0.90, 1},
-  blocked = {"×", 1, 0.69, 0.39},
-  unknown = {"?", 0.8, 0.8, 0.8},
-  secret = {"", 0.8, 0.8, 0.8}, -- glyph comes from castPlus/castCross, bar stays neutral
-}
 
 -- Progress bar: min/max are the cast's start and end, value is now. The bar fills as the
 -- cast or channel runs. Readable or secret times both go straight to the StatusBar.
@@ -728,40 +761,98 @@ local function castTimes(startMs, endMs)
   return s and e and e > s
 end
 
-local function paintCast(r, unit)
-  local name, startMs, endMs, status, flag
-  if unit then name, startMs, endMs, status, flag = castFor(unit) end
-  r.casting = secret(name) or name ~= nil
-  if status == "secret" then
-    -- Blizzard: "Tainted callers must apply showRoleIcon with SetAlphaFromBoolean"
-    -- (UnitFrameUtil.lua); SetAlphaFromBoolean is SecretArguments = "AllowedWhenTainted".
-    -- true = not interruptible -> "×" visible; false -> "+" visible.
-    -- pcall: an API error must not stop the whole list. Then neither glyph shows.
-    local ok = pcall(r.castPlus.SetAlphaFromBoolean, r.castPlus, flag, 0, 1)
-      and pcall(r.castCross.SetAlphaFromBoolean, r.castCross, flag, 1, 0)
-    if ok then r.castPlus:Show(); r.castCross:Show()
-    else r.castPlus:Hide(); r.castCross:Hide(); trace("SetAlphaFromBoolean failed") end
-  else
-    r.castPlus:Hide(); r.castCross:Hide()
+-- /tl debug: what a row shows, logged when it changes (never the flag's value).
+local function showState(r, state)
+  if r.castShown == state then return end
+  r.castShown = state
+  if debugLast then trace(("cast show row=%d %s"):format(r.index, state)) end
+end
+
+local function hideCast(r, unit)
+  r.cast:Hide(); r.castBar:Hide(); r.castShield:Hide()
+  r.stage:Show()
+  r.casting, r.castUnit, r.castTimed = false, nil, false
+  showState(r, (unit or "-") .. " none")
+end
+
+-- Colour and shield. A secret flag is handed unmodified to the two boolean setters
+-- (SecretArguments = "AllowedWhenTainted"); addon code never compares, stores or logs it.
+-- Returns what the row shows, for /tl debug.
+local function paintInterrupt(r, flag)
+  if secret(flag) then
+    local ok, err = pcall(r.castFill.SetVertexColorFromBoolean, r.castFill, flag, BLOCKED_RGBA, INTERRUPTIBLE_RGBA)
+    if ok then ok, err = pcall(r.castShield.SetAlphaFromBoolean, r.castShield, flag, 1, 0) end
+    if ok then r.castShield:Show(); return "colour=boolean shield=boolean" end
+    if debugLast then trace("cast colour by boolean failed: " .. show(err)) end
+    flag = nil -- fall back to neutral
   end
-  if not r.casting then
-    r.cast:Hide()
-    r.stage:Show()
+  local key = flag == true and "blocked" or flag == false and "interruptible" or "neutral"
+  local c = CAST_COLOR[key]
+  r.castProgress:SetStatusBarColor(c[1], c[2], c[3])
+  if key == "blocked" then r.castShield:SetAlpha(1); r.castShield:Show() else r.castShield:Hide() end
+  return "colour=" .. key .. " shield=" .. (key == "blocked" and "on" or "off")
+end
+
+-- Holds the last fill, then fades (Blizzard FadeOutAnim: 0.2 s delay, 0.3 s to alpha 0).
+local function fadeCast(r, c)
+  local t = GetTime() - c.ended
+  local alpha = t <= FADE_HOLD and 1 or math.max(0, 1 - (t - FADE_HOLD) / FADE_TIME)
+  r.cast:SetAlpha(alpha); r.castBar:SetAlpha(alpha)
+end
+
+local function paintCast(r, unit)
+  local c = unit and casts[unit]
+  if c and c.ended and GetTime() - c.ended >= FADE_HOLD + FADE_TIME then casts[unit] = nil; c = nil end
+  -- Missed end event: the readable proof says nothing runs any more.
+  if c and not c.ended and castProof(unit, c.kind) == false then endCast(unit, "gone", "api") end
+  -- A fading cast only fades on the row that showed it (no stale bar after a row swap).
+  if not c or (c.ended and r.castUnit ~= unit) then hideCast(r, unit); return end
+  if c.ended then
+    if (c.how == "interrupted" or c.how == "failed") and not r.castRed then
+      local red = CAST_COLOR.interrupted
+      r.castProgress:SetStatusBarColor(red[1], red[2], red[3])
+      r.castShield:Hide()
+      r.castRed = true
+    end
+    r.castTimed = false
+    fadeCast(r, c)
+    showState(r, ("%s fade how=%s"):format(unit, c.how))
     return
   end
-  r.stage:Hide()
-  r.cast:Show()
-  setName(r.castName, name, r.castNameWidth)
-  local mark = CAST_MARK[status]
-  r.castMark:SetText(mark[1])
-  r.castMark:SetTextColor(mark[2], mark[3], mark[4])
-  if castTimes(startMs, endMs) then
+  local ok, name, startMs, endMs, flag, _
+  if c.kind == "cast" then
+    ok, name, _, _, startMs, endMs, _, _, flag = castInfo(unit, "cast")
+  else
+    ok, name, _, _, startMs, endMs, _, flag = castInfo(unit, "channel")
+  end
+  if not ok then hideCast(r, unit); return end -- e.g. a token the client restricts
+  r.casting, r.castUnit, r.castRed = true, unit, false
+  r.stage:Hide(); r.cast:Show(); r.castBar:Show()
+  r.cast:SetAlpha(1); r.castBar:SetAlpha(1)
+  local label = secret(name) and "secret" or str(name) and "text" or "unknown"
+  setName(r.castName, label == "unknown" and L.CAST_UNKNOWN or name, r.castNameWidth)
+  local times = castTimes(startMs, endMs)
+  if times then
     r.castProgress:SetMinMaxValues(startMs, endMs)
     r.castProgress:SetValue(GetTime() * 1000)
-    r.castProgress:SetStatusBarColor(mark[2], mark[3], mark[4])
-    r.castProgress:Show()
   else
-    r.castProgress:Hide()
+    r.castProgress:SetMinMaxValues(0, 1); r.castProgress:SetValue(0)
+  end
+  r.castTimed = times and true or false
+  local look = paintInterrupt(r, flag)
+  showState(r, ("%s active kind=%s name=%s times=%s %s"):format(unit, c.kind, label,
+    times and (secret(startMs) and "secret" or "readable") or "none", look))
+end
+
+-- Every frame: the fill grows smoothly and an ended cast fades (draw runs every 150 ms).
+local function animateCasts(list)
+  local now = GetTime() * 1000
+  for _, r in ipairs(list) do
+    local c = r.castUnit and casts[r.castUnit]
+    if c then
+      if c.ended then fadeCast(r, c)
+      elseif r.castTimed then r.castProgress:SetValue(now) end
+    end
   end
 end
 
@@ -844,10 +935,12 @@ local function draw()
   return used
 end
 
--- /tl debug: raw API answers per unit (every return value, secret or not), logged on change.
+-- /tl debug: raw API answers per unit (every return value, secrets only as "secret"),
+-- logged on change, next to TankList's own cast state for that unit.
 local function debugCast(unit, listed)
-  local state = ("listed=%s state=%s events=%s cast[%s] channel[%s]"):format(show(listed), tostring(castState[unit]),
-    tostring(castEventsSeen),
+  local c = casts[unit]
+  local state = ("listed=%s state=%s cast[%s] channel[%s]"):format(show(listed),
+    c and (c.ended and "ended " .. c.how or c.kind) or "none",
     dump(pcall(UnitCastingInfo, unit)), dump(pcall(UnitChannelInfo, unit)))
   if debugLast[unit] ~= state then
     debugLast[unit] = state
@@ -855,7 +948,6 @@ local function debugCast(unit, listed)
   end
 end
 local function debugCasts(listed)
-  debugCast("target", listed and listed.target == true)
   for i = 1, 40 do
     local unit = "nameplate" .. i
     if yes(UnitExists(unit)) then
@@ -869,6 +961,7 @@ end
 
 local acc = 0
 f:SetScript("OnUpdate", function(_, dt)
+  animateCasts(allRows)
   acc = acc + dt; if acc < 0.15 then return end; acc = 0
   local ok, result = pcall(draw)
   if not ok and result ~= lastErr then
@@ -923,36 +1016,36 @@ if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.
   TankList_TEST.classify, TankList_TEST.detectMode, TankList_TEST.currentMode, TankList_TEST.LEGEND = classify, detectMode, currentMode, LEGEND
   TankList_TEST.leadFor, TankList_TEST.groupUnits = leadFor, groupUnits
   TankList_TEST.window, TankList_TEST.grip, TankList_TEST.rows = f, grip, rows
-  TankList_TEST.castState, TankList_TEST.castWatch = castState, castWatch
-  TankList_TEST.castEventsSeen = function() return castEventsSeen end
+  TankList_TEST.casts, TankList_TEST.castWatch = casts, castWatch
   TankList_TEST.panel, TankList_TEST.draw = panel, draw
   TankList_TEST.paintNames = paintNames
+  TankList_TEST.allRows, TankList_TEST.CAST_COLOR = allRows, CAST_COLOR
   TankList_TEST.slash = function(msg) SlashCmdList.TANKLIST(msg) end
   TankList_TEST.setdb = function(t) db = t end end
 f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("SPELLS_CHANGED")
 f:RegisterEvent("PLAYER_REGEN_DISABLED"); f:RegisterEvent("PLAYER_REGEN_ENABLED")
 f:RegisterEvent("NAME_PLATE_UNIT_ADDED"); f:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
-f:RegisterEvent("PLAYER_TARGET_CHANGED"); f:RegisterEvent("PLAYER_ENTERING_WORLD")
-local function seedAll()
-  seedCast("target")
-  for i = 1, 40 do seedCast("nameplate" .. i) end
+f:RegisterEvent("PLAYER_ENTERING_WORLD")
+local function seedAll(why)
+  for i = 1, 40 do seedCast("nameplate" .. i, why) end
 end
 f:SetScript("OnEvent", function(_, ev, name)
   if ev == "NAME_PLATE_UNIT_ADDED" or ev == "NAME_PLATE_UNIT_REMOVED" then
     -- The token is documented without secret restrictions; check anyway.
     local unit = not secret(name) and type(name) == "string" and castWatch[name] and name
-    if not unit then seedAll()
-    elseif ev == "NAME_PLATE_UNIT_ADDED" then seedCast(unit)
-    else castState[unit] = nil end
-    if debugLast then trace(("%s %s state=%s"):format(ev, show(name), tostring(unit and castState[unit]))) end
+    if not unit then seedAll(ev)
+    elseif ev == "NAME_PLATE_UNIT_ADDED" then seedCast(unit, ev)
+    else
+      -- The token now belongs to no enemy (or soon another one): forget at once, no fade.
+      casts[unit] = nil
+    end
+    if debugLast then
+      local c = unit and casts[unit]
+      trace(("%s %s state=%s"):format(ev, show(name), c and c.kind or "none"))
+    end
     return
   end
-  if ev == "PLAYER_TARGET_CHANGED" then
-    seedCast("target")
-    if debugLast then trace(("%s state=%s"):format(ev, tostring(castState.target))) end
-    return
-  end
-  if ev == "PLAYER_ENTERING_WORLD" then seedAll(); return end
+  if ev == "PLAYER_ENTERING_WORLD" then seedAll(ev); return end
   if ev == "SPELLS_CHANGED" then known = nil; return end
   if ev == "PLAYER_REGEN_DISABLED" or ev == "PLAYER_REGEN_ENABLED" then
     if db then

@@ -131,7 +131,6 @@ function frameMethods:GetLeft() return 100 end
 function frameMethods:GetTop() return 500 end
 function frameMethods:GetEffectiveScale() return 2 end
 function frameMethods:GetFont() return "Fonts/mock.ttf", 10 end
-function frameMethods:SetFont(_, size) self.fontSize = size end
 function frameMethods:SetText(value) self.text = value end
 -- SetAlphaFromBoolean(value bool Nilable=false, alphaIfTrue SingleColorValue, alphaIfFalse
 -- SingleColorValue), SimpleFrameAPIDocumentation.lua: records what the renderer receives.
@@ -141,7 +140,31 @@ function frameMethods:SetAlphaFromBoolean(value, alphaIfTrue, alphaIfFalse)
   self.alphaFrom = {value, alphaIfTrue, alphaIfFalse}
 end
 function frameMethods:SetValue(value) self.value = value end
-function frameMethods:SetStatusBarColor(r, g, b) self.color = {r, g, b} end
+-- StatusBar:GetStatusBarTexture returns the fill texture; SetStatusBarColor tints it.
+function frameMethods:GetStatusBarTexture()
+  local fill = rawget(self, "fill")
+  if not fill then fill = frame(nil, nil, self); self.fill = fill end
+  return fill
+end
+function frameMethods:SetStatusBarColor(r, g, b)
+  self.color = {r, g, b}
+  self:GetStatusBarTexture().tint = {r, g, b}
+end
+-- Texture:SetVertexColorFromBoolean(value bool, colorIfTrue colorRGBA, colorIfFalse colorRGBA),
+-- SimpleRegionAPIDocumentation.lua: records what the renderer receives.
+function frameMethods:SetVertexColorFromBoolean(value, ifTrue, ifFalse)
+  assert(issecretvalue(value) or type(value) == "boolean", "SetVertexColorFromBoolean: bool expected")
+  assert(type(ifTrue) == "table" and ifTrue.GetRGBA and type(ifFalse) == "table" and ifFalse.GetRGBA,
+    "SetVertexColorFromBoolean: ColorMixin expected")
+  self.tint = {from = value, ifTrue, ifFalse}
+end
+function frameMethods:SetAlpha(alpha) self.alpha = alpha end
+function frameMethods:SetAtlas(atlas) self.atlas = atlas end
+function frameMethods:SetTextColor(r, g, b) self.textColor = {r, g, b} end
+function frameMethods:SetFont(_, size, flags) self.fontSize, self.fontFlags = size, flags end
+function CreateColor(r, g, b, a)
+  return {r = r, g = g, b = b, a = a, GetRGBA = function(c) return c.r, c.g, c.b, c.a end}
+end
 function frameMethods:SetMinMaxValues(low, high) self.min, self.max = low, high end
 function frameMethods:GetStringWidth()
   assert(not issecretvalue(self.text))
@@ -170,7 +193,16 @@ local CHANNEL_RETURNS = {"name", "displayName", "textureID", "startTimeMs", "end
 local function castRestricted(unit, c) return not (unit == "player" or unit == "pet" or c.neverSecret) end
 local function castReturns(unit, kind, names)
   local c = W.casts and W.casts[unit]
-  if not c or c.kind ~= kind then return end
+  if not c or c.kind ~= kind then
+    -- Worst case, not documented: secret placeholders although nothing is cast. NeverSecret
+    -- fields stay readable nil. Such an answer must never count as a cast.
+    if W.castGhost and unit ~= "player" then
+      local out = {}
+      for i, field in ipairs(names) do if field:sub(-1) ~= "*" then out[i] = mk() end end
+      return unpack(out, 1, #names)
+    end
+    return
+  end
   local data = {name = c.name, displayName = c.name, textureID = 136197, startTimeMs = c.start,
     endTimeMs = c.finish, isTradeskill = false, castID = "Cast-3-0-0-0-123-0", notInterruptible = c.blocked,
     castingSpellID = 123, spellID = 123, castBarID = 1, delayTimeMs = 0, isEmpowered = false, numEmpowerStages = 0}
@@ -461,117 +493,210 @@ if T.classify then
   check("Leere klickbare Zeilen nehmen keine Mausklicks an (Griff, Spielwelt)",
     row:IsMouseEnabled() and not T.rows[2]:IsMouseEnabled() and not T.rows[10]:IsMouseEnabled())
 
-  -- Enemy casts: events per unit token, values per documented signature.
+  -- Enemy casts (1.6): active only between a start and an end event of the token; values
+  -- per documented signature; the secret flag only reaches the two boolean setters.
   local function now(ms) GetTime = function() return ms / 1000 end end
-  check("Zauber: Unit-Events je Nameplate und Ziel registriert",
-    T.castWatch.nameplate1.units.UNIT_SPELLCAST_START.nameplate1 and T.castWatch.nameplate40.units.UNIT_SPELLCAST_CHANNEL_STOP.nameplate40
-    and T.castWatch.target.units.UNIT_SPELLCAST_INTERRUPTED.target)
-  W.casts = {nameplate1 = {kind = "cast", name = "Überlanger Frostzauber", start = 1000, finish = 3000, blocked = false}}
+  local function frameTick() window:GetScript("OnUpdate")(window, 0.01) end -- one frame, no draw
+  local CC = T.CAST_COLOR
+  local function same3(a, b) return a and b and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] end
+  local function shown(r) return r.cast.visible and r.castBar.visible end
+  local function hidden(r) return not r.cast.visible and not r.castBar.visible and not r.castShield.visible end
+  local watch = T.castWatch.nameplate1.units
+  check("Zauber: Start- und End-Events je Nameplate registriert (auch SUCCEEDED)",
+    watch.UNIT_SPELLCAST_START and watch.UNIT_SPELLCAST_CHANNEL_START and watch.UNIT_SPELLCAST_STOP
+    and watch.UNIT_SPELLCAST_SUCCEEDED and watch.UNIT_SPELLCAST_FAILED and watch.UNIT_SPELLCAST_INTERRUPTED
+    and watch.UNIT_SPELLCAST_CHANNEL_STOP and T.castWatch.nameplate40.units.UNIT_SPELLCAST_CHANNEL_STOP.nameplate40)
+  -- Melee only: no cast, threat secret (unknown lead). Nothing about casts, no "Unknown".
+  TankListDB.mode = "tank"
+  W = base(); W.tgt.nameplate1 = "player"; W.threatMode = "secret"
+  now(1000)
+  T.draw()
+  check("Nahkampf ohne Zauber: keine Leiste, kein Zaubername, kein „Unknown“",
+    hidden(row) and row.stage.visible and row.stage.text == "" and not row.track.visible and T.casts.nameplate1 == nil)
+  W.castGhost = true
+  T.draw()
+  fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+  T.draw()
+  check("Geheime Platzhalter ohne Zauber (schlimmster Fall) gelten nicht als Zauber",
+    hidden(row) and T.casts.nameplate1 == nil and row.stage.text == "")
+  W.castGhost = nil
+  W.casts = {nameplate1 = {kind = "cast", name = "Schattenblitz", start = 1000, finish = 3000, blocked = true}}
+  T.draw()
+  check("Laufender Zauber ohne Start-Event: geheimer Rückgabewert allein zeigt nichts", hidden(row))
+
+  -- Start, secret everything (Forever: always for enemies).
+  fire("UNIT_SPELLCAST_START", "nameplate1")
   now(1500)
   T.draw()
-  check("Ohne bisheriges Cast-Event: Abfrage-Fallback zeigt den Zauber",
-    not T.castEventsSeen() and row.cast.visible and T.castState.nameplate1 == "cast")
-  fire("UNIT_SPELLCAST_START", "nameplate1")
-  W.casts.nameplate2 = {kind = "cast", name = "Schattenblitz", start = 1000, finish = 3000}
-  W.units.nameplate2 = {guid = "Creature-0-2", enemy = true}
-  W.tgt.nameplate2 = "party1"
-  T.draw()
-  check("Nach dem ersten Cast-Event steuern nur Events Start und Ende",
-    T.castEventsSeen() and not T.rows[2].cast.visible)
-  W.units.nameplate2, W.tgt.nameplate2, W.casts.nameplate2 = nil, nil, nil
-  for _, m in ipairs{"tank", "dd"} do
-    TankListDB.mode = m
-    T.draw()
-    check(m .. ": geheimer Gegnerzauber (Forever: immer geheim) wird vom Client dargestellt",
-      row.cast.visible and not row.stage.visible and issecretvalue(row.castName.text))
-    check(m .. ": Fortschritt über SetMinMaxValues/SetValue mit geheimen Zeiten",
-      row.castProgress.visible and issecretvalue(row.castProgress.min) and issecretvalue(row.castProgress.max)
-      and row.castProgress.value == 1500)
-    local plus, cross = row.castPlus, row.castCross
-    check(m .. ": geheime Unterbrechbarkeit: + und × da, Sichtbarkeit nur per SetAlphaFromBoolean",
-      row.castMark.text == "" and plus.visible and cross.visible
-      and row.castPlusText.text == "+" and row.castCrossText.text == "×"
-      and issecretvalue(plus.alphaFrom[1]) and plus.alphaFrom[1] == cross.alphaFrom[1]
-      and plus.alphaFrom[2] == 0 and plus.alphaFrom[3] == 1
-      and cross.alphaFrom[2] == 1 and cross.alphaFrom[3] == 0)
-    -- Not stored: the secret flag appears nowhere in the row except in the setter record.
-    local flag, stored = plus.alphaFrom[1], false
-    local function scan(t, seen)
-      if type(t) ~= "table" or seen[t] or issecretvalue(t) then return end
-      seen[t] = true
-      for k, v in pairs(t) do
-        if v == flag and k ~= 1 then stored = true end
-        if k ~= "alphaFrom" and k ~= "parent" then scan(v, seen) end
-      end
+  check("START: Leiste und Zaubername erscheinen, Bedrohungstext weicht",
+    shown(row) and not row.stage.visible and T.casts.nameplate1.kind == "cast")
+  check("Zaubername geheim direkt an SetText, weiß mit Kontur",
+    issecretvalue(row.castName.text) and same3(row.castName.textColor, {1, 1, 1}) and row.castName.fontFlags == "OUTLINE")
+  check("Fortschritt: geheime Zeiten an SetMinMaxValues, jetzt an SetValue",
+    issecretvalue(row.castProgress.min) and issecretvalue(row.castProgress.max) and row.castProgress.value == 1500)
+  local tint = row.castFill.tint
+  check("Geheimes Flag: Füllfarbe per SetVertexColorFromBoolean (wahr grau, falsch gelb-orange)",
+    tint and issecretvalue(tint.from) and same3({tint[1]:GetRGBA()}, CC.blocked)
+    and same3({tint[2]:GetRGBA()}, CC.interruptible))
+  check("Geheimes Flag: Schild per SetAlphaFromBoolean(flag, 1, 0), dasselbe Objekt",
+    row.castShield.visible and row.castShield.alphaFrom[1] == tint.from
+    and row.castShield.alphaFrom[2] == 1 and row.castShield.alphaFrom[3] == 0)
+  local flag, stored = tint.from, false
+  local function scan(t, seen)
+    if type(t) ~= "table" or seen[t] or issecretvalue(t) then return end
+    seen[t] = true
+    for k, v in pairs(t) do
+      if v == flag and k ~= "from" and k ~= 1 then stored = true end
+      if k ~= "tint" and k ~= "alphaFrom" and k ~= "parent" then scan(v, seen) end
     end
-    scan(row, {})
-    check(m .. ": geheimes Flag nirgends gespeichert", not stored)
-    local c = row.castProgress.color
-    check(m .. ": Balkenfarbe bei geheimem Flag neutral", c[1] == 0.8 and c[2] == 0.8 and c[3] == 0.8)
-    check(m .. ": Platz für Gegner, Aggroziel, Zauber und Bedrohungsbalken",
-      row.name.width > 0 and row.whoColumn.point[2] + row.who.width < row.cast.point[2] and
-      row.cast.point[2] + row.cast.width < row.track.point[2])
   end
-  W.casts.nameplate1 = nil
+  scan(row, {}); scan(T.casts, {})
+  check("Geheimes Flag nirgends gespeichert", not stored)
+  now(2000)
+  frameTick()
+  check("Füllung wächst jedes Bild (ohne Zeichentakt)", row.castProgress.value == 2000)
+  check("Feste Leiste: volle Zeilenbreite unten, Texte darüber",
+    row.castBar.point and row.castBar.height >= 4 and row.castBar.point[1] == "BOTTOMRIGHT"
+    and row.nameColumn.point[3] == row.castBar.height / 2 and row.stage.point[3] == row.castBar.height / 2)
+  check("Platz für Gegner, Aggroziel, Zaubername und Bedrohungsbalken",
+    row.name.width > 0 and row.whoColumn.point[2] + row.who.width < row.cast.point[2]
+    and row.cast.point[2] + row.cast.width < row.track.point[2])
+
+  -- Normal end: hold, fade, gone; the bar does not jump to full.
   fire("UNIT_SPELLCAST_STOP", "nameplate1")
+  now(2100)
   T.draw()
-  check("UNIT_SPELLCAST_STOP: Bedrohungsstufe und volle Namensbreite wieder da",
-    not row.cast.visible and row.stage.visible and row.name.width == row.shortNameWidth)
-  W.casts.nameplate1 = {kind = "cast", name = "Überlanger Frostzauber", start = 1000, finish = 3000, blocked = false, neverSecret = true}
+  check("STOP: Leiste bleibt kurz stehen (Alpha 1), Füllung eingefroren",
+    shown(row) and row.castBar.alpha == 1 and row.castProgress.value == 2000 and T.casts.nameplate1.how == "done")
+  now(2350)
+  frameTick()
+  check("STOP: blendet aus (nach 0,2 s Halten in 0,3 s)", math.abs(row.castBar.alpha - 0.5) < 1e-9
+    and row.castProgress.value == 2000)
+  now(2510)
+  T.draw()
+  check("STOP: nach dem Ausblenden nichts mehr, Bedrohungstext zurück", hidden(row) and row.stage.visible
+    and T.casts.nameplate1 == nil and row.name.width == row.longNameWidth)
+
+  -- SUCCEEDED ends a cast.
   fire("UNIT_SPELLCAST_START", "nameplate1")
   T.draw()
-  check("Nie geheimer Zauber: gekürzt, unterbrechbar, Fortschritt lesbar",
-    row.castName.text:match("…$") and row.castMark.text == "+" and not row.castPlus.visible and not row.castCross.visible and row.castProgress.min == 1000
-    and row.castProgress.max == 3000 and row.castProgress.value == 1500)
-  fire("UNIT_SPELLCAST_INTERRUPTED", "nameplate1")
-  T.draw()
-  check("UNIT_SPELLCAST_INTERRUPTED beendet die Anzeige, auch wenn die API noch antwortet", not row.cast.visible)
+  fire("UNIT_SPELLCAST_SUCCEEDED", "nameplate1")
+  check("SUCCEEDED beendet einen Zauber", T.casts.nameplate1.ended and T.casts.nameplate1.how == "done")
+  now(3100); T.draw()
+  check("SUCCEEDED: danach nichts", hidden(row))
+
+  -- Interrupted and failed: red, then fade.
+  for _, ev in ipairs{"UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED"} do
+    now(4000)
+    fire("UNIT_SPELLCAST_START", "nameplate1")
+    T.draw()
+    fire(ev, "nameplate1")
+    T.draw()
+    check(ev .. ": rot, Schild weg, blendet aus", shown(row) and same3(row.castFill.tint, CC.interrupted)
+      and not row.castShield.visible)
+    now(4600); T.draw()
+    check(ev .. ": danach nichts", hidden(row) and T.casts.nameplate1 == nil)
+  end
+
+  -- Channel, readable flags (spell flagged never secret).
+  now(1500)
   W.casts.nameplate1 = {kind = "channel", name = "Blizzard", start = 1000, finish = 3000, blocked = true, neverSecret = true}
   fire("UNIT_SPELLCAST_CHANNEL_START", "nameplate1")
   T.draw()
-  check("Kanalisierung: Position 7 notInterruptible, nicht unterbrechbar",
-    row.castName.text == "Blizzard" and row.castMark.text == "×" and row.castProgress.visible)
-  fire("UNIT_SPELLCAST_STOP", "nameplate1")
+  check("Kanalisierung lesbar nicht unterbrechbar: grau mit Schild",
+    shown(row) and row.castName.text == "Blizzard" and same3(row.castFill.tint, CC.blocked)
+    and row.castShield.visible and row.castShield.alpha == 1)
+  for _, ev in ipairs{"UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_FAILED"} do fire(ev, "nameplate1") end
   T.draw()
-  check("UNIT_SPELLCAST_STOP beendet keine Kanalisierung", row.cast.visible)
+  check("STOP, SUCCEEDED und FAILED beenden keine Kanalisierung", shown(row) and not T.casts.nameplate1.ended)
+  W.casts.nameplate1.blocked = false
+  T.draw()
+  check("Lesbar unterbrechbar: gelb-orange, kein Schild", same3(row.castFill.tint, CC.interruptible) and not row.castShield.visible)
   W.casts.nameplate1.blocked = nil
   T.draw()
-  check("Fehlendes Flag bleibt neutral", row.castMark.text == "?")
-  now(3500)
+  check("Fehlendes Flag: neutral, kein Schild", same3(row.castFill.tint, CC.neutral) and not row.castShield.visible)
+  fire("UNIT_SPELLCAST_CHANNEL_STOP", "nameplate1")
+  check("CHANNEL_STOP beendet die Kanalisierung", T.casts.nameplate1.ended and T.casts.nameplate1.how == "done")
+  now(2100); T.draw()
+
+  -- Name missing although a cast provably runs: only then "Unknown".
+  W.casts.nameplate1 = {kind = "cast", name = "", start = 1000, finish = 3000, blocked = false, neverSecret = true}
+  fire("UNIT_SPELLCAST_START", "nameplate1")
   T.draw()
-  check("Lesbar abgelaufen: keine Anzeige", not row.cast.visible)
-  now(1500)
+  check("„Unknown“ nur bei laufendem Zauber ohne Namen", row.castName.text == ns.L.CAST_UNKNOWN and shown(row))
+
+  -- Missed end event: the readable proof (isTradeskill, NeverSecret) ends it.
   W.casts.nameplate1 = nil
   T.draw()
-  check("Leere API-Antwort trotz Status: verpasstes Ende wird vergessen",
-    not row.cast.visible and T.castState.nameplate1 == nil)
-  W.casts.nameplate1 = {kind = "channel", name = "Arkane Salve", start = 1000, finish = 3000}
+  check("Verpasstes Ende: API ohne Zauber (lesbar) beendet und blendet aus",
+    T.casts.nameplate1.ended and T.casts.nameplate1.how == "gone")
+  now(2700); T.draw()
+  check("Verpasstes Ende: danach nichts", hidden(row))
+
+  -- The token changes owner mid-cast: nameplate removed, another enemy gets it.
+  W.casts.nameplate1 = {kind = "cast", name = "Feuerball", start = 1000, finish = 3000}
+  fire("UNIT_SPELLCAST_START", "nameplate1")
+  T.draw()
   fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+  check("Nameplate verschwindet mitten im Zauber: sofort vergessen", T.casts.nameplate1 == nil)
+  W.casts.nameplate1 = nil
   fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
   T.draw()
-  check("NAME_PLATE_UNIT_ADDED übernimmt laufende (geheime) Kanalisierung",
-    row.cast.visible and issecretvalue(row.castName.text) and T.castState.nameplate1 == "channel")
+  check("Neuer Gegner auf demselben Token ohne Zauber: nichts", hidden(row))
   fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
-  check("NAME_PLATE_UNIT_REMOVED vergisst den Zauber", T.castState.nameplate1 == nil)
-  W.casts.target = {kind = "cast", name = "Feuerball", start = 1000, finish = 3000}
-  W.units.target = W.units.nameplate1
-  fire("PLAYER_TARGET_CHANGED")
-  check("PLAYER_TARGET_CHANGED übernimmt den Zauber des neuen Ziels", T.castState.target == "cast")
-  fire("UNIT_SPELLCAST_CHANNEL_START", "nameplate1")
+  W.casts.nameplate1 = {kind = "channel", name = "Arkane Salve", start = 1000, finish = 3000}
+  fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+  T.draw()
+  check("Nameplate erscheint mitten in Kanalisierung: lesbarer Beleg übernimmt sie",
+    shown(row) and issecretvalue(row.castName.text) and T.casts.nameplate1.kind == "channel")
+  -- Row swap: the row now shows another enemy while the first one's cast fades.
+  fire("UNIT_SPELLCAST_CHANNEL_STOP", "nameplate1")
+  W.units.nameplate2 = {guid = "Creature-0-2", enemy = true, combat = true}
+  W.tgt.nameplate2 = "party1" -- tank mode: someone else's aggro sorts first
+  T.draw()
+  check("Zeile wechselt den Gegner während des Ausblendens: kein fremder oder alter Balken",
+    rawget(T.rows[1], "castUnit") == nil and hidden(T.rows[1]) and hidden(T.rows[2]) and T.casts.nameplate1.ended)
+  W.units.nameplate2, W.tgt.nameplate2 = nil, nil
+  W.tgt.nameplate1 = "player"
+  now(4000); T.draw()
 
+  -- Colour by boolean fails (API error): neutral fallback, pcall error in the log.
   local oldPrint = print
   print = function() end
   T.slash("debug")
-  window:GetScript("OnUpdate")(window, 0.15)
   print = oldPrint
+  W.casts.nameplate1 = {kind = "cast", name = "Schattenblitz", start = 3900, finish = 6000, blocked = true}
+  fire("UNIT_SPELLCAST_START", "nameplate1")
+  rawset(row.castFill, "SetVertexColorFromBoolean", function() error("boom") end)
+  T.draw()
+  rawset(row.castFill, "SetVertexColorFromBoolean", nil)
+  check("SetVertexColorFromBoolean scheitert: neutral, kein Schild",
+    same3(row.castFill.tint, CC.neutral) and not row.castShield.visible)
+  T.draw()
+  fire("UNIT_SPELLCAST_INTERRUPTED", "nameplate1")
+  T.draw()
+  now(4600); T.draw()
+  window:GetScript("OnUpdate")(window, 0.15)
   local log = TankListDB.debugLog
-  local snapshots = table.concat(log.entries, "\n")
-  check("Debug: Rohwerte je Unit in dokumentierter Reihenfolge, geheim nur als Marker",
-    snapshots:find("nameplate1 listed=true state=channel events=true cast%[true%] channel%[true,secret,secret,secret,secret,secret,false,secret,secret,false,0,1%]")
-    and snapshots:find("target listed=false state=cast events=true cast%[true,secret,secret,secret,secret,secret,false,secret,secret,secret,1,0%]"))
+  local text = table.concat(log.entries, "\n")
+  check("Debug: Start, Ende und Anzeigezustand je Unit",
+    text:find("cast start nameplate1 kind=cast by=UNIT_SPELLCAST_START", 1, true)
+    and text:find("cast end nameplate1 kind=cast how=interrupted by=UNIT_SPELLCAST_INTERRUPTED", 1, true)
+    and text:find("cast show row=1 nameplate1 active kind=cast name=secret times=secret colour=boolean shield=boolean", 1, true)
+    and text:find("cast show row=1 nameplate1 fade how=interrupted", 1, true)
+    and text:find("cast show row=1 nameplate1 none", 1, true))
+  check("Debug: pcall-Fehler protokolliert, Flag nie als Wert",
+    text:find("cast colour by boolean failed", 1, true) and not text:find("notInterruptible=")
+    and not text:find("colour=boolean shield=boolean true") and not text:find("colour=blocked shield=on\n.-secret"))
+  W.casts.nameplate1 = {kind = "channel", name = "Arkane Salve", start = 1000, finish = 3000}
+  fire("UNIT_SPELLCAST_CHANNEL_START", "nameplate1")
+  window:GetScript("OnUpdate")(window, 0.15)
+  text = table.concat(log.entries, "\n")
+  check("Debug: Rohwerte in dokumentierter Reihenfolge, geheim nur als Marker",
+    text:find("nameplate1 listed=true state=channel cast%[true%] channel%[true,secret,secret,secret,secret,secret,false,secret,secret,false,0,1%]"))
   for _ = 1, 500 do fire("UNIT_SPELLCAST_START", "nameplate1") end
   check("Debug: begrenzter Ringpuffer, Event-Payload maskiert",
-    #log.entries == 400 and log.entries[1]:find("UNIT_SPELLCAST_START nameplate1 state=cast payload=nameplate1,secret,secret,1", 1, true))
+    #log.entries == 400 and text ~= "" and table.concat(log.entries, "\n"):find("UNIT_SPELLCAST_START nameplate1 state=cast payload=nameplate1,secret,secret,1", 1, true))
   print = function() end
   T.slash("debug off")
   fire("UNIT_SPELLCAST_START", "nameplate1")
@@ -581,10 +706,11 @@ if T.classify then
   UnitCastingInfo = function() error("restricted unit token") end
   fire("UNIT_SPELLCAST_START", "nameplate1")
   T.draw()
-  check("Gesperrter Unit-Token: übrige Zeile wird gezeichnet", not row.cast.visible and row.stage.visible)
+  check("Gesperrter Unit-Token: übrige Zeile wird gezeichnet", hidden(row) and row.stage.visible)
   UnitCastingInfo = realCast
   W.casts = nil
-  fire("UNIT_SPELLCAST_STOP", "nameplate1")
+  fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+  T.draw()
   GetTime = function() return 0 end
 
   for i = 2, 5 do
@@ -593,7 +719,7 @@ if T.classify then
     W.tgt[token] = "party1"
   end
   T.draw()
-  check("Fenster: wächst automatisch auf fünf Gegnerzeilen", T.panel:GetHeight() == h + 4 * 18)
+  check("Fenster: wächst automatisch auf fünf Gegnerzeilen", T.panel:GetHeight() == h + 4 * 20)
   print = function() end
   T.slash("lock")
   mouse("OnMouseDown")
@@ -604,7 +730,7 @@ if T.classify then
   T.slash("unlock")
   print = realPrint
   mouse("OnMouseDown")
-  sizeTo(400, h + 4 * 18)
+  sizeTo(400, h + 4 * 20)
   -- PLAYER_REGEN_DISABLED runs before the lockdown: stop sizing there, then combat starts.
   event("PLAYER_REGEN_DISABLED")
   combat = true
@@ -614,7 +740,7 @@ if T.classify then
   W.tgt.nameplate6 = "party1"
   local ok, err = pcall(T.draw)
   check("Fenster: Kampfnachzügler wächst nur im Hintergrund, keine geschützten Aufrufe",
-    ok and T.panel:GetHeight() == h + 5 * 18 and window:GetHeight() == h + 4 * 18 or print(err))
+    ok and T.panel:GetHeight() == h + 5 * 20 and window:GetHeight() == h + 4 * 20 or print(err))
   mouse("OnMouseDown")
   check("Fenster: im Kampf kein StartSizing", not window.sizing)
   combat = false
