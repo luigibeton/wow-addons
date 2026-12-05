@@ -26,13 +26,15 @@ code() { python3 -c "import secrets; a='0123456789ABCDEFGHJKMNPQRSTVWXYZ'; s=''.
 CODE=$(code)   # throwaway, only for this run
 OTHER=$(code)  # valid, never allowed
 READ="e2e-read-token-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+ADMIN="e2e-admin-token-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
 freeport() { python3 -c "import socket; s=socket.socket(); s.bind(('127.0.0.1',0)); print(s.getsockname()[1])"; }
 WPORT=$(freeport); PA=$(freeport); PB=$(freeport)
-node feedback/tools/local-server.mjs $WPORT "$CODE" "$READ" >"$TMP/worker.log" 2>&1 &
+node feedback/tools/local-server.mjs $WPORT "$CODE" "$READ" "$ADMIN" >"$TMP/worker.log" 2>&1 &
 PIDS+=($!); disown
 for _ in $(seq 1 30); do curl -m 2 -sf "http://127.0.0.1:$WPORT/health" >/dev/null && break; sleep 0.3; done
 curl -m 2 -sf "http://127.0.0.1:$WPORT/health" >/dev/null || { cat "$TMP/worker.log"; echo "worker did not start"; exit 1; }
-admin() { curl -m 20 -sf -H "Authorization: Bearer $READ" "http://127.0.0.1:$WPORT/v1/admin/$1"; }
+admin() { curl -m 20 -sf -H "Authorization: Bearer $ADMIN" "http://127.0.0.1:$WPORT/v1/admin/$1"; }   # raw: owner only
+reader() { curl -m 20 -s -o "$TMP/reader.out" -w '%{http_code}' -H "Authorization: Bearer $READ" "http://127.0.0.1:$WPORT/v1/admin/$1"; }
 reports() { admin feedback | field 'len(s["items"])'; }
 
 (cd app && go build -o "$TMP/gsc" .)
@@ -96,6 +98,10 @@ dbg=$(field 's["attachments"][2]["text"]' <<<"$rep")
 grep -q $'100.000 debug on\n101.500 target Kobold castInfo=secret,secret,nil\n105.250 UNIT_SPELLCAST_START' <<<"$dbg" \
   && ok "/tl debug-Mitschnitt lesbar, älteste zuerst" || bad "Mitschnitt: $dbg"
 grep -q "$CODE" <<<"$rep" && bad "Gruppencode in der Meldung" || ok "kein Gruppencode in der Meldung"
+[ "$(reader "feedback/$id")" = 403 ] && ok "Rohabruf mit READ_TOKEN: 403" || bad "Rohabruf mit READ_TOKEN möglich"
+[ "$(reader "quarantine/$id")" = 200 ] && q=$(cat "$TMP/reader.out") || q=""
+[ "$(field '(s["status"], s["anhaenge"]["tanklist_debug"][0]["spellcast"].get("UNIT_SPELLCAST_START", 0) > 0, "Gegnerzauber" in json.dumps(s))' <<<"$q" 2>/dev/null)" = "('wartet', True, False)" ] \
+  && ok "Quarantäne-Sicht mit READ_TOKEN: ohne Rohtext, Debug-Zähler da (lokal ohne KI: wartet)" || bad "Quarantäne-Sicht: $q"
 admin "feedback/$id/shot" | cmp -s - <(base64 -d <<<"$PNG" 2>/dev/null || base64 -D <<<"$PNG") && ok "Screenshot unverändert" || bad "Screenshot"
 grep -q "Gegnerzauber fehlt" "$TMP/a.log" && bad "Inhalt im Launcher-Log" || ok "Log ohne Inhalt"
 vt=$(field '[i["text"] for i in s["items"] if i["id"]=="versions"][0]' <<<"$pv")

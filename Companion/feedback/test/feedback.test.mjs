@@ -40,8 +40,8 @@ const report = (over = {}) => ({
   attachments: [{ name: "tanklist-debug-konto1.txt", text: "12.345 debug on\n12.400 UNIT_SPELLCAST_START nameplate1" }],
   ...over,
 });
-// admin: reading with READ_TOKEN, allow/block with ADMIN_TOKEN (or the token given).
-const admin = (path, method = "GET", body, token = path.startsWith("/v1/admin/feedback") ? TOKEN : ADMIN) => new Request("https://x" + path, {
+// admin: the quarantine view with READ_TOKEN, raw reports, allow and block with ADMIN_TOKEN (or the token given).
+const admin = (path, method = "GET", body, token = path.startsWith("/v1/admin/quarantine") ? TOKEN : ADMIN) => new Request("https://x" + path, {
   method, body: body && JSON.stringify(body), headers: { authorization: "Bearer " + token },
 });
 
@@ -160,16 +160,16 @@ test("changing the code: allow the new group, remove the old one", async () => {
   assert.equal((await handle(await signed(CODE, "/v1/hello"), env, NOW)).status, 403);
 });
 
-test("reading needs the read token", async () => {
+test("reading the quarantine view needs the read token", async () => {
   const env = await setup();
-  const r = (auth) => new Request("https://x/v1/admin/feedback", { headers: auth ? { authorization: auth } : {} });
+  const r = (auth) => new Request("https://x/v1/admin/quarantine", { headers: auth ? { authorization: auth } : {} });
   assert.equal((await handle(r(), env, NOW)).status, 403);
   assert.equal((await handle(r("Bearer wrong-token-0123456789"), env, NOW)).status, 403);
   assert.equal((await handle(r("Bearer " + TOKEN), env, NOW)).status, 200);
   assert.equal((await handle(r("Bearer "), { FEEDBACK: memKV() }, NOW)).status, 403, "no READ_TOKEN set: closed");
 });
 
-test("roles: READ_TOKEN only reads, ADMIN_TOKEN only allows and blocks", async () => {
+test("roles: READ_TOKEN only reads the quarantine view, ADMIN_TOKEN reads raw reports, allows and blocks", async () => {
   const env = await setup();
   const g = await deriveFeedback(OTHER);
   const allow = (tok) => admin("/v1/admin/allow", "POST", { group: g.group, key: g.key }, tok);
@@ -193,8 +193,10 @@ test("roles: READ_TOKEN only reads, ADMIN_TOKEN only allows and blocks", async (
   assert.equal((await handle(unblock(ADMIN), env, NOW)).status, 200);
   assert.equal(env.FEEDBACK.m.has("block:d:" + DEV), false);
   assert.equal((await handle(remove(ADMIN), env, NOW)).status, 200);
-  assert.equal((await handle(admin("/v1/admin/feedback", "GET", undefined, ADMIN), env, NOW)).status, 403, "admin token does not read");
-  assert.equal((await handle(admin("/v1/admin/feedback", "GET", undefined, TOKEN), env, NOW)).status, 200);
+  assert.equal((await handle(admin("/v1/admin/feedback", "GET", undefined, ADMIN), env, NOW)).status, 200, "admin token reads raw");
+  assert.equal((await handle(admin("/v1/admin/feedback", "GET", undefined, TOKEN), env, NOW)).status, 403, "read token never reads raw");
+  assert.equal((await handle(admin("/v1/admin/quarantine", "GET", undefined, TOKEN), env, NOW)).status, 200);
+  assert.equal((await handle(admin("/v1/admin/quarantine", "GET", undefined, ADMIN), env, NOW)).status, 403, "admin token has no quarantine role");
 });
 
 test("without ADMIN_TOKEN (or with ADMIN_TOKEN = READ_TOKEN) nobody can allow or block", async () => {
@@ -209,7 +211,8 @@ test("without ADMIN_TOKEN (or with ADMIN_TOKEN = READ_TOKEN) nobody can allow or
   }
   // READ_TOKEN = ADMIN_TOKEN also closes reading: one secret must never hold both roles
   const same = { ...(await setup()), ADMIN_TOKEN: TOKEN };
-  assert.equal((await handle(admin("/v1/admin/feedback"), same, NOW)).status, 403);
+  assert.equal((await handle(admin("/v1/admin/quarantine"), same, NOW)).status, 403);
+  assert.equal((await handle(admin("/v1/admin/feedback", "GET", undefined, TOKEN), same, NOW)).status, 403);
 });
 
 test("validation of group members' reports", async () => {

@@ -925,11 +925,16 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
 als JSON in KV `f:<Nummer>`, Bild als Bytes in `s:<Nummer>`, ein Jahr TTL; Nummer
 `FB-XXXX-XXXX-XXXX-XXXX` mit 80 Zufallsbits, vom Worker nur vergeben, wenn `f:<Nummer>` frei ist
 (nie überschrieben, auch nicht von einer anderen Gruppe); Nonces, Zähler und
-`rid` im Durable Object `Guard` (SQLite, Migration `v1` in `wrangler.toml`). Lesen nur über
-`GET /v1/admin/feedback…` mit `Authorization: Bearer <READ_TOKEN>`; Zulassen, Entfernen und
-Sperren nur mit `ADMIN_TOKEN` (zwei Worker-Secrets, vom Owner gesetzt; der Kundendienst-Bot, der
-fremde Texte liest, hält nur den Lese-Token; gleiche Werte schließen beide Rollen).
-Keine KI, keine Verarbeitung der Inhalte.
+`rid` im Durable Object `Guard` (SQLite, Migration `v1` in `wrangler.toml`). Der Empfang ist frei
+von KI und verarbeitet nichts. Zwei Worker-Secrets, vom Owner gesetzt, gleiche Werte schließen
+beide Rollen: `READ_TOKEN` (Kundendienst-Bot) liest nur die **Quarantäne-Sicht**
+(`GET /v1/admin/quarantine…`): geschwärzt, von einem Workers-AI-Modell ohne Werkzeuge in ein
+festes JSON-Schema eingeordnet, Anhänge nur maschinell ausgewertet (`versions.txt` mit Feld
+`hinterher`, TankList-Debug als Zähler). Sie entsteht beim ersten Abruf und liegt danach in KV
+`q:<Nummer>`; höchstens 100 Modellaufrufe am Tag, darüber `wartet`. Rohtext, Anhänge und Bild
+(`GET /v1/admin/feedback…`) sowie Zulassen, Entfernen und Sperren nur mit `ADMIN_TOKEN`.
+Einzelheiten: [Companion/feedback/README.md](../Companion/feedback/README.md), Abschnitt
+„Quarantäne“.
 
 **Tests:** `feedback_test.go` (Testvektor, Filter, Debug-Log-Reihenfolge, nur unsere Dateien, kein
 Kontoname/Pfad/Code, ohne Klick nichts gesendet, kein Doppelversand, kein Knopf für fremde oder

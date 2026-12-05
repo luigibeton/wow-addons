@@ -16,7 +16,7 @@ export function memKV() {
       return type === "json" ? JSON.parse(v) : v;
     },
     getWithMetadata: async (k) => { await tick(); return m.has(k) ? { value: m.get(k).v, metadata: m.get(k).meta } : null; },
-    put: async (k, v, o = {}) => { await tick(); m.set(k, { v, meta: o.metadata }); },
+    put: async (k, v, o = {}) => { await tick(); m.set(k, { v, meta: o.metadata, ttl: o.expirationTtl }); },
     delete: async (k) => { await tick(); m.delete(k); },
     list: async ({ prefix }) => ({ keys: [...m.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name, metadata: m.get(name).meta })), list_complete: true }),
   };
@@ -41,7 +41,8 @@ export function memGuard() {
     get: (name) => ({
       fetch: async (url, init) => {
         await tick();
-        return new Response(JSON.stringify(object(name).admit(JSON.parse(init.body))));
+        const args = JSON.parse(init.body);
+        return new Response(JSON.stringify(new URL(url).pathname === "/count" ? object(name).count(args) : object(name).admit(args)));
       },
     }),
   };

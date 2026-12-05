@@ -15,16 +15,23 @@
 //
 //   POST /v1/hello      signed, empty body   -> 204 (group allowed, not blocked) | 403
 //   POST /v1/feedback   signed, JSON report  -> {id: "FB-XXXX-XXXX-XXXX-XXXX"}
-// Owner only (Authorization: Bearer <token>, Worker secrets): GET with READ_TOKEN, the rest with ADMIN_TOKEN:
+// Authorization: Bearer <token>, two Worker secrets with separate rights.
+// READ_TOKEN (support bot, reads strangers' texts) gets only the quarantine view, see src/quarantine.js:
+//   GET    /v1/admin/quarantine[?cursor=]     -> {items: [{id, t, kind, probe}], cursor}
+//   GET    /v1/admin/quarantine/<id>          -> redacted, classified JSON (cached in KV "q:<id>")
+// ADMIN_TOKEN (owner only) gets the raw reports and manages groups:
 //   GET    /v1/admin/feedback[?cursor=]       -> {items: [{id, t, kind, addon}], cursor}
-//   GET    /v1/admin/feedback/<id>            -> the stored report
+//   GET    /v1/admin/feedback/<id>            -> the stored report (raw text and attachments)
 //   GET    /v1/admin/feedback/<id>/shot       -> the screenshot bytes
-//   POST   /v1/admin/allow  {group, key, note} -> allow a group
+//   POST   /v1/admin/allow  {group, key, note, probe} -> allow a group (probe: the daily probe group)
 //   DELETE /v1/admin/allow/<group>            -> remove a group
 //   POST   /v1/admin/block  {kind: "group"|"device", id, on} -> block / unblock
 //
-// No AI, no processing: reports are stored as data. Text and attachments live in KV
-// ("f:<id>"), the screenshot as bytes in KV ("s:<id>").
+// Receiving uses no AI and does no processing: reports are stored as data. Text and attachments
+// live in KV ("f:<id>"), the screenshot as bytes in KV ("s:<id>"). The quarantine view is made
+// when it is first read and cached ("q:<id>"). Reports of the probe group live one day.
+
+import { view as quarantineView, QUARANTINE } from "./quarantine.js";
 
 export const LIMITS = {
   maxBody: 12 * 1024 * 1024,       // bytes of one request (same as fbMaxBody in the launcher)
@@ -132,7 +139,7 @@ async function authenticate(request, env, path, nowMs, maxBody) {
   const text = canonical(path, group, device, time, nonce, await sha256hex(body));
   const ok = await crypto.subtle.verify("HMAC", await hmacKey(allow.key), unhex(sig), enc.encode(text));
   if (!ok) return null;
-  return { group, device, nonce, body };
+  return { group, device, nonce, body, probe: allow.probe === true };
 }
 
 // ---------------------------------------------------------------------------------------
@@ -162,6 +169,15 @@ export class GuardCore {
     if (rid) s.set("rid:" + rid, id, now + LIMITS.ridTtl);
     return { ok: true, id, dup: false };
   }
+  // count: {now, key, limit} -> {ok}. One step of a daily counter (quarantine model calls).
+  count({ now, key, limit }) {
+    const s = this.s;
+    s.sweep(now);
+    const n = Number(s.get("c:" + key)) || 0;
+    if (n >= limit) return { ok: false };
+    s.set("c:" + key, String(n + 1), now + 2 * 86400);
+    return { ok: true };
+  }
 }
 
 export class Guard {
@@ -175,8 +191,22 @@ export class Guard {
     });
   }
   async fetch(request) {
-    return new Response(JSON.stringify(this.core.admit(await request.json())), { headers: { "content-type": "application/json" } });
+    const args = await request.json();
+    const r = new URL(request.url).pathname === "/count" ? this.core.count(args) : this.core.admit(args);
+    return new Response(JSON.stringify(r), { headers: { "content-type": "application/json" } });
   }
+}
+
+// countClassify: the daily limit of model calls, one counter in the Guard object "quarantine"
+// (group objects are named by 32 hex digits, so the names never meet). The probe group has its
+// own counter and never uses up the limit of real groups.
+async function countClassify(env, probe, nowMs) {
+  const per = Number(env.CLASSIFY_PER_DAY);
+  const limit = probe ? QUARANTINE.probePerDay : (Number.isFinite(per) && per >= 0 ? per : QUARANTINE.perDay);
+  const day = new Date(nowMs).toISOString().slice(0, 10);
+  const stub = env.GUARD.get(env.GUARD.idFromName("quarantine"));
+  const r = await stub.fetch("https://guard/count", { method: "POST", body: JSON.stringify({ now: Math.floor(nowMs / 1000), key: (probe ? "probe:" : "") + day, limit }) });
+  return (await r.json()).ok === true;
 }
 
 async function admit(env, group, args) {
@@ -265,18 +295,22 @@ async function receive(request, env, nowMs) {
     if (old !== null) return old.group === auth.group ? json(200, { id }) : json(503, { error: "retry" });
   }
   const rec = { id, t, group: auth.group, device: auth.device, ...v.report };
+  // Reports of the probe group (daily guard probe) clean themselves up after a day.
+  const ttl = auth.probe ? QUARANTINE.probeTtl : LIMITS.ttlSeconds;
+  if (auth.probe) rec.probe = true;
   if (v.shot) {
     rec.shot = { name: v.shot.name, type: v.shot.type, size: v.shot.bytes.length };
-    await env.FEEDBACK.put("s:" + id, v.shot.bytes, { expirationTtl: LIMITS.ttlSeconds, metadata: { type: v.shot.type } });
+    await env.FEEDBACK.put("s:" + id, v.shot.bytes, { expirationTtl: ttl, metadata: { type: v.shot.type } });
   }
   await env.FEEDBACK.put("f:" + id, JSON.stringify(rec), {
-    expirationTtl: LIMITS.ttlSeconds, metadata: { t, kind: rec.kind, addon: rec.addon },
+    expirationTtl: ttl, metadata: { t, kind: rec.kind, addon: rec.addon, ...(auth.probe ? { probe: true } : {}) },
   });
   return json(200, { id });
 }
 
-// Two roles, two Worker secrets: READ_TOKEN only reads reports (GET /v1/admin/feedback…, e.g.
-// for a support bot that reads strangers' texts); ADMIN_TOKEN only allows, removes and blocks.
+// Two roles, two Worker secrets: READ_TOKEN only reads the quarantine view (GET
+// /v1/admin/quarantine…, for the support bot); ADMIN_TOKEN reads raw reports, allows, removes and
+// blocks. A raw read with READ_TOKEN gets the bare 403.
 // A secret that is missing, shorter than 16 characters or equal to the other one closes its role.
 async function holds(request, env, role) {
   const auth = request.headers.get("authorization") || "";
@@ -286,10 +320,32 @@ async function holds(request, env, role) {
   return sameSecret(auth.slice(7), tok);
 }
 
-async function admin(request, env, parts, url) {
-  const role = parts[2] === "feedback" ? "read" : "admin";
+async function admin(request, env, parts, url, nowMs) {
+  const role = parts[2] === "quarantine" ? "read" : "admin";
   if (!(await holds(request, env, role))) return reject();
   const kv = env.FEEDBACK, m = request.method;
+  if (parts[2] === "quarantine") {
+    if (m !== "GET") return json(405, { error: "method" });
+    if (parts.length === 3) {
+      const res = await kv.list({ prefix: "f:", cursor: url.searchParams.get("cursor") || undefined, limit: 1000 });
+      // Only fixed values from the metadata: the sender's free "addon" field stays out.
+      const items = res.keys.map((k) => {
+        const md = k.metadata || {};
+        return { id: k.name.slice(2), t: Number.isInteger(md.t) ? md.t : null, kind: KINDS.has(md.kind) ? md.kind : null, probe: md.probe === true };
+      }).sort((a, b) => (b.t || 0) - (a.t || 0));
+      return json(200, { items, cursor: res.list_complete ? null : res.cursor });
+    }
+    const id = parts[3];
+    if (parts.length !== 4 || !ID.test(id)) return json(404, { error: "not found" });
+    const cached = await kv.get("q:" + id);
+    if (cached) return new Response(cached, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    const rec = await kv.get("f:" + id, "json");
+    if (!rec) return json(404, { error: "not found" });
+    const { view, cache } = await quarantineView(env, rec, () => countClassify(env, rec.probe === true, nowMs));
+    const body = JSON.stringify(view);
+    if (cache) await kv.put("q:" + id, body, { expirationTtl: rec.probe === true ? QUARANTINE.probeTtl : LIMITS.ttlSeconds });
+    return new Response(body, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  }
   if (parts[2] === "feedback") {
     if (m !== "GET") return json(405, { error: "method" });
     if (parts.length === 3) {
@@ -314,7 +370,7 @@ async function admin(request, env, parts, url) {
     if (m === "POST" && parts.length === 3) {
       let b; try { b = await request.json(); } catch { return json(400, { error: "bad json" }); }
       if (!HEX32.test(b.group || "") || !HEX64.test(b.key || "")) return json(400, { error: "bad" });
-      await kv.put("allow:" + b.group, JSON.stringify({ key: b.key, note: String(b.note || "").slice(0, 80) }));
+      await kv.put("allow:" + b.group, JSON.stringify({ key: b.key, note: String(b.note || "").slice(0, 80), ...(b.probe === true ? { probe: true } : {}) }));
       return json(200, { ok: true });
     }
     if (m === "DELETE" && parts.length === 4 && HEX32.test(parts[3])) {
@@ -338,7 +394,7 @@ export async function handle(request, env, nowMs = Date.now()) {
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts.length === 1 && parts[0] === "health") return json(200, { ok: true });
   if (parts[0] !== "v1") return reject();
-  if (parts[1] === "admin") return admin(request, env, parts, url);
+  if (parts[1] === "admin") return admin(request, env, parts, url, nowMs);
   if (request.method !== "POST" || parts.length !== 2) return reject();
   if (parts[1] === "hello") {
     return (await authenticate(request, env, "/v1/hello", nowMs, LIMITS.maxHello)) ? new Response(null, { status: 204 }) : reject();
