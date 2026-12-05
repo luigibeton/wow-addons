@@ -15,11 +15,16 @@
 local FILES = {"Locales.lua", "Engine.lua", "Net.lua", "Lobby.lua", "Game.lua", "UI.lua", "Main.lua"}
 local HANDS = tonumber(arg and arg[1]) or 1000
 local SEED = tonumber(arg and arg[2]) or 1
-local VERBOSE = arg and (arg[3] == "-v" or arg[3] == "-t")
-local TRACE = arg and arg[3] == "-t"
+local VERBOSE = arg and (arg[3] == "-v" or arg[3] == "-t" or arg[3] == "-w")
+local TRACE = arg and (arg[3] == "-t" or arg[3] == "-w")
+local ONLY_WEALTH = arg and arg[3] == "-w"   -- trace only the chips of everybody (fast)
 local TRACE_UNTIL = tonumber(arg and arg[4]) or math.huge
 local clockRef = {}
-local function trace(...) if TRACE and (clockRef.now or 0) <= TRACE_UNTIL then print(("%8.1f "):format(clockRef.now or 0) .. string.format(...)) end end
+local function trace(fmt, ...)
+  if not TRACE or (clockRef.now or 0) > TRACE_UNTIL then return end
+  if ONLY_WEALTH and not fmt:find("^WEALTH") and not fmt:find("OPENS") then return end
+  print(("%8.1f "):format(clockRef.now or 0) .. string.format(fmt, ...))
+end
 
 -- Own random generator (Park-Miller), independent of the addon's math.random.
 local rs = SEED % 2147483646 + 1

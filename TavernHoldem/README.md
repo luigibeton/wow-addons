@@ -67,8 +67,9 @@ Wer aufsteht, passt; wer dabei all-in ist, spielt die Hand bis zum Showdown mit 
   Bis zur ersten Hand nimmt der neue Dealer den neuesten Stand, den ihm ein Spieler schickt (`U`).
   War der Client selbst eingefroren (Ladebildschirm), fragt er erst nach, bevor er übernimmt.
   Nach `/reload` oder Verbindungsabbruch setzt sich der Spieler von selbst wieder hin (gespeichert in
-  `TavernHoldemDB.seat`). Aufstehen: `L` wird wiederholt, bis der Dealer mit `K` den Endstand nennt;
-  der gilt auch beim Wiederhinsetzen unter demselben Dealer.
+  `TavernHoldemDB.seat`). Aufstehen: `L` wird wiederholt (auch nach einem Reload), bis der Dealer mit
+  `K` den Endstand nennt. Diese Stände stehen im Hauptbuch des Tisches, das in `T`, `M` und `U` mit
+  dem Tisch von Dealer zu Dealer wandert: wer zurückkommt, setzt sich mit dem Stand des Tisches hin.
 - **Ein Dealer je Tisch**: jede Übergabe und Übernahme zählt die Epoche des Tisches hoch; Dealer-
   Nachrichten tragen sie. Von zwei Dealern eines Tisches gewinnt die höhere Epoche (gleich: der
   kleinere Name), der andere weicht und setzt sich an dessen Tisch. Ein Dealer meldet sich alle 30 s

@@ -175,7 +175,7 @@ end
 local function myLegal()
   local g = G()
   local snap = g.snap
-  local i = ns.Game.SeatIndex(ns.me)
+  local i = ns.Game.ViewIndex(ns.me)
   if not snap or not i or snap.toAct ~= i or snap.phase == "idle" or g.waiting then return nil end
   local s = snap.seats[i]
   local toCall = math.max(0, snap.curBet - s.bet)
@@ -395,8 +395,9 @@ local STATUS = {f = "ST_FOLD", A = "ST_ALLIN", o = "ST_OUT", w = "ST_AWAY", x = 
 
 local function lastActionText(g)
   local l = g.last
-  if not l or not g.roster[l.seat] then return nil end
-  local who = ns.Net.Short(g.roster[l.seat])
+  local roster = ns.Game.ViewRoster()
+  if not l or not roster[l.seat] then return nil end
+  local who = ns.Net.Short(roster[l.seat])
   if l.action == "fold" then return L.LAST_FOLD:format(who)
   elseif l.action == "check" then return L.LAST_CHECK:format(who)
   elseif l.action == "call" then return L.LAST_CALL:format(who)
@@ -458,7 +459,7 @@ function UI.Refresh()
   if not frame or not frame:IsShown() then return end
   local g, Game = G(), ns.Game
   local snap = g.tid and g.snap
-  local roster = g.roster or {}
+  local roster = Game.ViewRoster()
   bInvite:SetShown(Game.IsHost())
   if not g.tid then
     hideTable()
@@ -501,7 +502,7 @@ function UI.Refresh()
   end
   lastText:SetText(snap.phase ~= "idle" and (lastActionText(g) or "") or "")
   -- Seats
-  local me = Game.SeatIndex(ns.me)
+  local me = Game.ViewIndex(ns.me)
   local n = #roster
   for i, s in ipairs(seats) do
     local name, st = roster[i], snap.seats[i]
@@ -620,7 +621,7 @@ local function play(sound, channel)
 end
 
 local function myTurn(snap)
-  local i = ns.Game.SeatIndex(ns.me)
+  local i = ns.Game.ViewIndex(ns.me)
   return snap and i and snap.phase ~= "idle" and snap.toAct == i
 end
 

@@ -1,3 +1,13 @@
+# Tavern Hold'em 0.3.3
+
+Nachtrag zur Prüfung (seltene Fälle aus 10.000-Hände-Läufen):
+- Stand auf, kurz bevor der neue Tischstand ankam: Es wurden die Chips eines anderen Spielers gespeichert (die Sitzliste war schon neu, der Stand noch alt). Auch Anzeige, Knöpfe und Statuszeile lesen jetzt immer die Sitzliste, die zum gezeigten Stand gehört.
+- Aufstehen und sofort `/reload`: die Bestätigung des Dealers ging verloren, gespeichert blieb ein alter Stand. Das offene Aufstehen übersteht jetzt den Reload.
+- Wer zu einem Tisch zurückkommt, setzt sich mit dem Stand hin, den der Tisch für ihn kennt (ein Hauptbuch, das mit dem Tisch von Dealer zu Dealer wandert), nie mit einem eigenen gespeicherten Wert.
+- Nach einer Übernahme gelten Erstattungen der nichtigen Hand erst, wenn der neue Dealer den neuesten Stand hat.
+- Stand der Dealer mitten in der Hand auf, begann die Zugzeit des Spielers am Zug neu.
+- Follow-up to the audit: a player who stood up right before the new seat list's state arrived saved another player's chips; standing up and reloading at once lost the dealer's confirmation; a returning player now sits down with the chips the table knows (a ledger that travels with the table), never with his own saved number; refunds after a takeover wait for the final state; the dealer standing up no longer restarts the turn timer.
+
 # Tavern Hold'em 0.3.2
 
 Prüfung mit einer Fuzz-Simulation (10.000 Hände, 2 bis 8 Spieler, schlechtes Netz, Ausfälle); 14 Fehler behoben:

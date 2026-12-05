@@ -81,6 +81,9 @@ den Zustandsautomaten, das Netzprotokoll, die Sicherheit und die Knöpfe; dazu `
 | 12 | Eine alte Aktion wirkt in einer späteren Setzrunde | `A` trug nur die Handnummer | Nummer der Entscheidung in `S` und `A`, Abweichung wird verworfen | regress 9 |
 | 13 | Nach einer Übernahme hat ein Spieler die Chips eines anderen | Übernahme kombinierte den letzten Stand mit einer neueren Sitzliste | Sitzliste wird mit dem Stand gespeichert; neuer Dealer nimmt bis zur ersten Hand den neuesten Stand der Spieler (`U`) | regress 11 |
 | 14 | „All-in“ machte still „Mitgehen“; Rebuy mit Chips im Pot meldete Erfolg | UI-Knopf und Rebuy prüften zu wenig | All-in nur bei erlaubtem Erhöhen; Rebuy erst nach der Hand | regress 12, 14 |
+| 15 (0.3.3) | Wer kurz vor dem neuen Stand aufstand, hatte danach die Chips eines anderen | Sitzliste (`T`) schon neu, Stand (`S`) noch alt: Aufstehen, Rebuy, Statuszeile, UI und Knöpfe lasen den alten Stand mit der neuen Platznummer | `Game.ViewRoster`/`ViewIndex`: immer die Sitzliste zum gezeigten Stand | regress 15 |
+| 16 (0.3.3) | Aufstehen und sofort `/reload`: alter Stand gespeichert | die Erwartung der Bestätigung `K` ging mit dem Reload verloren | offenes Aufstehen in `TavernHoldemDB.leaving` | fuzz |
+| 17 (0.3.3) | Rückkehrer an den Tisch brachten einen Stand mit, den der Tisch nicht kannte | die Merkliste der Aufgestandenen gehörte dem einzelnen Dealer und ging bei Übergabe/Übernahme verloren | Hauptbuch des Tisches in `T`, `M`, `U`; Rückkehrer sitzen mit dessen Stand; Erstattungen erst nach der Sammelphase | fuzz |
 
 Außerdem: Teilnachrichten mit verlorenem Stück werden nach 30 s verworfen (Ids wiederholen sich nach
 999); bei Drosselung ersetzt ein neuer Tischstand den noch nicht gesendeten alten (die Warteschlange
@@ -120,24 +123,25 @@ Ergebnis: siehe 3.4. CI: 1000 Hände mit Seed 1 bei jedem Push und vor jedem Rel
   ist der Tisch mit 1 Nachricht/s spürbar träge: gemeinsam in eine Gruppe gehen hilft), Verhalten
   während Ladebildschirmen, Lockdown in Instanzen, die Offline-Systemmeldung, Texturen und Töne.
 
-### 3.4 Ergebnis der Fuzz-Runden (Stand des Commits)
+### 3.4 Ergebnis der Fuzz-Runden (Stand 0.3.3)
 
-| Lauf | Hände | Verletzungen | Davon offen |
-| --- | --- | --- | --- |
-| Seeds 1, 2, 3, 4 (CI-Form) | je 1000 | 0 | – |
-| Seed 2 | 10.000 | 0 | – |
-| Seed 1 | 10.000 | 3 × Chip-Summe (−980, −1010, −13.518) | ja |
-| Seed 3 | 10.000 | 1 × Chip-Summe (−2760) | ja |
+| Lauf | Hände | Verletzungen |
+| --- | --- | --- |
+| Seeds 1 bis 6 (CI-Form) | je 1000 | 0 |
+| Seed 1 | 10.000 | 0 |
+| Seed 3 | 10.000 | 0 |
+| Seed 2 | 10.000 | 1 Vorfall in Segment 33: eine Hand stand 75 s, danach zeigten 5 Spieler kurz eine andere Sitzzahl (offen, `luajit tests/test_fuzz.lua 10000 2`) |
 
-Je 10.000-Hände-Lauf: rund 80.000 Aktionen, 1.000.000 Nachrichten, davon 100.000 verloren,
-20.000 doppelt, 100.000–200.000 gedrosselt; 5000–6000 Disconnects (1100–1200 davon der Dealer),
-3000–3800 Reloads, 900–1000 Übergaben, 4000–5000 Rebuys, 600 Ruhepunkte. Keine Lua-Fehler, keine
-hängende Hand, nie zwei Dealer nach der Ruhephase, nie ein Geister-Sitz, Knöpfe immer regelkonform,
-Hole-Cards nie an Fremde.
+Je 10.000-Hände-Lauf: rund 76.000 Aktionen, 1.000.000 Nachrichten, davon über 100.000 verloren,
+20.000 doppelt, 100.000–200.000 gedrosselt; 5500–6400 Disconnects (1100–1300 davon der Dealer),
+3300–3800 Reloads, 960–1000 Übergaben, 4100–4200 Rebuys, über 600 Ruhepunkte. Keine Lua-Fehler,
+Knöpfe immer regelkonform, Hole-Cards nie an Fremde, ohne verlorenen Dealer stimmt die Summe aller
+Chips an jedem Ruhepunkt.
 
-Offen:
-- Die vier Abweichungen oben entstehen nach Dealer-Übergaben (ohne Übernahme) unter Dauerbeschuss mit
-  Ausfällen; sie sind reproduzierbar (`luajit tests/test_fuzz.lua 10000 1 -t 33760`, erste Abweichung
-  vor t = 33141), aber noch nicht eingegrenzt.
-- Nach einem verlorenen Dealer (Übernahme oder ganz verlorener Tisch) weichen an rund einem Viertel
-  der Ruhepunkte gespeicherte Stände ab (die nichtige Hand, siehe 3.3); der Fuzz zählt das getrennt.
+Nach einem verlorenen Dealer (Übernahme oder ganz verlorener Tisch) weichen an etwa 18 % der
+Ruhepunkte gespeicherte Stände ab (0.3.2: 25 %). Meist ist es ein Rebuy, den der verschwundene Dealer
+gebucht, aber nicht mehr verteilt hatte (−1000: der Spieler hat 0 und kauft neu ein). Sonst ist es
+das Ergebnis einer Hand, das nur ein Teil der Spieler noch gesehen hat, bevor der Tisch ganz verloren
+ging. Ohne feste Instanz ist eine Einigung über ein verlustbehaftetes Netz grundsätzlich nicht
+erreichbar. Der Tisch, der weiterläuft, ist in sich immer konsistent, und Rückkehrer sitzen mit
+dessen Stand.

@@ -459,5 +459,22 @@ do
   end
 end
 
+-------------------------------------------------------------------------------------------
+-- 15. New seat list, its state not there yet: whoever stands up saves his own chips (before: the
+--     chips at his new seat number in the old state - another player's).
+-------------------------------------------------------------------------------------------
+do
+  local A, B, C, D = unpack(world(4))
+  local _, cs = A.ns.Engine.SeatOf(T(A), C.full)
+  cs.chips = 777
+  A.ns.Game.SendState(); run(3)
+  filter = function(m) if m.to == D.full and (kind(m) == "S" or kind(m) == "K") then return "drop" end end
+  B.ns.Game.Leave(); run(3)                   -- Dora gets the new seat list (Bert gone), no state
+  check("Dora has the new seat list, the old state", #G(D).roster == 3 and #G(D).snap.seats == 4)
+  D.ns.Game.Leave(); run(3)
+  filter = nil
+  check("leaving with a new seat list saves my own chips", D.db.chips[D.full] == 1000, D.db.chips[D.full])
+end
+
 print(("regress: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

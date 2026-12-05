@@ -4,12 +4,12 @@
 --
 -- Dealer -> players                              Player -> dealer
 --   I tid sb bb            invitation (whisper)    J tid chips              join (repeated until seated)
---   T tid seq rv names ep  seat list               A tid hand action amt n  action (n = decision number)
+--   T tid seq rv names ep ledger  seat list (+ chips of who stood up)  A tid hand action amt n  action (n = decision number)
 --   S tid seq rv snapshot timeLeft last dealIn ep n turnTime   L tid       leave
 --   D tid hand cards       hole cards (whisper)    R tid                    resend seat list + state (+ cards, result)
 --   W tid hand reveals results board               B tid                    rebuy (at 0 chips)
 --   E tid code             error (whisper)         Y tid                    back from "away"
---   C tid                  table closed            U tid ep seq names snap  my last state (to a new dealer)
+--   C tid                  table closed            U tid ep seq names snap ledger  my last state (to a new dealer)
 --   K tid chips            your chips after leaving (answer to L; L is repeated until K comes)
 --   N tid dealer ep        who the dealer is; M (whisper to the new dealer) carries the table
 -- seq orders the dealer's messages, rv is the version of the seat list the snapshot uses.
@@ -33,20 +33,37 @@ Game.JOIN_GIVEUP = 30        -- ... for 30 s
 
 local G = {}                 -- the table I am at (empty: none)
 ns.G = G
--- Chips of players who stood up from a table I dealt (tid -> name -> chips). It outlives my time
--- as the dealer: a late L is still answered (K), and a player who comes back sits down with it.
--- An entry is {chips, epoch}; a player sits down with it only under the same dealer (epoch):
--- under a later one his chips may have changed at another dealer's table.
+-- The table's ledger (G.ledger, name -> chips): the chips of everyone who sat at this table and
+-- stood up (or was the dealer who vanished). It travels with the table - in the seat list (T) to
+-- every player, in M to a new dealer, in U and the takeover state - so whoever deals knows it. A
+-- player who comes back to the table sits down with the ledger's chips, never with his own saved
+-- number (which may hold a hand that is void here): no chips out of nothing.
+-- Game.left (tid -> name -> chips) is my own copy as a dealer, to answer a late L after I gave
+-- the table away.
 Game.left = {}
 local function setLeft(name, chips)
+  G.ledger = G.ledger or {}
+  G.ledger[name] = chips
   local l = Game.left[G.tid]
   if not l then l = {}; Game.left[G.tid] = l end
-  l[name] = {chips = chips, epoch = G.epoch or 0}
+  l[name] = chips
 end
 local function getLeft(tid, name)
   local l = Game.left[tid]
   return l and l[name]
 end
+local function encodeLedger(l)
+  local t = {}
+  for name, chips in pairs(l or {}) do t[#t + 1] = name .. "=" .. chips end
+  table.sort(t)
+  return table.concat(t, ";")
+end
+local function decodeLedger(str)
+  local l = {}
+  for name, chips in (str or ""):gmatch("([^;=]+)=(%d+)") do l[name] = tonumber(chips) end
+  return l
+end
+local function copy(t) local c = {} for k, v in pairs(t or {}) do c[k] = v end return c end
 local function now() return GetTime() end
 local function say(text) if ns.Print then ns.Print(text) end end
 local function short(name) return Net.Short(name) end
@@ -79,6 +96,12 @@ function Game.MyChips()
   return v
 end
 
+-- An unanswered stand-up (L sent, K not yet here) survives a reload: it is in the saved variables.
+function Game.SetLeaving(v)
+  Game.leaving = v
+  if ns.db then ns.db.leaving = v end
+end
+
 -- Leave the table state. The table is remembered (Game.former) to answer late messages of it.
 local function reset(closed)
   if G.tid then
@@ -92,6 +115,14 @@ function Game.IsHost() return G.tid ~= nil and G.host == ns.me end
 
 function Game.SeatIndex(name)
   for i, n in ipairs(G.roster or {}) do if n == name then return i end end
+end
+
+-- The seat list that belongs to the state shown (G.snap). Between a new seat list (T) and its
+-- state (S) the newest list does not fit the shown state: whoever reads a seat of the state
+-- (my chips, whose turn, names at the table) must use this one.
+function Game.ViewRoster() return G.snapRoster or G.roster or {} end
+function Game.ViewIndex(name)
+  for i, n in ipairs(Game.ViewRoster()) do if n == name then return i end end
 end
 
 local function others()
@@ -136,10 +167,11 @@ end
 local function sendState(target)
   local t = G.t
   local names = rosterNames()
-  local changed = not sameList(G.sentRoster, names)
-  if changed then G.rv = G.rv + 1; G.sentRoster = names end
+  local ledger = encodeLedger(G.ledger)
+  local changed = not sameList(G.sentRoster, names) or ledger ~= G.sentLedger
+  if changed then G.rv = G.rv + 1; G.sentRoster, G.sentLedger = names, ledger end
   G.out = G.out + 1
-  local T = join({"T", G.tid, G.out, G.rv, table.concat(names, ","), G.epoch})
+  local T = join({"T", G.tid, G.out, G.rv, table.concat(names, ","), G.epoch, ledger})
   local left = 0
   if t.phase ~= "idle" and G.deadline then left = math.max(0, math.ceil(G.deadline - now())) end
   local last = t.last and (t.last.seat .. ":" .. t.last.action .. ":" .. (t.last.amount or 0)) or ""
@@ -190,9 +222,9 @@ local function afterChange(acted)
     local _, me = Engine.SeatOf(t, ns.me)
     if me then ns.db.chips[ns.me] = me.chips end
     for _, s in ipairs(t.seats) do         -- who stood up during the hand: his final chips
-      if s.leaving and s.name ~= ns.me then
+      if s.leaving then
         setLeft(s.name, s.chips)
-        Net.Whisper(s.name, join({"K", G.tid, s.chips}))
+        if s.name ~= ns.me then Net.Whisper(s.name, join({"K", G.tid, s.chips})) else ns.db.chips[ns.me] = s.chips end
       end
     end
     Engine.Cleanup(t)                      -- leavers go only now (results name their seats)
@@ -224,10 +256,20 @@ local function forceAct(i)
   if Engine.ForceFold(G.t, i) then afterChange(true) end
 end
 
+-- The takeover state is final (first hand, or 10 s without a newer state from a player): only now
+-- the leavers of the void hand get their refund, so that a later, newer state cannot contradict it.
+function Game.EndGather()
+  if not G.gather then return end
+  G.gather = nil
+  for name, chips in pairs(G.refunds or {}) do Net.Whisper(name, join({"K", G.tid, chips})) end
+  G.refunds = nil
+end
+
 function Game.Deal()
   local t = G.t
+  Game.EndGather()
   if not Engine.StartHand(t, Game.Rng) then return false end
-  G.nextDealAt, G.gather = nil, nil
+  G.nextDealAt = nil
   for _, s in ipairs(t.seats) do
     if s.inHand and s.hole then
       local D = holeMsg(t, s)
@@ -347,7 +389,8 @@ function Game.DoHandoff(key)
   local seats = {}
   for _, s in ipairs(t.seats) do seats[#seats + 1] = s.name .. "=" .. s.chips .. "=" .. (s.away and 1 or 0) end
   local epoch = (G.epoch or 0) + 1
-  local M = join({"M", G.tid, G.out, G.rv, t.sb, t.bb, t.button, t.hand, table.concat(seats, ";"), G.paused and 1 or 0, epoch})
+  local M = join({"M", G.tid, G.out, G.rv, t.sb, t.bb, t.button, t.hand, table.concat(seats, ";"), G.paused and 1 or 0, epoch,
+    encodeLedger(G.ledger)})
   Net.Whisper(key, M)
   Net.Broadcast(others(), join({"N", G.tid, key, epoch}))
   -- M is repeated until the new dealer speaks (a lost M would lose the table).
@@ -374,11 +417,11 @@ local function hostRequest(sender, f)
     if not Lobby.IsMember(sender) then return end   -- only my Questbond group
     local chips = math.max(0, math.floor(tonumber(f[3]) or 0))
     -- he sat here before: he comes back with what he left with (his saved number may be older)
-    local e = getLeft(G.tid, sender)
-    if e and e.epoch == (G.epoch or 0) then chips = e.chips end   -- at 0: rebuy at the table
+    if G.ledger and G.ledger[sender] then chips = G.ledger[sender] end   -- at 0: rebuy at the table
     local ok, err = Engine.AddPlayer(t, sender, chips)
     if not ok then Net.Whisper(sender, join({"E", G.tid, err})); return end
     G.invited[sender] = nil
+    if G.ledger then G.ledger[sender] = nil end
     if Game.left[G.tid] then Game.left[G.tid][sender] = nil end
     if G.gather then G.gather.joined[sender] = true end
     sendState()
@@ -387,8 +430,8 @@ local function hostRequest(sender, f)
   if not seat then
     -- not at my table (any more): the seat list without him tells him so
     if kind == "L" then
-      local e = getLeft(G.tid, sender)
-      if e then Net.Whisper(sender, join({"K", G.tid, e.chips})) end
+      local c = G.ledger and G.ledger[sender]
+      if c then Net.Whisper(sender, join({"K", G.tid, c})) end
     elseif kind ~= "U" and sender ~= ns.me then sendState(sender) end
     return
   end
@@ -451,7 +494,7 @@ function Game.Tick()
   end
   local lv = Game.leaving
   if lv then  -- I left: repeat L until the dealer tells me my chips (K)
-    if t0 - lv.at > 600 then Game.leaving = nil
+    if t0 - lv.at > 600 or t0 < lv.at then Game.SetLeaving(nil)
     elseif t0 - lv.sent >= (t0 - lv.at < 20 and 3 or 15) then lv.sent = t0; Net.Whisper(lv.host, "L\t" .. lv.tid) end
   end
   local p = Game.pendingM
@@ -465,6 +508,7 @@ function Game.Tick()
   end
   if Game.IsHost() then
     local t = G.t
+    if G.gather and t0 >= G.gather.ends then Game.EndGather() end
     local s = t.phase ~= "idle" and t.toAct and t.seats[t.toAct]
     if s and ((G.deadline and t0 >= G.deadline) or s.away) then
       if not s.away then s.slow = true end   -- still dealt in, but with a short turn time
@@ -577,7 +621,9 @@ end
 -- table to keep (players who joined since). The old dealer's chips in that state are kept in
 -- Game.left: should he come back, he sits down with them (not with his saved number, which may
 -- contain hands that are void here).
-local function buildTable(snap, roster, old, keep)
+local function buildTable(snap, roster, old, keep, ledger)
+  G.ledger = copy(ledger)
+  G.refunds = {}   -- K to leavers of the void hand: sent when the state is final (Game.EndGather)
   local t = Engine.NewTable(snap and snap.sb or 10, snap and snap.bb or 20)
   t.hand = snap and snap.hand or 0
   local button = 0
@@ -590,7 +636,7 @@ local function buildTable(snap, roster, old, keep)
       if st.status == "x" then
         -- he left during the void hand: no seat, but his part of the pot back
         setLeft(name, chips)
-        if name ~= ns.me then Net.Whisper(name, join({"K", G.tid, chips})) end
+        if name ~= ns.me then G.refunds[name] = chips end
       else
         Engine.AddPlayer(t, name, chips)
         if st.status == "w" then t.seats[#t.seats].away = true end
@@ -602,11 +648,12 @@ local function buildTable(snap, roster, old, keep)
   end
   for _, s in ipairs(keep or {}) do
     if not Engine.SeatOf(t, s.name) then
-      Engine.AddPlayer(t, s.name, s.chips)
+      Engine.AddPlayer(t, s.name, G.ledger[s.name] or s.chips)   -- the newer ledger knows him better
       t.seats[#t.seats].away = s.away
     end
   end
-  if not Engine.SeatOf(t, ns.me) then Engine.AddPlayer(t, ns.me, Game.MyChips()) end
+  if not Engine.SeatOf(t, ns.me) then Engine.AddPlayer(t, ns.me, G.ledger[ns.me] or Game.MyChips()) end
+  for _, s in ipairs(t.seats) do G.ledger[s.name] = nil end   -- seated: the seat counts
   t.button = button
   return t
 end
@@ -616,13 +663,13 @@ function Game.TakeOver()
   local old = G.host
   local snapEpoch = G.snapEpoch
   G.epoch = (G.epoch or 0) + 1
-  local t = buildTable(G.snap, G.snapRoster or {}, old)
+  local t = buildTable(G.snap, G.snapRoster or {}, old, nil, G.snapLedger)
   G.host, G.t, G.invited = ns.me, t, {}
   G.out = G.seq or 0
   G.sentRoster, G.paused, G.deadline, G.handoffTo = nil, nil, nil, nil
   G.nextDealAt = now() + Game.DEAL_DELAY + 4
   -- until the first hand, a newer state from another player (U) replaces mine
-  G.gather = {old = old, epoch = snapEpoch or 0, seq = G.snapSeq or 0, joined = {}}
+  G.gather = {old = old, epoch = snapEpoch or 0, seq = G.snapSeq or 0, joined = {}, ends = now() + Game.DEAL_DELAY + 4}
   G.note, G.noteUntil = L.LOST_NEW:format(L.YOU), now() + 15
   say(G.note)
   Net.Broadcast(others(), join({"N", G.tid, ns.me, G.epoch}))
@@ -644,7 +691,7 @@ function Game.Fresher(sender, f)
   g.epoch, g.seq = ep, seq
   local keep = {}
   for _, s in ipairs(G.t.seats) do if g.joined[s.name] then keep[#keep + 1] = s end end
-  G.t = buildTable(snap, roster, g.old, keep)
+  G.t = buildTable(snap, roster, g.old, keep, decodeLedger(f[7]))
   sendState()
 end
 
@@ -657,7 +704,7 @@ end
 
 local function startJoin(tid, host, text)
   reset()
-  Game.leaving = nil   -- sitting down again ends an unanswered stand-up (else L would repeat)
+  Game.SetLeaving(nil)   -- sitting down again ends an unanswered stand-up (else L would repeat)
   G.tid, G.host, G.seq, G.rv, G.joining, G.epoch = tid, host, 0, -1, true, 0
   G.joinStart, G.joinSent = now(), now()
   G.lastHeard = now()
@@ -679,6 +726,7 @@ end
 -- After a reload or a disconnect: back to the table I sat at. Was I the dealer, a new one has
 -- taken over by now: I ask my successor, who tells me the dealer.
 function Game.Rejoin()
+  if ns.db and type(ns.db.leaving) == "table" and not Game.leaving then Game.leaving = ns.db.leaving end
   local seat = ns.db and ns.db.seat
   if G.tid or type(seat) ~= "table" or not seat.tid or not seat.host then return end
   local host = seat.host
@@ -698,7 +746,7 @@ end
 function Game.Decline() Game.invite = nil end
 
 local function mySeat(snap)
-  local i = Game.SeatIndex(ns.me)
+  local i = Game.ViewIndex(ns.me)
   return i, snap and i and snap.seats[i]
 end
 
@@ -709,7 +757,7 @@ function Game.Leave()
     if #list == 0 then Game.Close(); return end
     local t = G.t
     local _, me = Engine.SeatOf(t, ns.me)
-    if me then ns.db.chips[ns.me] = me.chips end   -- in a hand: what is not in the pot
+    if me then ns.db.chips[ns.me] = me.chips; setLeft(ns.me, me.chips) end   -- in a hand: what is not in the pot
     local before = t.toAct
     Engine.RemovePlayer(t, ns.me)
     G.handoffTo = G.handoffTo or list[1]
@@ -718,7 +766,7 @@ function Game.Leave()
   end
   local _, s = mySeat(G.snap)
   if s and not G.joining then ns.db.chips[ns.me] = s.chips end   -- for now; K brings the exact number
-  Game.leaving = {tid = G.tid, host = G.host, at = now(), sent = now()}
+  Game.SetLeaving({tid = G.tid, host = G.host, at = now(), sent = now()})
   Net.Whisper(G.host, "L\t" .. G.tid)
   reset()
   say(L.LEFT)
@@ -799,6 +847,7 @@ local function playerMessage(f)
     local roster = {}
     for n in (f[5] or ""):gmatch("[^,]+") do roster[#roster + 1] = n end
     G.seq, G.rv, G.roster = seq, rv, roster
+    if f[7] then G.ledger = decodeLedger(f[7]) end
     G.known = G.known or {}
     for _, n in ipairs(roster) do if n ~= ns.me then G.known[n] = true end end
     if Game.SeatIndex(ns.me) then
@@ -818,6 +867,7 @@ local function playerMessage(f)
     G.seq = seq
     if G.snap and snap.hand ~= G.snap.hand then G.status = nil end
     G.snap, G.snapRaw, G.snapSeq, G.snapEpoch = snap, f[5], seq, G.epoch
+    G.snapLedger = copy(G.ledger)
     G.snapRoster = {}
     for i, n in ipairs(G.roster) do G.snapRoster[i] = n end
     local left = tonumber(f[6]) or 0
@@ -890,6 +940,7 @@ local function playerMessage(f)
       end
     end
     G.host, G.t, G.invited, G.epoch, G.joining = ns.me, t, {}, epoch, nil
+    if f[12] then G.ledger = decodeLedger(f[12]) end
     G.out = math.max(G.seq or 0, tonumber(f[3]) or 0)
     G.rv = math.max(G.rv or 0, tonumber(f[4]) or 0)
     G.sentRoster = nil
@@ -928,7 +979,7 @@ function Game.StatusLine()
   if snap.phase ~= "idle" and snap.toAct then
     local left = math.max(0, math.ceil((G.deadline or 0) - t0))
     if snap.toAct == i then return L.S_YOUR_TURN:format(left), "turn" end
-    return L.S_THEIR_TURN:format(short(G.roster[snap.toAct] or "?"), left) .. tail, "wait"
+    return L.S_THEIR_TURN:format(short(Game.ViewRoster()[snap.toAct] or "?"), left) .. tail, "wait"
   end
   if G.results and G.resultHand == snap.hand and t0 - (G.resultAt or 0) < 3 then
     local r = G.results[1]
@@ -951,7 +1002,7 @@ function Game.PrintStatus()
   if not G.tid or not snap then return end
   say(L.S_TABLE:format(snap.hand, short(G.host), snap.sb, snap.bb))
   local parts = {}
-  for i, name in ipairs(G.roster or {}) do
+  for i, name in ipairs(Game.ViewRoster()) do
     local st = snap.seats[i]
     if st then
       local extra
@@ -1015,7 +1066,8 @@ local function otherDealer(sender, f)
     remember()
     -- tell the new dealer my last state: until his first hand he takes the newest he gets
     if G.snapRaw and G.snapRoster and not G.joining then
-      G.uMsg = join({"U", G.tid, G.snapEpoch or 0, G.snapSeq or 0, table.concat(G.snapRoster, ","), G.snapRaw})
+      G.uMsg = join({"U", G.tid, G.snapEpoch or 0, G.snapSeq or 0, table.concat(G.snapRoster, ","), G.snapRaw,
+        encodeLedger(G.snapLedger)})
       Net.Whisper(claimed, G.uMsg)
     end
     if G.joining then G.joinSent = 0 end
@@ -1056,7 +1108,7 @@ handle = function(sender, msg)
     return
   end
   if kind == "L" and not (G.tid == tid and Game.IsHost()) and getLeft(tid, sender) then
-    Net.Whisper(sender, join({"K", tid, getLeft(tid, sender).chips}))   -- he left while I dealt
+    Net.Whisper(sender, join({"K", tid, getLeft(tid, sender)}))   -- he left while I dealt
     return
   end
   if kind == "K" then   -- my chips after leaving that table (or the refund of a void hand)
@@ -1064,7 +1116,7 @@ handle = function(sender, msg)
     local chips = tonumber(f[3] or "")
     if chips and (tid ~= G.tid or G.joining) and ((lv and lv.tid == tid) or (fm and fm.tid == tid)) then
       ns.db.chips[ns.me] = chips
-      if lv and lv.tid == tid then Game.leaving = nil end
+      if lv and lv.tid == tid then Game.SetLeaving(nil) end
     end
     return
   end
