@@ -1,3 +1,22 @@
+# Tavern Hold'em 0.3.2
+
+Prüfung mit einer Fuzz-Simulation (10.000 Hände, 2 bis 8 Spieler, schlechtes Netz, Ausfälle); 14 Fehler behoben:
+- Der Tisch blieb für immer stehen, wenn jemand mit 0 Chips (Zuschauer) oder jemand, der gerade erst saß, mitten in der Hand aufstand.
+- Aufstehen kurz nach Beginn einer neuen Hand speicherte den alten Stand: der gesetzte Blind zählte doppelt. Jetzt bestätigt der Dealer den Endstand.
+- Wer all-in war und aufstand, passte und verlor seinen Pot-Anteil. Jetzt spielt er die Hand bis zum Showdown mit.
+- Wer 60 s nicht handelt, schiebt jetzt, wenn das gratis geht (vorher: passen, z. B. als Big Blind).
+- Mehrere kurze All-ins, die zusammen eine volle Erhöhung ergeben, erlauben wieder ein Re-Raise (Turnierregel).
+- Verlorene Karten-Nachricht: man spielte die Hand ohne eigene Karten. Jetzt kommen sie wieder.
+- Verlorene Beitritts-Anfrage: „Setze mich an den Tisch …“ für immer. Jetzt wird sie wiederholt.
+- `/reload` oder Verbindungsabbruch: man saß nicht mehr am Tisch, der Platz verlor aber weiter Blinds. Jetzt setzt man sich automatisch wieder auf denselben Platz.
+- Kam der Dealer nach einer Übernahme zurück, gaben zwei Dealer am selben Tisch. Jetzt gibt es immer nur einen.
+- Übergabe an einen Spieler, der offline war oder dessen Nachricht verloren ging: der Tisch war weg.
+- Nach einem Ladebildschirm übernahm man den Tisch, obwohl der Dealer da war (die laufende Hand war verloren).
+- Eine verspätete oder doppelte Aktion konnte eine spätere Entscheidung treffen.
+- Nach einer Übernahme konnten Chips zwischen zwei Spielern vertauscht werden.
+- Der Knopf „All-in“ rief still „Mitgehen“ auf, wenn Erhöhen nicht erlaubt war; jetzt ist er dann aus. Rebuy mit Chips im Pot meldete Erfolg und tat nichts.
+- Audit with a fuzz simulation (10,000 hands, 2 to 8 players, bad network, failures); 14 bugs fixed: the table froze when a spectator left during a hand; standing up right after a new hand began saved an old stack (the blind counted twice); an all-in player who stood up lost his share of the pot; a timed-out player folds only when he cannot check; short all-ins that add up to a full raise reopen the betting; lost hole cards and lost join requests are resent; after `/reload` or a disconnect you sit down again on your seat; never two dealers at one table; a handoff to an offline player no longer loses the table; no takeover after a loading screen; late or duplicate actions are ignored; chips could swap between two players after a takeover; All-in is disabled when raising is closed.
+
 # Tavern Hold'em 0.3.1
 
 - Die nächste Hand startet zuverlässig nach einem für alle sichtbaren Countdown („Nächste Hand in 5 s“), solange zwei Spieler Chips haben. Vorher blieb der Tisch stehen, wenn ein Spieler einmal die 60 s verpasst hatte (er wurde nicht mehr ausgeteilt) oder bei 0 Chips; den Countdown sah nur der Dealer. Wer die Zeit verpasst, spielt jetzt weiter mit 15 s Zeit, bis er wieder handelt. Wer 0 Chips hat, schaut zu (Hinweis `/poker rebuy`).

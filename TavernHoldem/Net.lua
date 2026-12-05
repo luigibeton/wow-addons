@@ -103,14 +103,19 @@ function Net.Split(msg)
   return out
 end
 
--- Returns the full message once all chunks are there (or the message itself).
+-- Returns the full message once all chunks are there (or the message itself). Parts of a
+-- message that never got complete (a lost chunk) are dropped after 30 s, so that a later
+-- message with the same id (ids repeat after 999) is not mixed with them.
 function Net.Join(buf, sender, text)
   local id, i, n, part = text:match("^%+(%d+):(%d+)/(%d+):(.*)$")
   if not id then return text end
   i, n = tonumber(i), tonumber(n)
+  if not i or not n or i < 1 or i > n then return nil end
+  local t = GetTime and GetTime() or 0
+  for k, old in pairs(buf) do if t - (old.at or t) > 30 then buf[k] = nil end end
   local key = sender .. "#" .. id
   local b = buf[key]
-  if not b or b.n ~= n then b = {n = n, got = 0, parts = {}}; buf[key] = b end
+  if not b or b.n ~= n then b = {n = n, got = 0, parts = {}, at = t}; buf[key] = b end
   if not b.parts[i] then b.parts[i] = part; b.got = b.got + 1 end
   if b.got < n then return nil end
   buf[key] = nil
@@ -143,18 +148,35 @@ end
 
 function Net.QueueSize() return #queue end
 
-local function enqueue(channel, target, msg)
-  for _, chunk in ipairs(Net.Split(msg)) do queue[#queue + 1] = {channel = channel, target = target, text = chunk} end
+-- kind: a message that only matters in its newest version (the table state "S", the seat list
+-- "T"). A newer one replaces an unsent older one for the same target, so the queue stays short
+-- when the server throttles us (only the newest state is worth sending anyway).
+local function enqueue(channel, target, msg, kind)
+  local chunks = Net.Split(msg)
+  if kind and #chunks == 1 then
+    for i = #queue, 1, -1 do
+      local q = queue[i]
+      if q.kind == kind and q.channel == channel and q.target == target then table.remove(queue, i) end
+    end
+  end
+  for _, chunk in ipairs(chunks) do
+    queue[#queue + 1] = {channel = channel, target = target, text = chunk, kind = (#chunks == 1) and kind or nil}
+  end
 end
 
-function Net.Whisper(target, msg)
+-- Remove all unsent messages of a kind (a dealer who gives way drops his table states).
+function Net.Drop(kind)
+  for i = #queue, 1, -1 do if queue[i].kind == kind then table.remove(queue, i) end end
+end
+
+function Net.Whisper(target, msg, kind)
   if not target or target == ns.me then return end
-  enqueue("WHISPER", target, msg)
+  enqueue("WHISPER", target, msg, kind)
 end
 
-function Net.Group(msg)
+function Net.Group(msg, kind)
   local ch = (IsInRaid and IsInRaid()) and "RAID" or "PARTY"
-  enqueue(ch, nil, msg)
+  enqueue(ch, nil, msg, kind)
 end
 
 local E = Enum and Enum.SendAddonMessageResult or {}
@@ -254,7 +276,7 @@ function Net.GroupMembers()
 end
 
 -- Whisper to every target, or one group message if all targets are in my group.
-function Net.Broadcast(targets, msg)
+function Net.Broadcast(targets, msg, kind)
   local list = {}
   for _, n in ipairs(targets) do if n ~= ns.me then list[#list + 1] = n end end
   if #list == 0 then return end
@@ -262,9 +284,9 @@ function Net.Broadcast(targets, msg)
     local g = Net.GroupMembers()
     local all = true
     for _, n in ipairs(list) do if not g[n] then all = false end end
-    if all then Net.Group(msg); return end
+    if all then Net.Group(msg, kind); return end
   end
-  for _, n in ipairs(list) do Net.Whisper(n, msg) end
+  for _, n in ipairs(list) do Net.Whisper(n, msg, kind) end
 end
 
 return Net

@@ -27,6 +27,7 @@ local function init()
   Net.OnOffline = Game.OnOffline
   C_Timer.NewTicker(1, Game.Tick)
   C_Timer.After(10, function() ns.Lobby.Probe(true) end)   -- who of my group is online, open tables
+  C_Timer.After(3, Game.Rejoin)                             -- back to my table after a reload/disconnect
 end
 
 f:RegisterEvent("PLAYER_LOGIN")

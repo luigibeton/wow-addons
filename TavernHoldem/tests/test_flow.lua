@@ -379,7 +379,7 @@ local okRefund = true
 for _, s in ipairs(engine(N).seats) do if s.chips ~= chipsBefore[s.name] then okRefund = false end end
 check("running hand void, chips back", okRefund)
 check("old dealer no longer seated", engine(N).seats[3] == nil and not N.ns.Engine.SeatOf(engine(N), "Anna Beton"))
-run(8)
+run(12)   -- 0.3.2: the new dealer waits 10 s for newer states of the players (U)
 check("new dealer deals", engine(N).phase ~= "idle")
 play(N, "call")
 check("hand under the new dealer finished", engine(N).phase == "idle")

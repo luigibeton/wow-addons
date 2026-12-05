@@ -1,4 +1,5 @@
-# Questbond release: tests on every push / PR. A tag vX.Y.Z (= const Version in
+# Questbond release: tests on every push / PR. A red test stops the release: the build jobs
+# need "test" (and run only if nothing failed), "release" needs the builds. A tag vX.Y.Z (= const Version in
 # Companion/app/main.go) builds the GitHub release the Questbond Launcher installs from:
 # addons.json (catalog), Questbond.zip, TankList.zip, TavernHoldem.zip, QuestbondLauncher.exe,
 # QuestbondLauncher-mac.zip, ANLEITUNG.txt, SHA256SUMS; plus Questbond.exe / Questbond-mac.zip
@@ -37,13 +38,16 @@ jobs:
       - name: Server tests
         working-directory: Companion/server
         run: node --test test/
-      - name: Lua tests (addon side of the sync)
+      - name: Lua tests (all addons; Tavern Hold'em with its regressions)
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q luajit
           (cd Questbond && luajit tests/test_core.lua && luajit tests/test_sim.lua)
           luajit TankList/tests/test_logic.lua TankList/TankList.lua TankList
           luajit tests/test_locales.lua
-          (cd TavernHoldem && luajit tests/test_engine.lua && luajit tests/test_sim.lua && luajit tests/test_flow.lua)
+          (cd TavernHoldem && luajit tests/test_engine.lua && luajit tests/test_sim.lua && luajit tests/test_flow.lua && luajit tests/test_regress.lua)
+      - name: Tavern Hold'em fuzz (1000 hands, fixed seed)
+        working-directory: TavernHoldem
+        run: luajit tests/test_fuzz.lua 1000 1
 
   check-version:
     if: startsWith(github.ref, 'refs/tags/v')

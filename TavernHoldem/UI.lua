@@ -185,6 +185,8 @@ local function myLegal()
     canRaise = snap.minTo > 0, pot = pot, toCall = toCall, bet = s.bet, curBet = snap.curBet}
 end
 
+UI.MyLegal = myLegal   -- for the tests
+
 local function enable(w, on) if on then w:Enable() else w:Disable() end end
 
 local function clampAmount(v, lg) return math.max(lg.minTo, math.min(lg.maxTo, math.floor(v))) end
@@ -264,8 +266,7 @@ local function createTable()
   bFold:SetPoint("RIGHT", bCall, "LEFT", -6, 0)
 
   bAllin = button(frame, L.ALLIN, 58, 20, function()
-    local lg = myLegal(); if not lg then return end
-    if not lg.canRaise then Game.Do("call") else setAmount(lg.maxTo) end
+    local lg = myLegal(); if lg and lg.canRaise then setAmount(lg.maxTo) end
   end)
   bAllin:SetPoint("BOTTOMRIGHT", -14, 46)
   bPot = button(frame, L.POT_BTN, 46, 20, function()
@@ -390,7 +391,7 @@ end
 -------------------------------------------------------------------------------------------
 -- Refresh
 -------------------------------------------------------------------------------------------
-local STATUS = {f = "ST_FOLD", A = "ST_ALLIN", o = "ST_OUT", w = "ST_AWAY"}
+local STATUS = {f = "ST_FOLD", A = "ST_ALLIN", o = "ST_OUT", w = "ST_AWAY", x = "ST_LEFT"}
 
 local function lastActionText(g)
   local l = g.last
@@ -507,7 +508,7 @@ function UI.Refresh()
     if name and st and i <= n then
       placeSeat(s, slot(i, me, n))
       s:Show()
-      local out = st.status == "f" or st.status == "o" or st.status == "w"
+      local out = st.status == "f" or st.status == "o" or st.status == "w" or st.status == "x"
       local short = ns.Net.Short(name)
       s.name:SetText(name == ns.me and color(YELLOW, short) or out and color(MUTED, short) or short)
       local key = (st.chips == 0 and (st.status == "o" or snap.phase == "idle")) and "ST_SPECTATOR" or STATUS[st.status]
@@ -557,7 +558,8 @@ function UI.Refresh()
   if lg then
     bCall:SetText(lg.check and L.CHECK or L.CALL:format(lg.call))
     bRaise:SetText(lg.curBet == 0 and L.BET or L.RAISE)
-    for _, b in ipairs({bRaise, bHalf, bPot}) do b:SetEnabled(lg.canRaise) end
+    -- All-in only when raising is allowed: else it would silently call or check.
+    for _, b in ipairs({bRaise, bHalf, bPot, bAllin}) do b:SetEnabled(lg.canRaise) end
     enable(slider, lg.canRaise)
     local key = snap.hand .. ":" .. snap.phase .. ":" .. snap.curBet
     if key ~= lastTurnKey then
@@ -589,7 +591,8 @@ function UI.UpdateTimer()
   local s = seats[snap.toAct]
   if not s then return end
   local left = math.max(0, (g.deadline or 0) - GetTime())
-  local max = ns.Game.TURN_TIME
+  local max = g.turnMax or ns.Game.TURN_TIME      -- 15 s for a player who timed out before
+  s.timer:SetMinMaxValues(0, max)
   s.timer:SetValue(left)
   local f = left / max
   if f > 0.34 then s.timer:SetStatusBarColor(0.25, 0.85, 0.3) elseif f > 0.17 then s.timer:SetStatusBarColor(1, 0.8, 0.1)

@@ -156,16 +156,19 @@ function Engine.AddPlayer(t, name, chips)
   return true
 end
 
--- Remove a player. During a hand the player folds first and the seat goes at hand end.
+-- Remove a player. During a hand the seat stays until the hand is over (seat indexes, the
+-- player to act and the blinds must not move): a player in the hand folds first - unless he is
+-- all-in, then his chips are in the pot and he plays it out like at a real table; a player who
+-- watches only gets the mark. Engine.Cleanup removes the marked seats between hands.
 function Engine.RemovePlayer(t, name)
   local i, s = Engine.SeatOf(t, name)
   if not i then return false end
-  if t.phase ~= "idle" and s.inHand then
+  if t.phase ~= "idle" then
     s.leaving = true
-    if not s.folded then
+    if s.inHand and not s.folded and not s.allin then
       if t.toAct == i then Engine.Act(t, i, "fold")
       else
-        s.folded = true
+        s.folded = true   -- the player to act is still pending, only the end of the hand can follow
         if Engine.CountLive(t) <= 1 then Engine.Advance(t) end
       end
     end
@@ -215,12 +218,12 @@ function Engine.StartHand(t, rng)
   Engine.Cleanup(t)
   if not Engine.CanStart(t) then return false end
   for _, s in ipairs(t.seats) do
-    s.bet, s.total, s.folded, s.allin, s.acted, s.actedLevel, s.hole = 0, 0, false, false, false, nil, nil
+    s.bet, s.total, s.folded, s.allin, s.acted, s.actedAt, s.hole = 0, 0, false, false, false, nil, nil
     s.inHand = canPlay(s)
     s.shown, s.won, s.handName = nil, nil, nil
   end
   t.hand = t.hand + 1
-  t.board, t.results, t.last = {}, nil, nil
+  t.board, t.results, t.last, t.actions = {}, nil, nil, 0
   t.button = nextSeat(t, t.button > #t.seats and 0 or t.button, function(s) return s.inHand end)
   local players = 0
   for _, s in ipairs(t.seats) do if s.inHand then players = players + 1 end end
@@ -260,11 +263,12 @@ function Engine.Legal(t, i)
   local toCall = math.max(0, t.curBet - s.bet)
   local r = {check = toCall == 0, call = math.min(toCall, s.chips)}
   local maxTo = s.bet + s.chips
-  -- Re-raise only if the player has not acted since the last full raise, and someone else
-  -- can still respond.
+  -- Raise only if someone else can still respond, and - for a player who has acted on this
+  -- street - only if the bet has gone up by at least a full raise since his action (one full
+  -- raise, or several short all-ins that add up to one). A short all-in alone does not reopen.
   local others = 0
   for j, x in ipairs(t.seats) do if j ~= i and active(x) then others = others + 1 end end
-  local reopened = not s.acted or (s.actedLevel or 0) < t.level
+  local reopened = not s.acted or t.curBet - (s.actedAt or 0) >= t.minRaise
   r.canRaise = reopened and maxTo > t.curBet and others > 0
   r.minTo = math.min(t.curBet + math.max(t.minRaise, t.bb), maxTo)
   r.maxTo = maxTo
@@ -420,7 +424,7 @@ function Engine.Advance(t)
   local bettors = 0
   for _, s in ipairs(t.seats) do if active(s) then bettors = bettors + 1 end end
   if #t.board == 5 then return finish(t, true) end
-  for _, s in ipairs(t.seats) do s.bet, s.acted, s.actedLevel = 0, false, nil end
+  for _, s in ipairs(t.seats) do s.bet, s.acted, s.actedAt = 0, false, nil end
   t.curBet, t.minRaise, t.level = 0, t.bb, 0
   if bettors <= 1 then
     while #t.board < 5 do dealStreet(t) end
@@ -463,26 +467,29 @@ function Engine.Act(t, i, action, amount)
   else
     return false, "bad_action"
   end
-  s.acted, s.actedLevel = true, t.level
+  s.acted, s.actedAt = true, t.curBet
+  t.actions = (t.actions or 0) + 1   -- numbers the decisions of a hand (stale requests are refused)
   t.last = {seat = i, action = action, amount = (action == "raise") and amount or (action == "call" and s.bet or nil)}
   Engine.Advance(t)
   return true
 end
 
--- Fold the player to act (timeout, disconnect).
+-- The player to act did not act in time or is gone: check if that is free, else fold.
 function Engine.ForceFold(t, i)
   if t.phase == "idle" or t.toAct ~= i then return false end
-  return Engine.Act(t, i, "fold")
+  local L = Engine.Legal(t, i)
+  return Engine.Act(t, i, (L and L.check) and "check" or "fold")
 end
 
 -------------------------------------------------------------------------------------------
 -- Public snapshot (no hole cards) for the wire. Status: a active, f folded, A all-in,
--- o out of this hand, w away.
+-- o out of this hand, w away, x left the table (the seat goes after the hand).
 -------------------------------------------------------------------------------------------
 local PHASES = {idle = "i", preflop = "p", flop = "f", turn = "t", river = "r"}
 local PHASE_OF = {i = "idle", p = "preflop", f = "flop", t = "turn", r = "river"}
 
 function Engine.SeatStatus(s)
+  if s.leaving then return "x" end
   if s.inHand and s.folded then return "f" end
   if s.inHand and s.allin then return "A" end
   if s.inHand then return "a" end

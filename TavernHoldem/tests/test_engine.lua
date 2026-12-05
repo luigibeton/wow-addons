@@ -368,5 +368,71 @@ do
   check("random games: conserved and no stall (" .. hands .. " hands)", bad == 0, bad)
 end
 
+
+-------------------------------------------------------------------------------------------
+-- 0.3.2 regressions (found by the review and tests/test_fuzz.lua)
+-------------------------------------------------------------------------------------------
+do -- a spectator (0 chips) or a player who just sat down leaves during the hand: the table
+   -- must go on (before: seat indexes moved, the player to act pointed elsewhere, and the
+   -- dealer tried to time out a player who could not act - every second, forever)
+  local t = E.NewTable(10, 20)
+  seats(t, {{"A", 1000}, {"B", 0}, {"C", 1000}, {"D", 1000}})
+  E.StartHand(t, function(n) return n end)
+  E.AddPlayer(t, "E", 1000)                  -- joins during the hand
+  local who = toActName(t)
+  E.RemovePlayer(t, "B")
+  E.RemovePlayer(t, "E")
+  check("spectator leaves: same player to act", toActName(t) == who and E.Legal(t, t.toAct) ~= nil, toActName(t))
+  check("spectator leaves: seats stay until the hand is over", #t.seats == 5 and E.SeatStatus(t.seats[2]) == "x")
+  local guard = 0
+  while t.phase ~= "idle" and guard < 30 do guard = guard + 1; E.Act(t, t.toAct, "call") end
+  check("spectator leaves: hand finishes", t.phase == "idle")
+  E.Cleanup(t)
+  check("spectator leaves: seats gone after the hand", #t.seats == 3 and not E.SeatOf(t, "B") and not E.SeatOf(t, "E"))
+end
+
+do -- an all-in player who leaves stays in the pot and wins it (before: he folded and lost it)
+  local t = E.NewTable(10, 20)
+  seats(t, {{"A", 100}, {"B", 1000}, {"C", 1000}})
+  -- deal order from the small blind B: B, C, A, B, C, A; then burn, flop, burn, turn, burn, river
+  E.StartHand(t, stackDeck(C("KsQsAsKhQhAh" .. "2c" .. "2d7c9s" .. "3c" .. "4h" .. "3h" .. "5c")))
+  act(t, "A", "allin"); act(t, "B", "call"); act(t, "C", "call")
+  E.RemovePlayer(t, "A")
+  check("all-in leaver still in the hand", not t.seats[1].folded and t.phase == "flop")
+  for _ = 1, 3 do act(t, "B", "check"); act(t, "C", "check") end
+  check("all-in leaver wins the main pot", t.phase == "idle" and t.seats[1].chips == 300, chips(t))
+  E.Cleanup(t)
+  check("all-in leaver's seat goes after the hand", #t.seats == 2)
+end
+
+do -- short all-ins that add up to a full raise reopen the betting (TDA); one alone does not
+  local function setup()
+    local t = E.NewTable(10, 20)
+    seats(t, {{"A", 1000}, {"B", 150}, {"C", 200}, {"D", 1000}})   -- A button, B SB, C BB, D first
+    E.StartHand(t, function(n) return n end)
+    act(t, "D", "raise", 100); act(t, "A", "call")
+    act(t, "B", "allin")                     -- to 150: +50, less than the last raise (80)
+    return t
+  end
+  local t = setup()
+  act(t, "C", "fold")
+  check("one short all-in: no re-raise for D", toActName(t) == "D" and not E.Legal(t, 4).canRaise and E.Legal(t, 4).call == 50)
+  t = setup()
+  act(t, "C", "allin")                       -- to 200: D now faces +100 >= 80 since he acted
+  check("two short all-ins = a full raise: D may raise again", toActName(t) == "D" and E.Legal(t, 4).canRaise and E.Legal(t, 4).minTo == 280)
+end
+
+do -- time out: check when that is free (before: fold, e.g. the big blind lost his option)
+  local t = E.NewTable(10, 20)
+  seats(t, {{"A", 1000}, {"B", 1000}})
+  E.StartHand(t, function(n) return n end)
+  act(t, "A", "call")
+  E.ForceFold(t, 2)
+  check("timeout with a free check: checks", not t.seats[2].folded and t.phase == "flop")
+  act(t, "B", "raise", 40)
+  E.ForceFold(t, 1)
+  check("timeout facing a bet: folds", t.seats[1].folded and t.phase == "idle")
+end
+
 print(("engine: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

@@ -1,6 +1,6 @@
 # Tavern Hold'em – Design-Notizen
 
-Stand 05.12.2026, Version 0.3.0 (Tisch neu gestaltet, Ton beim Zug). Protokoll und Technik: `README.md`.
+Stand 05.12.2026, Version 0.3.2 (Prüfung, Abschnitt 3). Protokoll und Technik: `README.md`.
 
 ## 1. UX-Durchgang: was ein Spieler in 1 s sehen muss
 
@@ -56,3 +56,88 @@ Weitere Regeln aus den Quellen:
 
 Statische Vorschau ohne WoW: `~/.orca/bots/bibi/wow/dist/poker-preview/index.html` (nicht im Repo).
 Im Spiel zu prüfen: Texturpfade, Maske, Symbole in ARIALN, Lautstärke der Töne.
+
+## 3. Prüfung 0.3.2 (unabhängig, Code-Review + Fuzz-Simulation)
+
+Anlass: Der Owner hatte mit Freunden auf 0.3.0 gespielt („irgendwas ist buggy“), seine SavedVariables
+zeigten 60 Chips. Geprüft wurden Engine, Game, Lobby, Net, UI und Main gegen die Regeln, den Chip-Erhalt,
+den Zustandsautomaten, das Netzprotokoll, die Sicherheit und die Knöpfe; dazu `tests/test_fuzz.lua`.
+
+### 3.1 Gefundene Fehler (was ein Spieler sah, Ursache, Fix, Test)
+
+| # | Was ein Spieler sah | Ursache | Fix | Test |
+| --- | --- | --- | --- | --- |
+| 1 | Tisch bleibt mitten in der Hand für immer stehen | Wer mit 0 Chips zuschaute oder gerade erst saß, stand auf: `Engine.RemovePlayer` löschte den Sitz sofort, `toAct`/Blinds zeigten auf falsche Sitze, der Timeout scheiterte jede Sekunde | Sitz bleibt bis Handende (Status `x`) | engine „spectator leaves“ |
+| 2 | Chips aus dem Nichts / doppelt gezählter Blind | Aufstehen speicherte den letzten Stand des Spielers; hatte der Dealer schon die nächste Hand gegeben, stand der Blind im Pot und in den gespeicherten Chips | Dealer bestätigt mit `K tid chips`, `L` wird wiederholt; gilt auch beim Wiederhinsetzen unter demselben Dealer | regress 1 |
+| 3 | All-in und aufgestanden: Pot weg, obwohl beste Hand | Aufstehen = Passen, auch all-in | All-in spielt bis zum Showdown mit, `K` nach Handende | engine „all-in leaver“ |
+| 4 | Als Big Blind eingeschlafen: Hand verloren, obwohl Schieben ging | Timeout passte immer | Timeout schiebt, wenn gratis | engine „timeout“ |
+| 5 | Kein Re-Raise nach zwei kurzen All-ins | nur eine einzelne volle Erhöhung öffnete die Runde | geöffnet, wenn der Einsatz seit der eigenen Aktion um ≥ eine volle Erhöhung stieg (TDA) | engine „two short all-ins“ |
+| 6 | Eine ganze Hand ohne eigene Karten | verlorene `D`-Nachricht wurde nie wiederholt | Spieler merkt fehlende Karten im Stand und fragt nach; `R`/`J` schicken `D` (und `W`) mit | regress 2 |
+| 7 | „Setze mich an den Tisch …“ für immer | verlorenes `J` | `J` alle 5 s, nach 30 s Abbruch mit Meldung | regress 3 |
+| 8 | Nach `/reload`/Disconnect nicht mehr am Tisch, Platz zahlt weiter Blinds | kein Wiedereinstieg; Geister-Sitz | automatisch wieder hinsetzen (`TavernHoldemDB.seat`); fremde Tischstände werden mit `L` beantwortet | regress 4, 5 |
+| 9 | Zwei Dealer geben am selben Tisch, Chips laufen auseinander | alter Dealer kam nach der Übernahme zurück; Spieler mit verpasstem `N` blieben beim alten | Epoche je Tisch in `S`/`T`/`N`/`M`, höhere gewinnt (gleich: kleinerer Name); Dealer melden sich alle 30 s bei früheren Mitspielern ohne Platz | regress 6, fuzz |
+| 10 | Tisch weg nach `/poker host` oder Aufstehen des Dealers | Übergabe an einen Offline-Spieler; verlorenes `M`; der alte Dealer beantwortete die Nachfrage des neuen mit „geschlossen“ | nur an erreichbare Spieler, `M` wird wiederholt, kein `C` an den Nachfolger | regress 7, 8 |
+| 11 | Nach einem Ladebildschirm „neuer Dealer: du“, laufende Hand verloren | eingefrorener Client wertete seine eigene Stille als Dealer-Ausfall; nach dem letzten Kandidaten „Tisch verloren“ | Lücke > 5 s im Takt: erst nachfragen; Nachfolger-Liste läuft reihum, überspringt Aufgestandene/Abwesende; veraltetes `N` zählt nicht als Lebenszeichen | regress 10 |
+| 12 | Eine alte Aktion wirkt in einer späteren Setzrunde | `A` trug nur die Handnummer | Nummer der Entscheidung in `S` und `A`, Abweichung wird verworfen | regress 9 |
+| 13 | Nach einer Übernahme hat ein Spieler die Chips eines anderen | Übernahme kombinierte den letzten Stand mit einer neueren Sitzliste | Sitzliste wird mit dem Stand gespeichert; neuer Dealer nimmt bis zur ersten Hand den neuesten Stand der Spieler (`U`) | regress 11 |
+| 14 | „All-in“ machte still „Mitgehen“; Rebuy mit Chips im Pot meldete Erfolg | UI-Knopf und Rebuy prüften zu wenig | All-in nur bei erlaubtem Erhöhen; Rebuy erst nach der Hand | regress 12, 14 |
+
+Außerdem: Teilnachrichten mit verlorenem Stück werden nach 30 s verworfen (Ids wiederholen sich nach
+999); bei Drosselung ersetzt ein neuer Tischstand den noch nicht gesendeten alten (die Warteschlange
+bleibt kurz; vorher kamen bei 8 Spielern per Whisper je Zustandsänderung 7 Nachrichten dazu, während
+die Server-Drosselung nur 1 pro Sekunde durchlässt);
+der Zeitbalken nutzt die tatsächliche Zugzeit (15 s für Säumige); stand der Dealer mitten in der Hand
+auf, begann die Zugzeit des Spielers am Zug neu.
+
+Die 60 Chips des Owners lassen sich nicht mehr zurückverfolgen (keine Protokolle). Fehler 2, 3, 4 und 13
+verschieben Chips genau in dieser Art; 60 Chips sind ebenso gut durch normales Spiel erklärbar.
+
+### 3.2 Was die Tests jetzt zusichern
+
+`tests/test_fuzz.lua` (alle Clients sind das echte Addon, verbunden über einen Bus mit 5–20 % Verlust,
+bis 2,7 s Verzögerung und damit Umordnung, bis 4 % Duplikaten, in der Hälfte der Runden der
+Server-Drosselung 10 Nachrichten/1 pro s, Lockdown, Disconnects mit und ohne Reload, Dealer-Ausfall,
+Übergaben, Pausen, Aufstehen und Wiederkommen, Rebuys, 1,5 % Timeouts, 3 % unzulässige Aktionen):
+- nach jedem Engine-Aufruf des Dealers: Stacks + Pot unverändert, der Spieler am Zug kann handeln, nie
+  zwei Spieler zugleich, keine negativen Werte;
+- ständig: keine Lua-Fehler, keine Hand steht länger als Zugzeit + 15 s, eine neue Hand beginnt, sobald
+  zwei Spieler Chips haben, die Knöpfe (`UI.MyLegal`) stimmen mit `Engine.Legal` überein, Hole-Cards
+  nur per Whisper an ihren Besitzer, keine Nachricht über 255 Byte;
+- an Ruhepunkten (alle 8 bis 25 Hände): genau ein Dealer, jeder Client zeigt den Stand des Dealers,
+  keine Geister- oder Doppelsitze, gespeicherte Chips = Sitz, Summe aller Chips (Sitze + gespeichert)
+  = Start + Rebuys, solange kein Dealer verloren ging.
+
+Ergebnis: siehe 3.4. CI: 1000 Hände mit Seed 1 bei jedem Push und vor jedem Release.
+
+### 3.3 Offen (nur im echten Client prüfbar oder ohne Server nicht lösbar)
+
+- Geht der Dealer mitten in einer Hand verloren, ist die Hand beim neuen Dealer nichtig. Wer ihr Ende
+  oder einen Rebuy noch beim alten Dealer gesehen hat, behält einen anderen gespeicherten Stand (siehe
+  3.4). Ohne feste Instanz (Server) gibt es dafür keine vollständige Lösung.
+- Vertrauen: Der Dealer sieht alle Karten; die Chips, mit denen sich ein Neuer hinsetzt, nennt sein
+  Client; ein verändertes Addon könnte sich per `N` mit hoher Epoche zum Dealer machen.
+- Im Spiel zu prüfen: die genaue Drosselung von Whispern auf Forever (bei 8 Spielern ohne Gruppe
+  ist der Tisch mit 1 Nachricht/s spürbar träge: gemeinsam in eine Gruppe gehen hilft), Verhalten
+  während Ladebildschirmen, Lockdown in Instanzen, die Offline-Systemmeldung, Texturen und Töne.
+
+### 3.4 Ergebnis der Fuzz-Runden (Stand des Commits)
+
+| Lauf | Hände | Verletzungen | Davon offen |
+| --- | --- | --- | --- |
+| Seeds 1, 2, 3, 4 (CI-Form) | je 1000 | 0 | – |
+| Seed 2 | 10.000 | 0 | – |
+| Seed 1 | 10.000 | 3 × Chip-Summe (−980, −1010, −13.518) | ja |
+| Seed 3 | 10.000 | 1 × Chip-Summe (−2760) | ja |
+
+Je 10.000-Hände-Lauf: rund 80.000 Aktionen, 1.000.000 Nachrichten, davon 100.000 verloren,
+20.000 doppelt, 100.000–200.000 gedrosselt; 5000–6000 Disconnects (1100–1200 davon der Dealer),
+3000–3800 Reloads, 900–1000 Übergaben, 4000–5000 Rebuys, 600 Ruhepunkte. Keine Lua-Fehler, keine
+hängende Hand, nie zwei Dealer nach der Ruhephase, nie ein Geister-Sitz, Knöpfe immer regelkonform,
+Hole-Cards nie an Fremde.
+
+Offen:
+- Die vier Abweichungen oben entstehen nach Dealer-Übergaben (ohne Übernahme) unter Dauerbeschuss mit
+  Ausfällen; sie sind reproduzierbar (`luajit tests/test_fuzz.lua 10000 1 -t 33760`, erste Abweichung
+  vor t = 33141), aber noch nicht eingegrenzt.
+- Nach einem verlorenen Dealer (Übernahme oder ganz verlorener Tisch) weichen an rund einem Viertel
+  der Ruhepunkte gespeicherte Stände ab (die nichtige Hand, siehe 3.3); der Fuzz zählt das getrennt.
