@@ -63,6 +63,21 @@ local function trace(message)
   log.entries[log.next] = ("%.3f %s"):format(GetTime(), message)
   log.next = log.next % LOG_SIZE + 1
 end
+-- 1.6.2: a Lua error in the update shows once in the chat instead of leaving the list
+-- silently empty (each distinct message once per session, at most ERR_PRINTS of them).
+-- /tl debug keeps the last one in its snapshot.
+local ERR_PRINTS = 5
+local errSeen, errPrinted = {}, 0
+local function reportError(where, err)
+  local text = where .. ": " .. show(err)
+  lastErr = text
+  if errSeen[text] then return end
+  errSeen[text] = true
+  trace("error " .. text)
+  if errPrinted >= ERR_PRINTS then return end
+  errPrinted = errPrinted + 1
+  print("|cffff5555" .. L.ERROR .. "|r " .. text)
+end
 local PULL_PCT = 80 -- mode dd: own threat (100 = pulls it) from which the row turns yellow
 local MIN_WIDTH, MAX_WIDTH = 160, 640 -- 1.6.1: was 304; text and bars scale with the width
 local MIN_FONT = 8
@@ -106,6 +121,11 @@ if panel.SetBackdrop then
 end
 local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 title:SetPoint("TOPLEFT", 4, -3); title:SetText(L.TITLE)
+-- 1.6.2: a quiet grey line in the empty list explains why it is empty (owner: the UI
+-- explains itself). It goes away as soon as an enemy is listed.
+local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+hint:SetJustifyH("LEFT"); hint:SetWordWrap(false)
+hint:Hide()
 -- Header strip: tooltip with the colour legend, right click menu; dragging moves the frame.
 -- Mode button on its right (current mode, small): left click switches, right click menu.
 local header = CreateFrame("Button", nil, f)
@@ -266,7 +286,11 @@ local function paintNames(r, enemy, target)
     r.nameInset = inset
     r.whoColumn:SetPoint("LEFT", r.whoX - inset, r.textY)
   end
-  if r.name:GetWidth() ~= width then
+  -- 1.6.2: compare with the width we set, never with GetWidth(). In dungeons the name is
+  -- secret, and a font string with secret text answers GetWidth() with a secret value
+  -- (SecretWhenAnchoringSecret); comparing it was a Lua error that left the list empty.
+  if r.nameWidth ~= width then
+    r.nameWidth = width
     r.nameColumn:SetWidth(width)
     r.name:SetWidth(width)
   end
@@ -277,9 +301,10 @@ end
 local pitch, occupied, manualHeight = ROW_PITCH, 0, 0
 local function updatePanel()
   local height = math.max(manualHeight, HEADER_H + FOOTER_H + math.max(1, occupied) * pitch)
-  if panel:GetHeight() ~= height then panel:SetHeight(height) end
+  -- num(): a secret size (never expected here) counts as "differs" instead of a Lua error.
+  if num(panel:GetHeight()) ~= height then panel:SetHeight(height) end
   -- While the mouse sizes the frame, the client owns its size.
-  if not resizing and not InCombatLockdown() and f:GetHeight() ~= height then f:SetHeight(height) end
+  if not resizing and not InCombatLockdown() and num(f:GetHeight()) ~= height then f:SetHeight(height) end
 end
 
 -- Widest of the given texts at this font size (measured like the client draws them).
@@ -333,6 +358,8 @@ local function layout(width, height)
   local textHeight = pitch - 2 - castHeight
   local textY = castHeight / 2
   local shieldSize = math.min(textHeight, font + 2)
+  hint:SetPoint("TOPLEFT", 8, -HEADER_H); hint:SetSize(rowWidth - 8, pitch - 2)
+  setFontSize(hint, font)
   for i = 1, ROW_COUNT do
     local r = rows[i] or extras[i - CLICK_ROWS]
     r:SetPoint("TOPLEFT", 4, -HEADER_H - (i - 1) * pitch)
@@ -347,7 +374,7 @@ local function layout(width, height)
     r.showDist, r.showStage = showDist, showStage
     r.name.nameWidth, r.who.nameWidth = nil, nil
     r.nameColumn:SetPoint("LEFT", nameX, textY); r.nameColumn:SetSize(nameWidth, textHeight)
-    r.name:SetWidth(nameWidth)
+    r.name:SetWidth(nameWidth); r.nameWidth = nameWidth
     r.whoColumn:SetPoint("LEFT", whoX, textY); r.whoColumn:SetSize(whoWidth, textHeight)
     r.who:SetWidth(whoWidth)
     r.stage:SetPoint("LEFT", stageX, textY); r.stage:SetWidth(stageWidth)
@@ -533,7 +560,11 @@ local function threat(g, u)
   local tanking, st, pct = UnitDetailedThreatSituation(g, u)
   local unavailable = secret(st) or secret(pct)
   st = num(st)
-  if st == nil then st = num(UnitThreatSituation(g, u)) end
+  if st == nil then
+    local simple = UnitThreatSituation(g, u)
+    unavailable = unavailable or secret(simple)
+    st = num(simple)
+  end
   if st ~= 0 and st ~= 1 and st ~= 2 and st ~= 3 then st = nil end
   return st, yes(tanking), num(pct), unavailable
 end
@@ -542,13 +573,18 @@ end
 -- Links (readable values only): a group member is on its threat table; it targets a
 -- group member; a group member in combat targets it. Distance and the enemy's own
 -- combat state do not matter. Not linked: nil, or a grey idle row with /tl all.
+-- 1.6.2: a hidden enemy also returns why (for /tl debug): "friendly", "dead", "nolink"
+-- (readable values, no link) or "secret" (no link, but some proof was unreadable).
 local function info(u, group)
-  if not (yes(UnitExists(u)) and yes(UnitCanAttack("player", u))) or yes(UnitIsDead(u)) then return nil end
+  if not yes(UnitExists(u)) then return nil, "gone" end
+  if not yes(UnitCanAttack("player", u)) then return nil, "friendly" end
+  if yes(UnitIsDead(u)) then return nil, "dead" end
   local linked, holder, why = false, nil, nil
   local myst, mypct, closest
-  local leadUnknown = false
+  local leadUnknown, unreadable = false, false
   for _, g in ipairs(group) do
     local st, tanking, pct, unavailable = threat(g, u)
+    if unavailable then unreadable = true end
     if isPlayer(g) then
       myst, mypct = st, pct
     elseif pct then
@@ -565,6 +601,8 @@ local function info(u, group)
   if victim then
     linked = true; why = why or "target"
     holder = holder or victim
+  elseif yes(UnitExists(u .. "target")) and secret(UnitGUID(u .. "target")) then
+    unreadable = true
   end
   -- A group member who is in combat targets it.
   if not linked then
@@ -579,7 +617,7 @@ local function info(u, group)
       local r = UnitReaction and num(UnitReaction(u, "player"))
       if r and r <= 3 then return {u = u, idle = true, why = "idle"} end
     end
-    return nil
+    return nil, unreadable and "secret" or "nolink"
   end
   -- My own state: from my threat status; if unreadable, from who it hits.
   local st = myst
@@ -923,14 +961,43 @@ local function modeLabel()
   return name
 end
 
+-- 1.6.2: one row's error must not stop the others (the list stayed empty when the first
+-- row failed before it was made visible). The enemy stays visible with what was painted.
+local function safePaint(r, e, mode)
+  local ok, err = pcall(paint, r, e, mode)
+  if ok then return end
+  reportError("row", err)
+  pcall(r.SetAlpha, r, e and 1 or 0)
+end
+
+-- /tl debug: how many nameplates exist, how many are listed and why the others are not.
+local listState = "list none"
+local HIDDEN_WHY = {"nolink", "secret", "friendly", "dead"}
+-- Per nameplate, for /tl debug: listed with link and colour (e.g. "threat:mine", "idle"),
+-- or why it is hidden. Logged with the unit's line whenever it changes.
+local unitWhy = {}
+
 local assigned = {}  -- row -> unit (nameplateN), reassigned only out of combat
 local function draw()
   local mode = currentMode()
   modeText:SetText(modeLabel())
   local group, found = groupUnits(), {}
+  local hidden, total = {nolink = 0, secret = 0, friendly = 0, dead = 0}, 0
   for i = 1, 40 do
-    local e = info("nameplate" .. i, group)
+    local e, why = info("nameplate" .. i, group)
     if e then e.idx = i; found[#found + 1] = e end
+    unitWhy["nameplate" .. i] = e and (e.idle and "idle" or tostring(e.why) .. ":" .. classify(e, mode)) or why
+    if e or why ~= "gone" then total = total + 1 end
+    if not e and hidden[why] then hidden[why] = hidden[why] + 1 end
+  end
+  local parts = {("list total=%d shown=%d"):format(total, #found)}
+  for _, k in ipairs(HIDDEN_WHY) do parts[#parts + 1] = k .. "=" .. hidden[k] end
+  listState = table.concat(parts, " ")
+  if debugLast and debugLast.list ~= listState then debugLast.list = listState; trace(listState) end
+  if #found == 0 then
+    hint:SetText(db and db.all == true and L.HINT_EMPTY_ALL or L.HINT_EMPTY); hint:Show()
+  else
+    hint:Hide()
   end
   for _, e in ipairs(found) do e.rank = rank(e, mode) end
   table.sort(found, function(a, b) if a.rank ~= b.rank then return a.rank < b.rank end return a.idx < b.idx end)
@@ -949,18 +1016,18 @@ local function draw()
   local used, lastRow = {}, 0
   for i = 1, CLICK_ROWS do
     local e = assigned[i] and byUnit[assigned[i]]
-    paint(rows[i], e, mode); if e then used[e.u] = true; lastRow = i end
+    safePaint(rows[i], e, mode); if e then used[e.u] = true; lastRow = i end
   end
   local k = 0
   for _, e in ipairs(found) do
     if not used[e.u] and k < EXTRA_ROWS then
       k = k + 1
       extras[k]:SetPoint("TOPLEFT", 4, -HEADER_H - (lastRow + k - 1) * pitch)
-      paint(extras[k], e, mode)
+      safePaint(extras[k], e, mode)
       used[e.u] = true
     end
   end
-  for i = k + 1, EXTRA_ROWS do paint(extras[i], nil) end
+  for i = k + 1, EXTRA_ROWS do safePaint(extras[i], nil) end
   occupied = lastRow + k
   updatePanel()
   title:SetText(#found > 0 and L.TITLE_N:format(#found) or L.TITLE)
@@ -971,7 +1038,7 @@ end
 -- logged on change, next to TankList's own cast state for that unit.
 local function debugCast(unit, listed)
   local c = casts[unit]
-  local state = ("listed=%s state=%s cast[%s] channel[%s]"):format(show(listed),
+  local state = ("listed=%s why=%s state=%s cast[%s] channel[%s]"):format(show(listed), tostring(unitWhy[unit]),
     c and (c.ended and "ended " .. c.how or c.kind) or "none",
     dump(pcall(UnitCastingInfo, unit)), dump(pcall(UnitChannelInfo, unit)))
   if debugLast[unit] ~= state then
@@ -993,15 +1060,17 @@ end
 
 local acc = 0
 f:SetScript("OnUpdate", function(_, dt)
-  animateCasts(allRows)
+  -- 1.6.2: the per-frame cast animation is protected too; an error there used to stop
+  -- the whole OnUpdate (and with it every draw) without any message.
+  local okCast, castErr = pcall(animateCasts, allRows)
+  if not okCast then reportError("cast", castErr) end
   acc = acc + dt; if acc < 0.15 then return end; acc = 0
   local ok, result = pcall(draw)
-  if not ok and result ~= lastErr then
-    lastErr = result
-    print("|cffff5555" .. L.ERROR .. "|r " .. tostring(result))
-    trace("draw error: " .. show(result))
+  if not ok then reportError("draw", result) end
+  if debugLast then
+    local okDebug, debugErr = pcall(debugCasts, ok and result or nil)
+    if not okDebug then reportError("debug", debugErr) end
   end
-  if debugLast then debugCasts(ok and result or nil) end
 end)
 
 -- Switching the mode only changes colours and order, so it also works in combat.
@@ -1052,7 +1121,7 @@ if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.
   TankList_TEST.panel, TankList_TEST.draw = panel, draw
   TankList_TEST.paintNames = paintNames
   TankList_TEST.allRows, TankList_TEST.CAST_COLOR, TankList_TEST.layoutInfo = allRows, CAST_COLOR, layoutInfo
-  TankList_TEST.title, TankList_TEST.modeText = title, modeText
+  TankList_TEST.title, TankList_TEST.modeText, TankList_TEST.hint = title, modeText, hint
   TankList_TEST.slash = function(msg) SlashCmdList.TANKLIST(msg) end
   TankList_TEST.setdb = function(t) db = t end end
 f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("SPELLS_CHANGED")
@@ -1133,7 +1202,8 @@ SlashCmdList.TANKLIST = function(msg)
       local addonVersion = C_AddOns and C_AddOns.GetAddOnMetadata("TankList", "Version")
       trace(("addon=%s client=%s build=%s interface=%s"):format(show(addonVersion), show(version), show(build), show(interface)))
     end
-    local state = resizeState()
+    -- 1.6.2: the snapshot always names the list state and the last error.
+    local state = resizeState() .. " " .. listState .. " lastError=" .. show(lastErr)
     trace("snapshot " .. state)
     print(L.DEBUG_ON)
     print(state)

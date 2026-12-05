@@ -208,6 +208,37 @@ Arial Narrow statt Friz Quadrata, flache Texturen, einfaches Schild statt Atlas.
   ([UnitFrameUtil.lua, Zeile 487](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_UnitFrame/Shared/UnitFrameUtil.lua#L487)):
   `SetAlphaFromBoolean` statt `SetShown`. Übernommen, ebenso die Schwester `SetVertexColorFromBoolean`.
 
+## Fehlerfestigkeit und leere Liste (1.6.2)
+
+**Ursache FB-JZZ8 (Owner im Dungeon mit 1.6.1: „zeigt nichts an“), aus dem Code und der
+Forever-Dokumentation abgeleitet, im Client noch durch `/tl debug` zu bestätigen:** Auf
+Dungeon- und Schlachtzugskarten sind Gegnernamen geheim (`UnitName`:
+`SecretWhenUnitNameIdentityRestricted`). Eine Schriftzeile mit geheimem Text hat geheime
+Ausmaße, und `GetWidth()` liefert dann einen geheimen Wert
+([SimpleScriptRegionAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleScriptRegionAPIDocumentation.lua#L323-L327),
+`SecretWhenAnchoringSecret`). Bis 1.6.1 verglich das Zeichnen der Namen `GetWidth()` mit der
+Sollbreite. Ab der zweiten Zeichnung war das ein Lua-Fehler, und zwar noch bevor die erste Zeile
+sichtbar geschaltet wurde. Die Liste blieb leer, der Fehler stand nur einmal im Chat. Der Fehler
+steckt seit den gekürzten Namen (vor 1.5.0) im Code, ein Rückschritt auf 1.5.2 hätte nicht geholfen.
+
+**Regeln seit 1.6.2:**
+- Kein Vergleich mit einer gelesenen Größe von Elementen, die geheimen Text tragen können. Die
+  Namensbreite merkt sich TankList selbst. Fenster- und Hintergrundhöhe gehen durch `num()`, ein
+  geheimer Wert zählt dort als „anders“ statt als Fehler.
+- Jede Zeile wird einzeln in `pcall` gezeichnet. Scheitert eine, zeichnen die übrigen weiter, und
+  der Gegner bleibt mit dem Gezeichneten sichtbar. Die Zauberanimation pro Bild und die
+  Diagnose laufen ebenfalls in `pcall`.
+- Jede neue Fehlermeldung erscheint einmal rot im Chat („TankList-Fehler: row|cast|draw|debug: …“),
+  höchstens fünf verschiedene je Sitzung. Die letzte steht im `/tl debug`-Snapshot.
+- Leere Liste: eine dezente graue Zeile in Spielsprache, „Keine Gegner mit Gruppenbezug. /tl all
+  zeigt alle.“ (mit `/tl all`: „Keine Gegner in Sicht.“). Sie verschwindet, sobald ein Gegner
+  gelistet ist. Ungepullte Gegner stehen absichtlich nicht in der Liste (Gruppenbezug, siehe oben).
+  Im Mitschnitt von FB-JZZ8 standen außerhalb des Kampfes fünf Namensplaketten, keine gelistet.
+
+Regressionstest in `tests/test_logic.lua`: Dungeon mit geheimen Namen und GUIDs, vier Gegner in
+der Gruppe, ein Zauber, beide Modi (`tank`, `dd`), mehrere Zeichnungen vor und im Kampf. Der Mock
+wirft bei `GetWidth()` auf geheimem Text, weil reines Lua `geheim ~= Zahl` nicht abfangen kann.
+
 ## Diagnose `/tl debug`
 
 Ringpuffer mit 400 Einträgen in `TankListDB.debugLog` (`entries`, `next` = nächster
@@ -220,5 +251,13 @@ Nutzlast, je Zauber `cast start <unit> kind=… by=<Event|Beleg>` und
 `… fade how=…`, `… none`), Nameplate-Wechsel, einen fehlgeschlagenen Boolean-Setter mit
 `pcall`-Fehler, den Resize-Zustand (Sperre, Kampf, Griff sichtbar, Maus, Ebenen, Größe,
 `IsResizable`, `GetResizeBounds`) bei Mausdruck, Start, Ende und Griffwechsel sowie
-Zeichenfehler. Geheime Werte stehen nur als `secret` darin; bei geheimer Unterbrechbarkeit steht
+Fehler (`error row|cast|draw|debug: …`). Bei Änderung und in jedem Snapshot steht der Listenstand
+`list total=<Namensplaketten> shown=<gelistet> nolink=… secret=… friendly=… dead=…`: `nolink` =
+lesbare Werte, aber kein Gruppenbezug; `secret` = kein Bezug nachweisbar, weil Bedrohung oder
+Ziel geheim waren. Die Entfernung ist kein Grund, sie blendet nichts aus. Der Snapshot endet mit
+`lastError=<letzter Fehler oder nil>`. Die Zeile je Namensplakette
+(`nameplateN listed=… why=… state=… cast[…] channel[…]`) wird bei jedem Wechsel neu geschrieben.
+`why` ist der Grund fürs Ausblenden oder, wenn gelistet, Bezug und Farbe (etwa `threat:mine`,
+`target:other`, `idle`). `cast[true]` ohne weitere Werte heißt: Der Aufruf gelang, kein Zauber
+läuft. Ein geheimer Wert stünde dort als `secret`. Geheime Werte stehen nur als `secret` darin; bei geheimer Unterbrechbarkeit steht
 nur `colour=boolean shield=boolean`.

@@ -99,7 +99,14 @@ function frameMethods:SetWidth(w) self.width = w end
 function frameMethods:SetHeight(h) self.height = h end
 function frameMethods:SetClipsChildren(clips) self.clips = clips end
 function frameMethods:SetMaxLines(lines) self.lines = lines end
-function frameMethods:GetWidth() return rawget(self, "width") or 0 end
+-- GetWidth/GetHeight: SecretWhenAnchoringSecret (SimpleScriptRegionAPIDocumentation.lua).
+-- A font string with secret text has secret extents; the client returns a secret value
+-- and comparing it (~=) is a Lua error. Plain Lua cannot raise on table ~= number, so
+-- the mock raises at the call: addon code must not read the size of secret text.
+function frameMethods:GetWidth()
+  if issecretvalue(rawget(self, "text")) then error("GetWidth: secret (anchoring secret), compare = Lua error", 2) end
+  return rawget(self, "width") or 0
+end
 function frameMethods:GetHeight() return rawget(self, "height") or 0 end
 function frameMethods:SetFrameLevel(level) self.level = level end
 function frameMethods:GetFrameLevel()
@@ -744,7 +751,7 @@ if T.classify then
   window:GetScript("OnUpdate")(window, 0.15)
   text = table.concat(log.entries, "\n")
   check("Debug: Rohwerte in dokumentierter Reihenfolge, geheim nur als Marker",
-    text:find("nameplate1 listed=true state=channel cast%[true%] channel%[true,secret,secret,secret,secret,secret,false,secret,secret,false,0,1%]"))
+    text:find("nameplate1 listed=true why=[a-z]+:[a-z0-9]+ state=channel cast%[true%] channel%[true,secret,secret,secret,secret,secret,false,secret,secret,false,0,1%]"))
   for _ = 1, 500 do fire("UNIT_SPELLCAST_START", "nameplate1") end
   check("Debug: begrenzter Ringpuffer, Event-Payload maskiert",
     #log.entries == 400 and text ~= "" and table.concat(log.entries, "\n"):find("UNIT_SPELLCAST_START nameplate1 state=cast payload=nameplate1,secret,secret,1", 1, true))
@@ -797,6 +804,118 @@ if T.classify then
   combat = false
   event("PLAYER_REGEN_ENABLED")
   check("Fenster: Griff nach dem Kampf wieder sichtbar", grip.visible == true)
+end
+-- 1.6.2 regression (FB-JZZ8, owner in a dungeon with 1.6.1: "zeigt nichts an"). On an
+-- addon-restricted map enemy names and GUIDs are secret. After the first draw a row holds
+-- a secret name; the next draw read r.name:GetWidth() (secret) and compared it: Lua error
+-- before r:SetAlpha, every row stayed invisible. Several enemies, group, nameplates, casts.
+if T.hint then
+  local function check(name, ok) -- writes directly: print is captured below
+    if not ok then fails = fails + 1 end
+    io.write(string.format("%-4s %s\n", ok and "ok" or "FAIL", name))
+  end
+  local window = T.window
+  local printed = {}
+  local realPrint = print
+  print = function(s) printed[#printed + 1] = tostring(s) end
+  local function tick() window:GetScript("OnUpdate")(window, 0.15) end
+  local function dungeon(modeName)
+    W = base()
+    W.nameSecret, W.guidSecret = true, true
+    for i = 1, 4 do
+      local token = "nameplate" .. i
+      W.units[token] = {guid = "Creature-0-" .. i, name = "Mob " .. i, enemy = true, combat = true}
+      W.threat["player>" .. token] = {i == 1, i == 1 and 3 or 1, i == 1 and 100 or 60}
+      W.threat["party2>" .. token] = {i ~= 1, i ~= 1 and 3 or 1, i ~= 1 and 100 or 40}
+      W.tgt[token] = i == 1 and "player" or "party2"
+    end
+    W.casts = {nameplate3 = {kind = "cast", name = "Schattenblitz", start = 0, finish = 2000}}
+    local d = {mode = modeName, all = false}
+    T.setdb(d)
+    combat = false
+    for _ = 1, 3 do tick() end -- pull: rows get the secret names
+    combat = true
+    for _ = 1, 3 do tick() end -- in combat: the next draws must still paint every row
+    local visible = 0
+    for i = 1, 4 do if (T.rows[i].alpha or 0) > 0 then visible = visible + 1 end end
+    combat = false
+    W.casts = nil
+    return visible, d
+  end
+  for _, modeName in ipairs{"tank", "dd"} do
+    printed = {}
+    local visible = dungeon(modeName)
+    check(("Dungeon (%s): geheime Namen und GUIDs, 4 Gegner in Gruppe, alle Zeilen sichtbar"):format(modeName),
+      visible == 4 and T.title.text == ns.L.TITLE_N:format(4) and #printed == 0 and not T.hint.visible
+      or realPrint(visible, T.title.text, printed[1]))
+  end
+
+  -- One row's error does not empty the list; the error shows once in the chat.
+  printed = {}
+  W = base()
+  for i = 1, 3 do
+    local token = "nameplate" .. i
+    W.units[token] = {guid = "Creature-0-" .. i, name = "Mob " .. i, enemy = true, combat = true}
+    W.tgt[token] = "party1"
+  end
+  T.setdb({mode = "tank", all = false})
+  local realHealthMax = UnitHealthMax
+  UnitHealthMax = function(unit) if unit == "nameplate2" then error("boom in row") end return 100 end
+  for _ = 1, 4 do tick() end
+  UnitHealthMax = realHealthMax
+  local errLines = 0
+  for _, s in ipairs(printed) do if s:find(ns.L.ERROR, 1, true) and s:find("row: ", 1, true) then errLines = errLines + 1 end end
+  check("Fehler in einer Zeile: übrige Zeilen gezeichnet, Gegner bleibt sichtbar, Meldung genau einmal",
+    T.rows[1].alpha == 1 and T.rows[2].alpha == 1 and T.rows[3].alpha == 1 and errLines == 1
+    and T.title.text == ns.L.TITLE_N:format(3) or realPrint(errLines, T.rows[2].alpha, T.title.text))
+
+  -- An error in the per-frame cast animation shows once and the list still draws.
+  printed = {}
+  local r16 = T.allRows[16]
+  T.casts.nameplate9 = {kind = "cast"}
+  r16.castUnit, r16.castTimed = "nameplate9", true
+  rawset(r16.castProgress, "SetValue", function() error("boom in animation") end)
+  W.units.nameplate4 = {guid = "Creature-0-4", name = "Mob 4", enemy = true, combat = true}
+  W.tgt.nameplate4 = "party1"
+  for _ = 1, 3 do tick() end
+  local castLines = 0
+  for _, s in ipairs(printed) do if s:find("cast: ", 1, true) then castLines = castLines + 1 end end
+  check("Fehler in der Zauberanimation: Meldung einmal, Liste zeichnet weiter",
+    castLines == 1 and T.title.text == ns.L.TITLE_N:format(4) or realPrint(castLines, T.title.text))
+  rawset(r16.castProgress, "SetValue", nil)
+  r16.castUnit, r16.castTimed = nil, false
+  T.casts.nameplate9 = nil
+
+  -- Empty list explains itself; /tl debug names list state, hidden reasons and the last error.
+  W = base()
+  W.tgt.nameplate1 = "stranger"
+  W.units.nameplate2 = {guid = "Creature-0-2", name = "Mob 2", enemy = true, combat = true}
+  W.tgt.nameplate2 = "stranger"
+  W.threatMode = "secret"; W.guidSecret = true
+  local d = {mode = "tank", all = false}
+  T.setdb(d)
+  tick()
+  check("Leere Liste: graue Hinweiszeile in Spielsprache", T.hint.visible and T.hint.text == ns.L.HINT_EMPTY)
+  T.slash("debug"); tick()
+  local log = table.concat(d.debugLog.entries, "\n")
+  check("/tl debug: Snapshot mit Listenstand, Gründen und letztem Fehler",
+    log:find("list total=2 shown=0 nolink=0 secret=2 friendly=0 dead=0", 1, true)
+    and log:find("lastError=cast: ", 1, true) or realPrint(log))
+  W.threatMode = "open"; W.guidSecret = false
+  tick()
+  log = table.concat(d.debugLog.entries, "\n")
+  check("/tl debug: lesbar ohne Gruppenbezug heißt nolink", log:find("list total=2 shown=0 nolink=2", 1, true) or realPrint(log))
+  W.tgt.nameplate1 = "party1"
+  tick()
+  check("Hinweiszeile verschwindet, sobald ein Gegner gelistet ist", not T.hint.visible)
+  log = table.concat(d.debugLog.entries, "\n")
+  check("/tl debug: je Gegner ein Eintrag bei jedem Statuswechsel (Grund, dann gelistet mit Farbe)",
+    log:find("nameplate1 listed=false why=secret state=none", 1, true)
+    and log:find("nameplate1 listed=false why=nolink state=none", 1, true)
+    and log:find("nameplate1 listed=true why=target:other state=none", 1, true)
+    and log:find("nameplate2 listed=false why=nolink", 1, true) or realPrint(log))
+  T.slash("debug off")
+  print = realPrint
 end
 print(label .. ": " .. (fails == 0 and "ALLE OK" or (fails .. " Fehler")))
 if fails > 0 then os.exit(1) end

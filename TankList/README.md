@@ -15,6 +15,7 @@ fighting you or your group, its health, your threat and who has aggro.
   red = a group member (not you, not another tank) has it, teal = another tank has it, light grey = fighting your group, aggro unknown;
   dark grey (only with `/tl all`) = hostile, no link to your group.
 - Values the client keeps secret never count as red: the row stays neutral.
+- Enemies you have not pulled yet are not listed. An empty list says so in a grey line ("/tl all shows all").
 - Enemy casts: a thin bar under the name fills while the enemy casts. Yellow-orange = can be interrupted,
   grey with a shield = cannot, pale blue = unknown, red = interrupted. Plain melee shows nothing.
 - Click a row to target the enemy. Enemies joining mid-combat appear in extra rows (visible, not clickable).
@@ -28,7 +29,8 @@ If something does not work: type `/tl debug`, play normally with enemy nameplate
 (for the window: `/tl unlock` and drag the corner outside combat), then type `/reload`.
 Send `_forever_/WTF/Account/<account>/SavedVariables/TankList.lua` to the owner.
 The log keeps the last 400 entries in `TankListDB.debugLog`: what the WoW API returned
-(secret values only as the word "secret"), cast events and the resize state. Recording
+(secret values only as the word "secret"), cast events, the resize state, how many enemies
+are listed and why the others are not, and the last error. A Lua error shows once in the chat. Recording
 stops with `/tl debug off` or the reload. `/tl debug threat` prints the old threat dump to chat.
 
 ---
@@ -49,6 +51,7 @@ der mit dir oder deiner Gruppe kämpft, mit Leben, deiner Bedrohung und wer die 
 - Modus **Tank**, Farben: Grün = du hast Aggro, Gelb = jemand holt auf, Orange = du hast die höchste Bedrohung, aber er schlägt jemand anderen,
   Rot = ein Gruppenmitglied (nicht du, kein anderer Tank) hat ihn, Türkis = ein anderer Tank hat ihn, Hellgrau = kämpft mit der Gruppe, Aggro unbekannt;
   Dunkelgrau (nur mit `/tl all`) = feindlich, ohne Bezug zur Gruppe.
+- Gegner, die du noch nicht gezogen hast, stehen nicht in der Liste. Eine leere Liste sagt das in einer grauen Zeile („/tl all zeigt alle“).
 - Gegnerzauber: Eine schmale Leiste unter dem Namen füllt sich, solange der Gegner zaubert. Gelb-orange = unterbrechbar,
   grau mit Schild = nicht unterbrechbar, hellblau = unbekannt, rot = unterbrochen. Im reinen Nahkampf erscheint nichts.
 - Klick auf eine Zeile wählt den Gegner als Ziel. Gegner, die mitten im Kampf dazukommen, erscheinen in Zusatzzeilen (sichtbar, nicht klickbar).
@@ -63,8 +66,9 @@ Namensplaketten spielen (fürs Fenster: `/tl unlock` und außerhalb des Kampfes 
 der Ecke ziehen), dann `/reload`. Die Datei
 `_forever_/WTF/Account/<Konto>/SavedVariables/TankList.lua` an den Owner schicken.
 Das Protokoll hält die letzten 400 Einträge in `TankListDB.debugLog`: was die
-WoW-API geliefert hat (geheime Werte nur als Wort „secret“), Zauber-Ereignisse und
-den Zustand beim Größerziehen. `/tl debug off` oder das Neuladen beendet die
+WoW-API geliefert hat (geheime Werte nur als Wort „secret“), Zauber-Ereignisse,
+den Zustand beim Größerziehen, wie viele Gegner gelistet sind und warum die anderen nicht,
+und den letzten Fehler. Ein Lua-Fehler erscheint einmal im Chat. `/tl debug off` oder das Neuladen beendet die
 Aufzeichnung. `/tl debug threat` gibt die alte Bedrohungsübersicht im Chat aus.
 
 Lizenz: MIT

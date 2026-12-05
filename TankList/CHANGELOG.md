@@ -1,3 +1,12 @@
+# TankList 1.6.2
+
+- Repariert: In Dungeons konnte die Liste im Kampf leer bleiben. WoW hält dort die Gegnernamen geheim, und TankList stolperte beim Kürzen der Namen darüber. Jetzt zeichnet jede Zeile für sich: Klappt bei einem Gegner etwas nicht, siehst du die anderen trotzdem, und der Fehler steht einmal rot im Chat. Im Spiel noch ungeprüft.
+- Neu: Ist die Liste leer, steht dort grau „Keine Gegner mit Gruppenbezug. /tl all zeigt alle.“ Gegner, die du noch nicht gezogen hast, zeigt TankList absichtlich nicht.
+- `/tl debug` schreibt jetzt je Gegner bei jedem Wechsel, ob er gelistet ist und warum nicht, dazu im Snapshot den letzten Fehler.
+- Fixed: in dungeons the list could stay empty in combat. WoW keeps enemy names secret there, and TankList tripped over that while shortening names. Now every row draws on its own: if one enemy fails, you still see the others, and the error shows once in red in the chat. Not yet tested in the game.
+- New: an empty list says in grey "No enemies linked to your group. /tl all shows all." Enemies you have not pulled are left out on purpose.
+- `/tl debug` now logs per enemy, on every change, whether it is listed and why not, and the snapshot names the last error.
+
 # TankList 1.6.1
 
 - Das Fenster lässt sich nach `/tl unlock` jetzt viel schmaler ziehen (bis 160 statt 304). Schrift, Spalten und Balken werden mit kleiner, lange Namen enden mit „…“. Wird es eng, fallen zuerst das Wort zur Bedrohung und dann das zur Entfernung weg; Balken, Strich und das Verblassen der Zeile zeigen beides weiter. Im Spiel noch ungeprüft.
