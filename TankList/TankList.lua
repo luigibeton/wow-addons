@@ -64,7 +64,8 @@ local function trace(message)
   log.next = log.next % LOG_SIZE + 1
 end
 local PULL_PCT = 80 -- mode dd: own threat (100 = pulls it) from which the row turns yellow
-local MIN_WIDTH, MAX_WIDTH = 304, 640
+local MIN_WIDTH, MAX_WIDTH = 160, 640 -- 1.6.1: was 304; text and bars scale with the width
+local MIN_FONT = 8
 local MIN_HEIGHT, MAX_HEIGHT = HEADER_H + FOOTER_H + MIN_PITCH, 578
 local function bounded(value, fallback, low, high)
   if type(value) ~= "number" or value ~= value then return fallback end
@@ -281,22 +282,52 @@ local function updatePanel()
   if not resizing and not InCombatLockdown() and f:GetHeight() ~= height then f:SetHeight(height) end
 end
 
+-- Widest of the given texts at this font size (measured like the client draws them).
+local function widest(texts, size)
+  local font, _, flags = nameRuler:GetFont()
+  nameRuler:SetFont(font, size, flags or "")
+  local w = 0
+  for _, s in ipairs(texts) do nameRuler:SetText(s); w = math.max(w, nameRuler:GetStringWidth()) end
+  return math.ceil(w) + 2
+end
+local layoutInfo = {} -- last layout, for tests and /tl debug
+-- 1.6.1: everything scales with the width (font, columns, bars). Narrow windows drop
+-- the threat word first, then the distance word (the gauge, the dash and the row's
+-- fading by distance still show both). Columns never overlap and are as wide as their
+-- longest word, so nothing is cut off; only enemy, target and spell names end with "…".
 local function layout(width, height)
   if not resizing then f:SetWidth(width) end
   manualHeight = height or 0
   pitch = math.max(MIN_PITCH, ((height or HEIGHT) - HEADER_H - FOOTER_H) / ROW_COUNT)
-  local font = math.floor(math.min(16, width / 29, 10 + (pitch - 16) / 3))
+  local font = math.floor(math.min(16, math.max(MIN_FONT, width / 29), 10 + (pitch - 16) / 3))
   local rowWidth = width - 8
   local nameX = 12 + font
-  local stageWidth = font * 6
-  local distanceWidth = font * 5
-  local leadWidth = math.floor(width * 0.12)
-  local leadX = rowWidth - distanceWidth - leadWidth - 10
-  local stageX = leadX - stageWidth - 4
-  local whoWidth = math.floor((stageX - nameX) * 0.30)
-  local whoX = stageX - whoWidth - 4
-  local castInset = math.floor((stageX - nameX) * 0.24)
-  local castWidth = stageWidth + castInset
+  local leadWidth = math.max(12, math.floor(width * 0.12))
+  local distanceWidth = widest({L.BAND_MELEE, L.BAND_CHARGE, L.BAND_30, L.BAND_FAR}, font)
+  local stageWidth = widest({L.LEAD_STRONG, L.LEAD_GOOD, L.LEAD_WEAK, L.LEAD_LOST, L.LEAD_PULLED}, font)
+  -- Room between the name start and the gauge (gauge 4 from the next column, 3 at the edge).
+  local free = rowWidth - 3 - leadWidth - 4 - nameX
+  local minNames = font * 12 -- enemy name, its target and (while casting) the spell name
+  local showDist = free - distanceWidth - 4 >= minNames
+  if not showDist then distanceWidth = 0 end
+  free = free - (showDist and distanceWidth + 4 or 0)
+  local showStage = free - stageWidth - 4 >= minNames
+  if not showStage then stageWidth = 0 end
+  local leadX = rowWidth - 3 - (showDist and distanceWidth + 4 or 0) - leadWidth
+  local stageX = showStage and leadX - 4 - stageWidth or leadX
+  local nameArea = stageX - 4 - nameX
+  local whoWidth = math.floor(nameArea * 0.30)
+  local whoX = stageX - 4 - whoWidth
+  local castInset = math.floor(nameArea * (showStage and 0.24 or 0.45))
+  local castWidth = (showStage and stageWidth or -4) + castInset
+  -- Header: title and mode follow the font, the mode button is as wide as its longest label.
+  local headerFont = math.min(10, font)
+  setFontSize(title, headerFont); setFontSize(modeText, headerFont)
+  local modeWidth = widest({L.MODE_AUTO_FMT:format(L.MODE_TANK), L.MODE_AUTO_FMT:format(L.MODE_DD), L.MODE_TANK, L.MODE_DD}, headerFont)
+  modeBtn:SetWidth(modeWidth + 8)
+  layoutInfo.font, layoutInfo.showDist, layoutInfo.showStage = font, showDist, showStage
+  layoutInfo.titleWidth = widest({L.TITLE_N:format(ROW_COUNT)}, headerFont)
+  layoutInfo.modeWidth = modeWidth + 8
   -- Fixed cast bar at the bottom of every row (border included); the text line sits above it.
   local castHeight = math.max(4, math.floor(pitch / 4))
   local textHeight = pitch - 2 - castHeight
@@ -313,6 +344,7 @@ local function layout(width, height)
     local nameWidth = whoX - nameX - 4
     r.shortNameWidth, r.longNameWidth, r.targetNameWidth = nameWidth, stageX - nameX - 4, whoWidth
     r.whoX, r.castInset, r.nameInset = whoX, castInset, nil
+    r.showDist, r.showStage = showDist, showStage
     r.name.nameWidth, r.who.nameWidth = nil, nil
     r.nameColumn:SetPoint("LEFT", nameX, textY); r.nameColumn:SetSize(nameWidth, textHeight)
     r.name:SetWidth(nameWidth)
@@ -867,7 +899,7 @@ local function paint(r, e, mode)
   r.bar:SetStatusBarColor(c[1] * k, c[2] * k, c[3] * k, 0.9)
   local state, lead = leadFor(e, mode, key)
   paintLead(r, state, lead, c)
-  r.stage:SetText(mode == "dd" and state == "lost" and L.LEAD_PULLED or LEAD_LABEL[state])
+  r.stage:SetText(r.showStage and (mode == "dd" and state == "lost" and L.LEAD_PULLED or LEAD_LABEL[state]) or "")
   -- Is it attacking a healer in the group? Then blink the border.
   local victim = e.holder
   if victim and memberRole(victim) == "HEALER" then
@@ -880,7 +912,7 @@ local function paint(r, e, mode)
   paintNames(r, UnitName(e.u), target)
   if yes(UnitExists("target")) and same(e.u, "target") then r.hl:Show() else r.hl:Hide() end
   local band = rangeBand(e.u)
-  r.dist:SetText(band and BAND_TXT[band] or "")
+  r.dist:SetText(r.showDist and band and BAND_TXT[band] or "")
   r:SetAlpha(state ~= "lost" and band and BAND_ALPHA[band] or 1)
 end
 
@@ -1019,7 +1051,8 @@ if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.
   TankList_TEST.casts, TankList_TEST.castWatch = casts, castWatch
   TankList_TEST.panel, TankList_TEST.draw = panel, draw
   TankList_TEST.paintNames = paintNames
-  TankList_TEST.allRows, TankList_TEST.CAST_COLOR = allRows, CAST_COLOR
+  TankList_TEST.allRows, TankList_TEST.CAST_COLOR, TankList_TEST.layoutInfo = allRows, CAST_COLOR, layoutInfo
+  TankList_TEST.title, TankList_TEST.modeText = title, modeText
   TankList_TEST.slash = function(msg) SlashCmdList.TANKLIST(msg) end
   TankList_TEST.setdb = function(t) db = t end end
 f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("SPELLS_CHANGED")

@@ -31,7 +31,8 @@ und mehr Gegnern lag der Griff frei. Belegt durch den Code, im Client noch durch
 ([FloatingChatFrame.xml](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_ChatFrameBase/Mainline/FloatingChatFrame.xml#L464-L502)).
 TankList macht es genauso:
 
-- Fenster `SetResizable(true)` und `SetResizeBounds(304, 50, 640, 578)`. Forever 1.60.1 hat
+- Fenster `SetResizable(true)` und `SetResizeBounds(160, 50, 640, 578)` (Mindestbreite seit
+  1.6.1 160 statt 304, siehe „Breite und Skalierung“). Forever 1.60.1 hat
   `SetResizeBounds`, `SetMinResize`/`SetMaxResize` gibt es dort nicht
   ([SimpleFrameAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleFrameAPIDocumentation.lua#L1437-L1458)).
 - Griff 16×16 mit `EnableMouse(true)`, Frame-Ebene Fenster + 10 (über Zeile +1, Balken +2,
@@ -59,6 +60,39 @@ Vergrößern. Ohne Zauber ist sie unsichtbar.
 
 Der Bedrohungsbalken (Spur in derselben helleren Farbe wie die Zauberleiste) erscheint nur mit
 einem Wert. Ein unbekannter Vorsprung zeigt nur den grauen Strich links und **kein Wort**.
+
+## Breite und Skalierung (1.6.1)
+
+Meldung aus dem Feedback-Knopf (1.6.0, Windows): Das Fenster ließ sich nicht schmaler machen,
+Text und Anzeige sollen mitskalieren. In den SavedVariables stand `width = 304`, die damalige
+Mindestbreite.
+
+- **Mindestbreite 160** (vorher 304), Höchstbreite 640.
+- **Schrift** `⌊min(16, max(8, Breite/29), 10 + (Abstand − 16)/3)⌋`: 8 bei 160, 10 bei 304, 11 bei
+  340. Die Zeilenhöhe begrenzt sie nach oben; ein höheres Fenster erlaubt größere Schrift.
+  Kopfzeile (Titel, Modus) gleich, höchstens 10. Der Modusknopf ist so breit wie sein längster
+  Text (gemessen).
+- **Spalten** von links: Marke (`12 + Schrift`), Gegnername, Aggroziel (30 % des Namensbereichs),
+  Bedrohungswort, Bedrohungsbalken (`max(12, 12 % der Breite)`), Entfernung. Bedrohungswort und
+  Entfernung sind genau so breit wie ihr längstes Wort in der Spielsprache bei dieser Schrift
+  (gemessen mit einer unsichtbaren Schriftzeile), werden also nie abgeschnitten.
+- **Wegfallen bei Platzmangel:** Der Namensbereich braucht mindestens 12 Schriftbreiten (Name,
+  Ziel und beim Zaubern der Zaubername). Reicht der Platz nicht, entfällt zuerst das
+  Bedrohungswort (Balken und Strich zeigen es weiter), dann das Entfernungswort (die Zeile wird
+  mit der Entfernung weiter blasser). Ohne Bedrohungswort nimmt der Zaubername 45 % statt 24 %
+  des Namensbereichs.
+- **Namen** von Gegner und Ziel kürzt TankList bei lesbaren Namen mit „…“ an Zeichengrenzen;
+  geheime Namen und Zaubernamen kürzt der Client in der festen Spaltenbreite.
+- **Kampf:** Die Größe ändert sich wie bisher nur außerhalb des Kampfes (Griff nach `/tl unlock`).
+  Forever 1.60.1: `SetScale` (SimpleFrameAPIDocumentation.lua, Zeile 1472–1474), `SetSize` und
+  `SetWidth` (SimpleScriptRegionResizingAPIDocumentation.lua, Zeile 163–177) sind
+  `IsProtectedFunction`; `SetResizeBounds` (SimpleFrameAPIDocumentation.lua, Zeile 1447–1449) und
+  `FontString:SetFont` (SimpleFontStringAPIDocumentation.lua, Zeile 500–504) nicht. TankList ruft
+  das Layout nur beim Laden und beim Ziehen auf, beides außerhalb des Kampfes.
+- **Test:** Bei 160, 200, 250, 304, 340, 480 und 640 überlappt keine Spalte (auch nicht beim
+  Zaubern), alles liegt in der Zeile, kein Wort wird abgeschnitten, Kopfzeile passt
+  (`test_logic.lua`, enUS und deDE). Bilder: `render_mock.sh` erzeugt `breite-160-minimal`,
+  `breite-260-mittel` und `breite-440-breit`, je dunkel und hell.
 
 ## Zauberleiste (1.6.0)
 
