@@ -1,8 +1,8 @@
 -- Tracker: a small, always visible list in the style of the quest tracker. It shows the
 -- quests of the CURRENT zone that at least one other group member (with a known state) has
 -- completed and I have not (0.8.0; before: all others); with Questie only those I can do now.
--- Each row ends in "n/m" (how many of the others have it): gold when all have it, grey when
--- only some; the tooltip names who has it and who not. Optional: "everyone else has it".
+-- Each row ends in a mark: gold "only you missing" when every friend has it, grey "2/3 friends"
+-- when only some do (0.8.1); the tooltip names who has it and who not (including you). Optional: "everyone else has it".
 -- Movable (position saved), lockable, collapsible, right-click menu, /qb tracker.
 -- Turn-in info stays discreet (0.7.1): tooltip line "Abgabe: <NPC> in <Zone>" on each quest, a
 -- small "?" behind a quest of my log that is finished and turned in here, and optionally
@@ -193,9 +193,9 @@ local function rowEnter(row)
     has[char] = true
     GameTooltip:AddDoubleLine(Core.ShortName(char, ns.realm), whenText(char, e.id), 1, 1, 1, 0.7, 0.7, 0.7)
   end
-  local missing = {}
+  local missing = {L.YOU}   -- I never have it (else it would not be listed)
   for _, char in ipairs(last.names or {}) do if not has[char] then missing[#missing + 1] = Core.ShortName(char, ns.realm) end end
-  if #missing > 0 then GameTooltip:AddLine(L.TR_NOT_YET:format(table.concat(missing, ", ")), 0.6, 0.6, 0.6, true) end
+  GameTooltip:AddLine(L.TR_NOT_YET:format(table.concat(missing, ", ")), 0.6, 0.6, 0.6, true)
   if last.log and last.log[e.id] then GameTooltip:AddLine(L.TR_IN_LOG, 0.5, 1, 0.5) end
   if last.doneHere and last.doneHere[e.id] then GameTooltip:AddLine(TURNIN_MARK .. " " .. L.TI_DONE_HERE, 1, 0.82, 0) end
   addPlaceLines(e.id)
@@ -296,11 +296,13 @@ local function build()
   end
 end
 
--- "n/m" behind a quest: n of the m others (known state) have it. Gold = all, grey = some.
--- Empty with a single other member (then "all" and "at least one" are the same).
+-- Mark behind a quest, n of my m friends (known state, without me) have it (0.8.1: a bare
+-- "3/3" read like "all including me"). Gold "only you missing" when every friend has it,
+-- grey "2/3 friends" when only some do.
 function T.CountMark(n, m)
-  if not m or m < 2 then return "" end
-  return (n >= m and "|cffffd100" or "|cff8a8f98") .. n .. "/" .. m .. "|r"
+  if not m or m < 1 or n < 1 then return "" end
+  if n >= m then return "|cffffd100" .. L.MARK_ONLY_YOU .. "|r" end
+  return "|cff8a8f98" .. L.MARK_FRIENDS:format(n, m) .. "|r"
 end
 
 local STATUS_TEXT = {NEED_QUESTIE = "TR_NEED_QUESTIE", LOADING = "TR_LOADING", NO_ZONE = "TR_NO_ZONE",

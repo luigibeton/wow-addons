@@ -375,18 +375,19 @@ local function trackerIds(c)
 end
 local last = TQ.ns.Tracker.Last()
 check("tracker: zone found", last.area == Z and last.status == nil and last.others == 2)
--- 0.8.0: default "at least one has it", each row with an n/m mark (gold all, grey some)
+-- 0.8.0: default "at least one has it"; 0.8.1 mark: gold "only you missing", grey "n/m friends"
 check("tracker: default at least one", TQ.ns.db.tracker.mode == "any" and not TQ.ns.db.tracker.modeChosen
   and trackerIds(TQ) == "108,101,104")
-check("tracker: mark gold for all, grey for some", TQ.ns.Tracker.CountMark(2, 2) == "|cffffd1002/2|r"
-  and TQ.ns.Tracker.CountMark(1, 2) == "|cff8a8f981/2|r" and TQ.ns.Tracker.CountMark(1, 1) == "")
+check("tracker: mark gold only you missing, grey n/m friends", TQ.ns.Tracker.CountMark(2, 2) == "|cffffd100only you missing|r"
+  and TQ.ns.Tracker.CountMark(1, 2) == "|cff8a8f981/2 friends|r" and TQ.ns.Tracker.CountMark(1, 1) == "|cffffd100only you missing|r"
+  and not TQ.ns.Tracker.CountMark(2, 2):find("2/2", 1, true))
 local ov = TQ.ns.Tracker.Overview()
 local function idsOf(l) local t = {} for _, e in ipairs(l) do t[#t + 1] = e.id end return table.concat(t, ",") end
 check("overview: all / at least one", ov.others == 2 and idsOf(ov.all) == "108,101" and idsOf(ov.some) == "104"
   and ov.some[1].holders[1] == "Rita Rot")
 local ovText = TQ.ns.UI.OverviewText()
-check("overview text: sections, mark, who", ovText:find("Everyone has done it (2)", 1, true)
-  and ovText:find("At least one has done it (1)", 1, true) and ovText:find("Quest 104  |cff8a8f981/2|r", 1, true)
+check("overview text: sections, mark, who", ovText:find("Only you are missing (2)", 1, true)
+  and ovText:find("Some have it already (1)", 1, true) and ovText:find("Quest 104  |cff8a8f981/2 friends|r", 1, true)
   and ovText:find("Rita Rot, Sven Stein", 1, true))
 check("minimap: summary", TQ.ns.Minimap.Summary() == "3 quests to catch up here" and TQ.ns.Minimap.Shown())
 slash(TQ, "minimap off")
@@ -449,7 +450,7 @@ for _, fr in ipairs(TQ.frames) do
   if h and e and e.id == 104 then h(fr); break end
 end
 tip = table.concat(tipLines, "\n")
-check("tracker tooltip: 1 of 2, not yet", tip:find("Done by 1 of 2:", 1, true) and tip:find("Not yet: Sven Stein", 1, true))
+check("tracker tooltip: 1 of 2, not yet", tip:find("Done by 1 of 2 friends:", 1, true) and tip:find("Not yet: you, Sven Stein", 1, true))
 items[Lq.TR_HIDE][2]()
 check("tracker menu: hide", TQ.ns.db.tracker.shown == false)
 
@@ -459,7 +460,7 @@ check("migration: old default all -> any", M1.ns.db.tracker.mode == "any")
 local M2 = newClient("Mats", "Realm", set(1, 1), {db = {members = {}, tracker = {mode = "all", modeChosen = true}}})
 check("migration: chosen all kept", M2.ns.db.tracker.mode == "all")
 local M3 = newClient("Mila", "Realm", set(1, 1), {db = {members = {}}, locale = "deDE"})
-check("deDE: texts in German", M3.ns.L.OV_ALL == "Alle haben sie abgeschlossen (%d)" and M3.ns.L.TR_MODE_ANY:find("Mindestens", 1, true))
+check("deDE: texts in German", M3.ns.L.OV_ALL == "Nur du fehlst noch (%d)" and M3.ns.L.MARK_ONLY_YOU == "nur du fehlst" and M3.ns.L.TR_MODE_ANY:find("Mindestens", 1, true))
 
 -------------------------------------------------------------------------------------------
 -- Turn-in places (0.7.1: discreet): "Detonation at a Distance" is listed under Westfall and

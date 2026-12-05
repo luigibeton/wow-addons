@@ -1,6 +1,6 @@
 # Questbond – Design
 
-Stand 05.12.2026, Version 0.8.0 (mindestens einer als Standard, Zonen-Startseite, Minimap-Knopf, Sprache, Abschnitt 16); 0.7.1 (Tracker wieder schlicht, Abschnitt 15); 0.7.0 Abgabeort (Abschnitt 13); 0.5.0 Zonen-Tracker (Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
+Stand 05.12.2026, Version 0.8.1 (Markierung „nur du fehlst“ / „2/3 Freunde“, Abschnitt 16); 0.8.0 (mindestens einer als Standard, Zonen-Startseite, Minimap-Knopf, Sprache, Abschnitt 16); 0.7.1 (Tracker wieder schlicht, Abschnitt 15); 0.7.0 Abgabeort (Abschnitt 13); 0.5.0 Zonen-Tracker (Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
 sehen, wer welche Quest schon hat, wo der andere steht, was man aufholen muss und was man
 gemeinsam nachholen kann. Optional mit Questie.
 
@@ -729,3 +729,9 @@ App-Weg (Freunde, die offline sind).
   ohne Eintrag und Text direkt in `print`/`SetText`/`AddLine`/Menü-Aufrufen.
 - Tests: `test_core.lua` (Standard any), `test_sim.lua` +12 (Standard, Markierung, Übersicht und
   Text, Minimap-Kurzstand und an/aus, Tooltip „Noch nicht“, Migration alt/gewählt, deDE).
+- **0.8.1 (Launcher 0.8.7):** Owner: „3/3 in Gold, wenn alle die Quest haben, ist sie kein
+  Catch-up mehr.“ Die Zahl las sich wie „alle inklusive mir“. `T.CountMark` zeigt jetzt Text:
+  gold `MARK_ONLY_YOU` („nur du fehlst“, alle Freunde haben sie, auch bei nur einem Freund), grau
+  `MARK_FRIENDS` („2/3 Freunde“). Tooltip „Erledigt von n von m Freunden:“, „Noch nicht: du, …“.
+  Startseite „Nur du fehlst noch“ / „Einige haben sie schon“. `tests/test_locales.lua` verlangt
+  die Schlüssel und dass Zähltexte „Freunde“ sagen.
