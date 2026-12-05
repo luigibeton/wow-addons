@@ -71,6 +71,7 @@ function frameMethods:GetEffectiveScale() return 2 end
 function frameMethods:GetFont() return "Fonts/mock.ttf", 10 end
 function frameMethods:SetFont(_, size) self.fontSize = size end
 function frameMethods:SetText(value) self.text = value end
+function frameMethods:SetValue(value) self.value = value end
 function frameMethods:GetStringWidth()
   assert(not issecretvalue(self.text))
   local _, chars = self.text:gsub("[^\128-\191]", "")
@@ -331,6 +332,53 @@ if T.classify then
   W.tgt.nameplate1 = "party1"
   T.draw()
   check("Fenster: eine Gegnerzeile braucht keinen Leerraum", T.panel:GetHeight() == h)
+  if rawget(row, "cast") then
+    local cast, channel
+    function UnitCastingInfo(unit)
+      assert(unit == "nameplate1")
+      if cast then return val(cast.name), nil, nil, val(cast.start), val(cast.finish), false, "castID", val(cast.blocked) end
+    end
+    function UnitChannelInfo(unit)
+      assert(unit == "nameplate1")
+      if channel then return val(channel.name), nil, nil, val(channel.start), val(channel.finish), false, val(channel.blocked), 123 end
+    end
+    cast = {name = "Überlanger Frostzauber", start = -500, finish = 1500, blocked = false}
+    for _, m in ipairs{"tank", "dd"} do
+      TankListDB.mode = m
+      T.draw()
+      check(m .. ": Gegnerzauber gekürzt, unterbrechbar und zu 25 % gewirkt",
+        row.cast.visible and not row.stage.visible and row.castName.text:match("…$") and
+        row.castMark.text == "+" and row.castProgress.value == 0.25 and row.castProgress.visible)
+      check(m .. ": Platz für Gegner, Aggroziel, Zauber und Bedrohungsbalken",
+        row.name.width > 0 and row.whoColumn.point[2] + row.who.width < row.cast.point[2] and
+        row.cast.point[2] + row.cast.width < row.track.point[2])
+    end
+    cast = nil
+    channel = {name = "Blizzard", start = -500, finish = 1500, blocked = true}
+    T.draw()
+    check("Kanalisierung: nicht unterbrechbar, 75 % verbleibend",
+      row.castName.text == "Blizzard" and row.castMark.text == "×" and row.castProgress.value == 0.75)
+    channel.blocked, channel.start = "SECRET", "SECRET"
+    T.draw()
+    check("Geheime Details: neutral und ohne Fortschritt",
+      row.cast.visible and row.castMark.text == "?" and not row.castProgress.visible)
+    channel.blocked, channel.start, channel.finish = nil, 500, 500
+    T.draw()
+    check("Fehlendes Flag und ungültiges Zeitintervall bleiben neutral",
+      row.cast.visible and row.castMark.text == "?" and not row.castProgress.visible)
+    channel.start, channel.finish = -1000, 0
+    T.draw()
+    check("Abgelaufen: Bedrohungsstufe und volle Namensbreite wieder da",
+      not row.cast.visible and row.stage.visible and row.name.width == row.shortNameWidth)
+    channel.start, channel.finish = -500, 1500
+    cast = {name = "SECRET"}
+    T.draw()
+    check("Geheimer Zaubername: keine Anzeige und kein Ersatz durch Kanalisierung", not row.cast.visible)
+    UnitCastingInfo = function() error("restricted unit token") end
+    T.draw()
+    check("Gesperrter Unit-Token: übrige Zeile wird gezeichnet", not row.cast.visible and row.stage.visible)
+    UnitCastingInfo, UnitChannelInfo = nil, nil
+  end
   for i = 2, 5 do
     local token = "nameplate" .. i
     W.units[token] = {guid = "Creature-0-" .. i, enemy = true}

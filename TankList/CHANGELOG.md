@@ -1,3 +1,8 @@
+# TankList 1.5.0
+
+- In der Gegnerzeile siehst du jetzt beim Tanken und als DD oder Heiler den Zauber mit Fortschritt und Unterbrechbarkeit, soweit WoW die Daten freigibt.
+- Enemy rows now show the spell, its progress, and whether it can be interrupted in both modes when WoW makes those details available.
+
 # TankList 1.4.0
 
 - Symbol und Balken verblassen, wenn die Aggro knapp wird, und das Fenster passt sich der Liste an, bis du es entsperrst und unten rechts größer ziehst.

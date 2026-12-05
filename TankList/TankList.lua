@@ -125,6 +125,20 @@ local function makeRow(i, clickable)
   r.stage:SetJustifyH("LEFT"); r.stage:SetWordWrap(false)
   r.name, r.nameColumn = clippedName(r.bar)
   r.who, r.whoColumn = clippedName(r.bar)
+  r.cast = CreateFrame("Frame", nil, r.bar)
+  r.castName, r.castColumn = clippedName(r.cast)
+  r.castMark = r.cast:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  r.castMark:SetPoint("LEFT", 0, 1)
+  r.castProgress = CreateFrame("StatusBar", nil, r.cast)
+  r.castProgress:SetPoint("BOTTOMLEFT")
+  r.castProgress:SetPoint("BOTTOMRIGHT")
+  r.castProgress:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+  r.castProgress:SetMinMaxValues(0, 1)
+  local castTrack = r.castProgress:CreateTexture(nil, "BACKGROUND")
+  castTrack:SetAllPoints()
+  castTrack:SetColorTexture(0.06, 0.07, 0.08, 0.9)
+  r.casting = false
+  r.cast:Hide()
   r.dist = r.bar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   r.dist:SetJustifyH("RIGHT"); r.dist:SetWordWrap(false)
   -- Target highlight: bright border and arrow on the left.
@@ -184,7 +198,12 @@ end
 
 local function paintNames(r, enemy, target)
   local hasTarget = secret(target) or (target ~= nil and target ~= "")
-  local width = hasTarget and r.shortNameWidth or r.longNameWidth
+  local inset = r.casting and r.castInset or 0
+  local width = (hasTarget and r.shortNameWidth or r.longNameWidth) - inset
+  if r.nameInset ~= inset then
+    r.nameInset = inset
+    r.whoColumn:SetPoint("LEFT", r.whoX - inset, 0)
+  end
   if r.name:GetWidth() ~= width then
     r.nameColumn:SetWidth(width)
     r.name:SetWidth(width)
@@ -214,6 +233,8 @@ local function layout(width, height)
   local stageX = leadX - stageWidth - 4
   local whoWidth = math.floor((stageX - nameX) * 0.30)
   local whoX = stageX - whoWidth - 4
+  local castInset = math.floor((stageX - nameX) * 0.24)
+  local castWidth = stageWidth + castInset
   for i = 1, ROW_COUNT do
     local r = rows[i] or extras[i - CLICK_ROWS]
     r:SetPoint("TOPLEFT", 4, -HEADER_H - (i - 1) * pitch)
@@ -223,15 +244,25 @@ local function layout(width, height)
     r.lead:SetHeight(pitch / 5)
     local nameWidth = whoX - nameX - 4
     r.shortNameWidth, r.longNameWidth, r.targetNameWidth = nameWidth, stageX - nameX - 4, whoWidth
+    r.whoX, r.castInset, r.nameInset = whoX, castInset, nil
     r.name.nameWidth, r.who.nameWidth = nil, nil
     r.nameColumn:SetPoint("LEFT", nameX, 0); r.nameColumn:SetSize(nameWidth, pitch - 2)
     r.name:SetWidth(nameWidth)
     r.whoColumn:SetPoint("LEFT", whoX, 0); r.whoColumn:SetSize(whoWidth, pitch - 2)
     r.who:SetWidth(whoWidth)
     r.stage:SetPoint("LEFT", stageX, 0); r.stage:SetWidth(stageWidth)
+    r.cast:SetPoint("LEFT", stageX - castInset, 0)
+    r.cast:SetSize(castWidth, pitch - 2)
+    r.castNameWidth = castWidth - font - 2
+    r.castColumn:SetPoint("LEFT", font + 2, 1)
+    r.castColumn:SetSize(r.castNameWidth, pitch - 4)
+    r.castName:SetWidth(r.castNameWidth)
+    r.castName.nameWidth = nil
+    r.castProgress:SetHeight(math.max(2, math.floor(pitch / 8)))
     r.dist:SetPoint("RIGHT", -3, 0); r.dist:SetWidth(distanceWidth)
     setFontSize(r.name, font); setFontSize(r.who, font)
     setFontSize(r.stage, font); setFontSize(r.dist, font)
+    setFontSize(r.castName, font); setFontSize(r.castMark, font)
   end
   updatePanel()
 end
@@ -537,7 +568,63 @@ local function paintLead(r, state, lead, c)
   end
 end
 
+-- Cast and channel APIs put notInterruptible in different return slots.
+local function castFor(unit)
+  local ok, name, _, _, startMs, endMs, _, _, blocked = pcall(UnitCastingInfo, unit)
+  if not ok or secret(name) then return end
+  local channel = name == nil
+  if channel then
+    ok, name, _, _, startMs, endMs, _, blocked = pcall(UnitChannelInfo, unit)
+    if not ok then return end
+  end
+
+  name = str(name)
+  if not name then return end
+  startMs, endMs = num(startMs), num(endMs)
+  local progress
+  if startMs and endMs and endMs > startMs then
+    local now = GetTime() * 1000
+    if now >= endMs then return end
+    progress = math.max(0, (now - startMs) / (endMs - startMs))
+    if channel then progress = 1 - progress end
+  end
+  if open(blocked) and blocked == false then return name, progress, "interruptible" end
+  if yes(blocked) then return name, progress, "blocked" end
+  return name, progress, "unknown"
+end
+
+local CAST_MARK = {
+  interruptible = {"+", 0.38, 0.90, 1},
+  blocked = {"×", 1, 0.69, 0.39},
+  unknown = {"?", 0.8, 0.8, 0.8},
+}
+
+local function paintCast(r, unit)
+  local name, progress, status
+  if unit then name, progress, status = castFor(unit) end
+  r.casting = name ~= nil
+  if not r.casting then
+    r.cast:Hide()
+    r.stage:Show()
+    return
+  end
+  r.stage:Hide()
+  r.cast:Show()
+  setName(r.castName, name, r.castNameWidth)
+  local mark = CAST_MARK[status]
+  r.castMark:SetText(mark[1])
+  r.castMark:SetTextColor(mark[2], mark[3], mark[4])
+  if progress then
+    r.castProgress:SetValue(progress)
+    r.castProgress:SetStatusBarColor(mark[2], mark[3], mark[4])
+    r.castProgress:Show()
+  else
+    r.castProgress:Hide()
+  end
+end
+
 local function paint(r, e, mode)
+  paintCast(r, e and e.u)
   if not e then r:SetAlpha(0); r.hl:Hide(); r.heal:Hide(); return end
   local key = classify(e, mode)
   local c = C[key]
@@ -633,6 +720,7 @@ local function showLegend(owner)
   GameTooltip:SetOwner(owner, "ANCHOR_TOP")
   GameTooltip:AddLine(L.LEGEND_TITLE:format(modeLabel()))
   GameTooltip:AddLine(currentMode() == "tank" and L.LEAD_TANK or L.LEAD_DD, 1, 1, 1, true)
+  GameTooltip:AddLine(L.CAST_LEGEND, 1, 1, 1, true)
   for _, it in ipairs(LEGEND[currentMode()]) do
     local c = C[it[1]]; GameTooltip:AddLine(L[it[2]], c[1], c[2], c[3], true)
   end
