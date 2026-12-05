@@ -1,11 +1,12 @@
-// Unit tests for the feedback worker with an in-memory KV. Node 18+: node --test test/
+// Unit tests for the feedback worker with in-memory KV and Guard. Node 18+: npm test
 // The group codes here are throwaway codes made up for the tests, never a real group's code.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto, createHash, randomBytes } from "node:crypto";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
-const { handle, LIMITS, canonical, sign } = await import("../src/index.js");
+const { handle, LIMITS, canonical, sign, readBody } = await import("../src/index.js");
 const { deriveFeedback } = await import("../tools/derive.mjs");
+const { memKV, memGuard } = await import("../tools/memory-env.mjs");
 
 const CODE = "GS-AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-HHHH"; // throwaway, allowed in the tests
 const OTHER = "GS-ZZZZ-YYYY-XXXX-WWWW-VVVV-TTTT-SSSS-RRRR"; // throwaway, valid but not allowed
@@ -13,24 +14,8 @@ const TOKEN = "test-read-token-0123456789";
 const DEV = "d".repeat(32);
 const NOW = 1_800_000_000_000;
 
-function memKV() {
-  const m = new Map();
-  return {
-    m,
-    get: async (k, type) => {
-      if (!m.has(k)) return null;
-      const v = m.get(k).v;
-      return type === "json" ? JSON.parse(v) : type === "arrayBuffer" ? v : v;
-    },
-    getWithMetadata: async (k) => (m.has(k) ? { value: m.get(k).v, metadata: m.get(k).meta } : null),
-    put: async (k, v, o = {}) => { m.set(k, { v, meta: o.metadata }); },
-    delete: async (k) => { m.delete(k); },
-    list: async ({ prefix }) => ({ keys: [...m.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name, metadata: m.get(name).meta })), list_complete: true }),
-  };
-}
-
 async function setup() {
-  const env = { FEEDBACK: memKV(), READ_TOKEN: TOKEN };
+  const env = { FEEDBACK: memKV(), GUARD: memGuard(), READ_TOKEN: TOKEN };
   const g = await deriveFeedback(CODE);
   await env.FEEDBACK.put("allow:" + g.group, JSON.stringify({ key: g.key }));
   return env;
@@ -190,6 +175,74 @@ test("validation of group members' reports", async () => {
   assert.equal(await send({ shot: { name: "s.svg", type: "image/svg+xml", data: "AAAA" } }), 400);
   assert.equal(await send({ text: "", attachments: [] }), 400);
   assert.equal((await handle(await signed(CODE, "/v1/feedback", "not json"), env, NOW)).status, 400);
+});
+
+// A body sent in chunks without Content-Length; counts how many 1 MiB chunks were pulled.
+function chunked(req, mib) {
+  const c = { pulled: 0 };
+  const headers = new Headers(req.headers);
+  headers.delete("content-length");
+  const body = new ReadableStream({
+    pull(ctrl) { if (c.pulled < mib) { c.pulled++; ctrl.enqueue(new Uint8Array(1 << 20)); } else ctrl.close(); },
+  });
+  return { req: new Request(req.url, { method: "POST", headers, body, duplex: "half" }), c };
+}
+
+test("a chunked body without Content-Length is cut at the limit, not buffered", async () => {
+  const env = await setup();
+  const { req, c } = chunked(await signed(CODE, "/v1/feedback", ""), 64);
+  const r = await handle(req, env, NOW);
+  assert.equal(r.status, 403);
+  assert.ok(c.pulled <= LIMITS.maxBody / (1 << 20) + 2, `pulled ${c.pulled} MiB`);
+  // readBody itself: stops after max, small bodies come through whole
+  assert.equal(await readBody(chunked(new Request("https://x/", { method: "POST" }), 3).req, 2 << 20), null);
+  const small = await readBody(new Request("https://x/", { method: "POST", body: "abc" }), 10);
+  assert.equal(new TextDecoder().decode(small), "abc");
+});
+
+test("the body of a foreign group or a stale request is not read at all", async () => {
+  const env = await setup();
+  for (const req of [await signed(OTHER, "/v1/feedback", ""), await signed(CODE, "/v1/feedback", "", { now: NOW - 3600e3 })]) {
+    const { req: big, c } = chunked(req, 64);
+    assert.equal((await handle(big, env, NOW)).status, 403);
+    assert.ok(c.pulled <= 1, `pulled ${c.pulled} MiB`);
+  }
+  // Content-Length over the limit: rejected without reading
+  const req = await signed(CODE, "/v1/feedback", "");
+  const h = new Headers(req.headers);
+  h.set("content-length", String(LIMITS.maxBody + 1));
+  assert.equal((await handle(new Request(req.url, { method: "POST", headers: h }), env, NOW)).status, 403);
+});
+
+test("parallel replays of one report: exactly one is stored (Guard is atomic)", async () => {
+  const env = await setup();
+  const nonce = "b".repeat(32);
+  const reqs = await Promise.all(Array.from({ length: 8 }, () => signed(CODE, "/v1/feedback", report(), { nonce })));
+  const res = await Promise.all(reqs.map((q) => handle(q, env, NOW)));
+  assert.deepEqual(res.map((r) => r.status).sort(), [200, 403, 403, 403, 403, 403, 403, 403]);
+  assert.equal([...env.FEEDBACK.m.keys()].filter((k) => k.startsWith("f:")).length, 1);
+});
+
+test("parallel reports cannot exceed the daily limit", async () => {
+  const env = await setup();
+  const reqs = await Promise.all(Array.from({ length: LIMITS.perDeviceDay + 5 }, () => signed(CODE, "/v1/feedback", report())));
+  const res = await Promise.all(reqs.map((q) => handle(q, env, NOW)));
+  assert.equal(res.filter((r) => r.status === 200).length, LIMITS.perDeviceDay);
+  assert.equal(res.filter((r) => r.status === 429).length, 5);
+});
+
+test("a retry of the same report (same rid, new nonce) gets the same number and is stored once", async () => {
+  const env = await setup();
+  const rid = "c".repeat(32);
+  const a = await (await handle(await signed(CODE, "/v1/feedback", report({ rid })), env, NOW)).json();
+  const b = await (await handle(await signed(CODE, "/v1/feedback", report({ rid })), env, NOW + 30e3)).json();
+  assert.equal(a.id, b.id);
+  assert.equal([...env.FEEDBACK.m.keys()].filter((k) => k.startsWith("f:")).length, 1);
+  // the retry did not count against the daily limit
+  let ok = 0;
+  for (let i = 0; i < LIMITS.perDeviceDay; i++) if ((await handle(await signed(CODE, "/v1/feedback", report()), env, NOW)).status === 200) ok++;
+  assert.equal(ok, LIMITS.perDeviceDay - 1);
+  assert.equal((await handle(await signed(CODE, "/v1/feedback", report({ rid: "nothex" })), env, NOW)).status, 400);
 });
 
 test("derivation matches the launcher (fixed vector of a throwaway code)", async () => {

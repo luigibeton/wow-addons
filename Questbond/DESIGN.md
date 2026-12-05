@@ -828,10 +828,12 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
   vereinfachter Form (eine Zeile je Feld, Nonce statt Header-Liste).
 - Cloudflare KV ([Grenzen](https://developers.cloudflare.com/kv/platform/limits/),
   [Konsistenz](https://developers.cloudflare.com/kv/concepts/how-kv-works/)): Wert bis 25 MiB,
-  TTL ab 60 s, Schreiben wird an anderen Standorten erst nach bis zu 60 s sichtbar. Folge: der
-  Screenshot (höchstens 5 MB) passt in KV, R2 ist nicht nötig; die Nonce-Sperre ist am selben
-  Standort sofort, weltweit nur nach etwa einer Minute dicht (zusammen mit dem Zeitfenster
-  hingenommen).
+  TTL ab 60 s, `get`/`put` nicht atomar, Schreiben an anderen Standorten erst nach bis zu 60 s
+  sichtbar. Folge: der Screenshot (höchstens 5 MB) passt in KV, R2 ist nicht nötig; Nonces und
+  Zähler gehören nicht in KV (Prüfung von 996a4ff: parallele Wiederholungen kamen durch).
+- Cloudflare [Durable Objects mit SQLite](https://developers.cloudflare.com/durable-objects/api/sql-storage/)
+  (auch im Free-Plan): ein Objekt bearbeitet eine Anfrage nach der anderen, SQL läuft synchron.
+  Übernommen für Nonce, Tageszähler und Wiederholung (`Guard`, eines je Gruppe).
 - Cloudflare [Worker-Secrets](https://developers.cloudflare.com/workers/configuration/secrets/):
   Lese-Token nur als Secret, nie in `wrangler.toml`.
 
@@ -839,6 +841,8 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
 1. Knopf „Feedback senden“ oben rechts, nur wenn der Worker die Gruppe kennt (signiertes
    `POST /v1/hello` → 204). Geprüft beim Öffnen des Fensters und bei „Nach Updates suchen“,
    höchstens alle 10 Minuten, sofort nach einem Codewechsel. Fehler oder fremder Code: kein Knopf.
+   Diese Anfrage geht ohne Klick (Owner-Entscheidung 05.12.), enthält aber nur
+   Feedback-Gruppenkennung und Geräte-ID samt Zeit, Nonce, Signatur und geht nur an unseren Worker.
 2. Formular: Art (Fehler/Wunsch/Sonstiges), Addon (Katalog, „Launcher“, „Allgemein“), Text
    (8000 Zeichen), Screenshot optional (Datei wählen oder Strg/Cmd+V, PNG/JPEG/WebP/GIF, 5 MB).
    Anhänge (`POST /api/feedback/preview`, liest nur, sendet nichts), jeder mit Haken und Inhalt:
@@ -847,9 +851,13 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
    `kontoN-<Addon>.lua` für Questbond, TankList, TavernHoldem und `kontoN-tanklist-debug.txt`.
 3. „Weiter: prüfen“ (`POST /api/feedback/prepare`, sendet nichts) baut den genauen Inhalt und
    zeigt ihn: Art, Addon, Text nach dem Filter, Launcher/System, Anhänge mit Größe, Bild, Gesamtgröße.
-4. „Senden“ (`POST /api/feedback/send`) ist der einzige Weg zum Worker; er schickt genau den
-   geprüften Inhalt, jeden vorbereiteten höchstens einmal (Doppelklick sendet nicht doppelt,
-   ein Fehler lässt „Senden“ erneut zu).
+4. „Senden“ (`POST /api/feedback/send`) ist der einzige Weg, eine Meldung zu schicken; er
+   schickt genau den geprüften Inhalt, jeden vorbereiteten höchstens einmal (Doppelklick sendet
+   nicht doppelt). Ein Fehler, auch eine Zeitüberschreitung, lässt „Senden“ erneut zu: derselbe
+   Inhalt mit derselben `rid` (zufällig je vorbereiteter Meldung) und neuer Nonce; der Worker
+   antwortet mit derselben Nummer und speichert nur einmal. Vorher prüft der Launcher die Grenzen
+   des Workers selbst (höchstens 32 Anhänge, zusammen 3 MB Text, Bild 5 MB, Anfrage 12 MB) und
+   meldet „zu groß“ mit dem Hinweis, Anhänge abzuwählen.
 5. Bestätigung bleibt stehen, bis man sie schließt: „Danke, angekommen!“ mit Feedback-Nummer
    `FB-XXXXXX` und „Nummer kopieren“. Das Launcher-Log enthält nur die Nummer, nie den Inhalt.
 
@@ -857,13 +865,20 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
 - Gelesen werden nur `WTF/Account/<Konto>/SavedVariables/{Questbond,TankList,TavernHoldem}.lua`
   und die TOC-Dateien unserer Addon-Ordner. Kontoordner und Pfade gehen nicht mit (Konten heißen
   „Konto 1“, „Konto 2“ in Namensreihenfolge).
-- Die SavedVariables werden geparst und neu geschrieben, nie roh gesendet: Werte von Schlüsseln mit
-  `code`, `token`, `secret`, `passw`, `auth`, `session`, `cookie`, `apikey` oder Endung `key`
-  werden `"[entfernt]"` (ganze Teiltabellen mit), Gruppencodes in jedem Text (Form `GS-…` und der
-  eigene Code in jeder Schreibweise) werden `[Gruppencode entfernt]`, auch im Freitext. Eine
-  unlesbare Datei geht nur als Hinweis mit, ohne Inhalt und ohne Parser-Meldung. Ein Charakter,
-  dessen Name einem Schlüsselmuster gleicht (z. B. „Codex“), verliert dabei seine Daten; das ist
-  gewollt (lieber zu viel entfernt).
+- Die SavedVariables werden geparst und neu geschrieben, nie roh gesendet. Ein Schlüssel wird in
+  Wörter zerlegt (camelCase, Ziffern, jedes andere Zeichen trennt); enthält er eines der Wörter
+  code, codes, groupcode, token, secret, pass, pw, pwd, auth, authorization, session, sessionid,
+  cookie, apikey, key, keys, privatekey, hmac, sig, signature, salt, nonce, psk, bearer,
+  credential, private oder ein Wort, das mit `passw` beginnt, wird sein Wert `"[entfernt]"`
+  (ganze Teiltabellen mit). Ganze Wörter: „Decoder-Realm“, „Codex“, „monkey“ bleiben, „groupCode“,
+  „api_key“, „sessionId“ gehen.
+- Gruppencodes werden `[Gruppencode entfernt]`: alles in Code-Form (mit „GS“; ohne „GS“ in acht
+  Vierergruppen mit Trennzeichen; 32 Zeichen am Stück in Großbuchstaben) und der eigene Code in
+  jeder Schreibweise, die `ParseGroupCode` annimmt (Groß/klein, Trennzeichen, O für 0, I und L für
+  1, mit oder ohne „GS“). Das gilt für Werte, Tabellenschlüssel, den Freitext, das Feld „Addon“
+  und den Debug-Mitschnitt, dort über Eintragsgrenzen hinweg (die Nachrichten ohne Zeitstempel
+  werden als ein Text geprüft). Kleingeschriebene Hex-Kennungen (32 Zeichen) bleiben stehen.
+- Eine unlesbare Datei geht nur als Hinweis mit, ohne Inhalt und ohne Parser-Meldung.
 - Charakternamen gehen nur mit, soweit sie in unseren SavedVariables stehen.
 - Der /tl-debug-Ringpuffer (`TankListDB.debugLog`, 400 Einträge) wird als eigene Textdatei
   geschrieben, älteste Zeile zuerst (ab `next`, dann von vorn); in der Lua-Kopie steht an seiner
@@ -880,19 +895,31 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
 - Der Worker kennt den Schlüssel nur für Gruppen auf seiner Zulassungsliste (KV `allow:<Gruppe>`),
   die der Owner mit `tools/allow-group.mjs` füllt; ein selbst erzeugter Code reicht nicht. Der
   Code selbst steht nie im Repo, in Tests (nur Wegwerf-Codes) oder Logs.
-- Zeitfenster ±5 Minuten, jede Nonce nur einmal (KV, 15 Minuten), Grenzen je Gruppe und Gerät
-  (Anzahl je Tag, Text, Anhänge, Bild). Alles vor der geprüften Signatur bekommt ein leeres 403.
+- Die Zulassungsliste enthält den abgeleiteten Feedback-Schlüssel, nicht den Code (bei HMAC
+  unvermeidbar, Owner-Entscheidung 05.12.): wer KV lesen kann, kann Meldungen fälschen, aber
+  weder den Code noch die Sync-Schlüssel ableiten; Abhilfe ist der Code-Wechsel.
+- Reihenfolge im Worker: Kopfzeilen, Zeitfenster ±5 Minuten, `Content-Length`, Zulassung und
+  Sperren (KV); erst dann der Inhalt, als Strom, der bei 12 MB abbricht (auch chunked), dann die
+  Signatur. Danach im Durable Object `Guard` der Gruppe in einem Schritt: Nonce nur einmal
+  (15 Minuten), bekannte `rid` → dieselbe Nummer, Tageszähler je Gruppe (60) und Gerät (10).
+  Inhaltliche Grenzen: Text, Anhänge, Bild. Alles vor der geprüften Signatur und jede
+  Wiederholung bekommt ein leeres 403. Restrisiko: Sperren und Zulassung (KV) wirken an anderen
+  Standorten erst nach bis zu 60 s.
   Sperren von Gerät oder Gruppe über KV bzw. den Admin-Endpunkt mit Lese-Token, ohne Release.
   Code-Wechsel nach einem Leck: [Companion/feedback/README.md](../Companion/feedback/README.md).
 
 **Server** `questbond-feedback` (`Companion/feedback`, Muster wie `gruppenstand-sync`): Meldung
-als JSON in KV `f:<Nummer>`, Bild als Bytes in `s:<Nummer>`, ein Jahr TTL. Lesen nur über
+als JSON in KV `f:<Nummer>`, Bild als Bytes in `s:<Nummer>`, ein Jahr TTL; Nonces, Zähler und
+`rid` im Durable Object `Guard` (SQLite, Migration `v1` in `wrangler.toml`). Lesen nur über
 `/v1/admin/…` mit `Authorization: Bearer <READ_TOKEN>` (Worker-Secret, vom Owner gesetzt).
 Keine KI, keine Verarbeitung der Inhalte.
 
 **Tests:** `feedback_test.go` (Testvektor, Filter, Debug-Log-Reihenfolge, nur unsere Dateien, kein
 Kontoname/Pfad/Code, ohne Klick nichts gesendet, kein Doppelversand, kein Knopf für fremde oder
-ungültige Codes, Grenzen, Senden nur aus dem Klick-Handler), `Companion/feedback/test`
-(ohne Code, fremder Code, gefälschte Signatur, Wiederholung, Zeitfenster, übergroß, Ratenlimit,
-Sperren, Code-Wechsel, Lese-Token), `Companion/test_feedback_e2e.sh` (echter Launcher gegen den
+ungültige Codes, Grenzen, Senden nur aus dem Klick-Handler), `feedback_filter_test.go` (ganze
+Wörter in Schlüsseln, „Decoder-Realm“ bleibt, Code-Schreibweisen, Code als Schlüssel, Code über
+Debug-Einträge, Feld „Addon“, „zu groß“ vor dem Senden, Wiederholung nach verlorener Antwort),
+`Companion/feedback/test` (ohne Code, fremder Code, gefälschte Signatur, Wiederholung auch
+parallel, Zeitfenster, übergroß, chunked über der Grenze, Inhalt fremder Gruppen ungelesen,
+Ratenlimit auch parallel, gleiche Nummer bei gleicher `rid`, Sperren, Code-Wechsel, Lese-Token), `Companion/test_feedback_e2e.sh` (echter Launcher gegen den
 Worker-Code mit Wegwerf-Code: Anhänge, lesbarer Mitschnitt, Bild, kein Code, fremde Gruppe).

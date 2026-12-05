@@ -8,6 +8,7 @@
 # Needs go, node 18+, python3, curl.
 set -euo pipefail
 cd "$(dirname "$0")"
+node -e 'process.exit(+process.versions.node.split(".")[0] < 18 ? 1 : 0)' || { echo "node 18+ nötig, gefunden: $(node --version)"; exit 2; }
 ROOT=$(pwd)
 TMP=$(mktemp -d)
 PIDS=()

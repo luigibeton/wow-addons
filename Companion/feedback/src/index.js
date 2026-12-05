@@ -7,8 +7,11 @@
 //                           time + "\n" + nonce + "\n" + sha256hex(body))
 // The worker knows the key only for groups on its allow list (KV "allow:<group>" =
 // {"key": "<hex>"}); a valid code alone is not enough, anyone can create a new code. The
-// group code itself is never stored here. Time window +-5 minutes, every nonce only once
-// (KV with TTL). Whatever fails before the signature is checked gets the same bare 403.
+// group code itself is never stored here. Time window +-5 minutes; every nonce only once and
+// the daily counters in a Durable Object per group (Guard, atomic). The body is read only after
+// the cheap checks, as a stream that stops at maxBody. Whatever fails before the signature is
+// checked, and every replay, gets the same bare 403. A launcher retry of the same report (same
+// "rid" in the body, new nonce) gets the same number and is stored once.
 //
 //   POST /v1/hello      signed, empty body   -> 204 (group allowed, not blocked) | 403
 //   POST /v1/feedback   signed, JSON report  -> {id: "FB-XXXXXX"}
@@ -24,9 +27,10 @@
 // ("f:<id>"), the screenshot as bytes in KV ("s:<id>").
 
 export const LIMITS = {
-  maxBody: 8 * 1024 * 1024,        // bytes of one request
+  maxBody: 12 * 1024 * 1024,       // bytes of one request (same as fbMaxBody in the launcher)
+  maxHello: 1024,                  // bytes of a /v1/hello body (empty)
   maxText: 8000,                   // characters of the message
-  maxAttachments: 16,
+  maxAttachments: 32,
   maxAttachment: 1024 * 1024,      // characters of one text attachment
   maxAttachmentsTotal: 3 * 1024 * 1024,
   maxShot: 5 * 1024 * 1024,        // bytes of the screenshot (decoded)
@@ -34,6 +38,7 @@ export const LIMITS = {
   perGroupDay: 60,                 // reports per group and day
   skewSeconds: 300,                // allowed clock difference
   nonceTtl: 900,                   // seconds a used nonce is remembered (> 2 * skew)
+  ridTtl: 7 * 86400,               // seconds a report id per launcher rid is remembered (retries)
   ttlSeconds: 365 * 24 * 3600,     // reports disappear after a year
 };
 
@@ -82,35 +87,102 @@ async function sameSecret(a, b) {
   return d === 0;
 }
 
-async function readBody(request, max) {
-  const len = Number(request.headers.get("content-length") || 0);
-  if (len > max) return null;
-  const buf = await request.arrayBuffer();
-  return buf.byteLength > max ? null : buf;
+// readBody reads the body as a stream and stops at max bytes, with or without Content-Length
+// (chunked uploads cannot make the worker buffer more than max). Returns null when too large.
+export async function readBody(request, max) {
+  const len = request.headers.get("content-length");
+  if (len !== null && !(Number(len) <= max)) return null;
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > max) {
+      try { await reader.cancel(); } catch { /* already closed */ }
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(n);
+  let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+  return out;
 }
 
-// authenticate: checks headers, time, allow list, blocks, signature and nonce.
-// Returns {group, device, body} or null (the caller answers with reject()). once: remember the
-// nonce (reports); /v1/hello writes nothing, replaying it only repeats "allowed".
-async function authenticate(request, env, path, nowMs, once = true) {
+// authenticate: the cheap checks first (header format, time window, allow list, blocks), only
+// then the body is read (streamed, at most maxBody bytes) and the signature checked.
+// Returns {group, device, nonce, body} or null (the caller answers with reject()). Nonces are
+// remembered by the Guard (Durable Object) for reports; /v1/hello writes nothing, replaying it
+// only repeats "allowed".
+async function authenticate(request, env, path, nowMs, maxBody) {
   const h = (k) => request.headers.get(k) || "";
   const group = h("x-qb-group"), device = h("x-qb-device"), time = h("x-qb-time"), nonce = h("x-qb-nonce"), sig = h("x-qb-sig");
   if (!HEX32.test(group) || !HEX32.test(device) || !HEX32.test(nonce) || !HEX64.test(sig) || !/^\d{9,11}$/.test(time)) return null;
   if (Math.abs(Math.floor(nowMs / 1000) - Number(time)) > LIMITS.skewSeconds) return null;
-  const body = await readBody(request, LIMITS.maxBody);
-  if (body === null) return null;
+  const len = request.headers.get("content-length");
+  if (len !== null && !(Number(len) <= maxBody)) return null;
   const allow = await env.FEEDBACK.get("allow:" + group, "json");
   if (!allow || !HEX64.test(allow.key || "")) return null;
   if (await env.FEEDBACK.get("block:g:" + group) || await env.FEEDBACK.get("block:d:" + device)) return null;
+  const body = await readBody(request, maxBody);
+  if (body === null) return null;
   const text = canonical(path, group, device, time, nonce, await sha256hex(body));
   const ok = await crypto.subtle.verify("HMAC", await hmacKey(allow.key), unhex(sig), enc.encode(text));
   if (!ok) return null;
-  if (once) {
-    const nkey = "n:" + group + ":" + nonce;
-    if (await env.FEEDBACK.get(nkey)) return null; // replay
-    await env.FEEDBACK.put(nkey, "1", { expirationTtl: LIMITS.nonceTtl });
+  return { group, device, nonce, body };
+}
+
+// ---------------------------------------------------------------------------------------
+// Guard: one Durable Object per group (SQLite storage). It holds the used nonces, the daily
+// counters and the report ids per launcher report id (rid). A Durable Object handles one
+// request at a time and admit() runs synchronously on SQLite, so check and write are atomic:
+// parallel or cross-location replays and races on the counters cannot slip through (KV could
+// not promise that: get/put is not atomic and writes need up to 60 s to reach other places).
+// ---------------------------------------------------------------------------------------
+
+// GuardCore: the logic over a synchronous store {get(k), set(k, v, exp), sweep(now)}; the
+// Durable Object backs it with SQLite, the tests with a Map.
+export class GuardCore {
+  constructor(store) { this.s = store; }
+  // admit: {now (s), nonce, rid, counters: [{key, limit}]} ->
+  //   {ok: true, id, dup} | {ok: false, reason: "replay" | "rate"}
+  admit({ now, nonce, rid, counters }) {
+    const s = this.s;
+    s.sweep(now);
+    if (s.get("n:" + nonce) !== null) return { ok: false, reason: "replay" };
+    s.set("n:" + nonce, "1", now + LIMITS.nonceTtl);
+    const known = rid ? s.get("rid:" + rid) : null;
+    if (known !== null) return { ok: true, id: known, dup: true }; // a retry of a stored report
+    for (const c of counters) if ((Number(s.get("c:" + c.key)) || 0) >= c.limit) return { ok: false, reason: "rate" };
+    for (const c of counters) s.set("c:" + c.key, String((Number(s.get("c:" + c.key)) || 0) + 1), now + 2 * 86400);
+    const id = newID();
+    if (rid) s.set("rid:" + rid, id, now + LIMITS.ridTtl);
+    return { ok: true, id, dup: false };
   }
-  return { group, device, body };
+}
+
+export class Guard {
+  constructor(state) {
+    const sql = state.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, exp INTEGER NOT NULL)");
+    this.core = new GuardCore({
+      get: (k) => { const r = sql.exec("SELECT v FROM kv WHERE k = ?", k).toArray(); return r.length ? r[0].v : null; },
+      set: (k, v, exp) => { sql.exec("INSERT OR REPLACE INTO kv (k, v, exp) VALUES (?, ?, ?)", k, v, exp); },
+      sweep: (now) => { sql.exec("DELETE FROM kv WHERE exp <= ?", now); },
+    });
+  }
+  async fetch(request) {
+    return new Response(JSON.stringify(this.core.admit(await request.json())), { headers: { "content-type": "application/json" } });
+  }
+}
+
+async function admit(env, group, args) {
+  const stub = env.GUARD.get(env.GUARD.idFromName(group));
+  const r = await stub.fetch("https://guard/admit", { method: "POST", body: JSON.stringify(args) });
+  return r.json();
 }
 
 function newID() {
@@ -131,7 +203,8 @@ function validate(r) {
   if (!KINDS.has(r.kind)) return { error: "bad kind", status: 400 };
   const str = (v, max) => typeof v === "string" && v.length <= max;
   if (!str(r.addon, 40) || !str(r.launcher, 40) || !str(r.os, 120)) return { error: "bad", status: 400 };
-  if (!str(r.text, LIMITS.maxText)) return { error: "too large", status: 413 };
+  if (r.rid !== undefined && !(typeof r.rid === "string" && HEX32.test(r.rid))) return { error: "bad", status: 400 };
+  if (typeof r.text !== "string" || [...r.text].length > LIMITS.maxText) return { error: "too large", status: 413 };
   const atts = r.attachments === undefined ? [] : r.attachments;
   if (!Array.isArray(atts) || atts.length > LIMITS.maxAttachments) return { error: "too large", status: 413 };
   let total = 0;
@@ -157,26 +230,24 @@ function validate(r) {
   return { report, shot };
 }
 
-async function bump(env, key, limit) {
-  const n = Number(await env.FEEDBACK.get(key)) || 0;
-  if (n >= limit) return false;
-  await env.FEEDBACK.put(key, String(n + 1), { expirationTtl: 2 * 86400 });
-  return true;
-}
-
 async function receive(request, env, nowMs) {
-  const auth = await authenticate(request, env, "/v1/feedback", nowMs);
+  const auth = await authenticate(request, env, "/v1/feedback", nowMs, LIMITS.maxBody);
   if (!auth) return reject();
   let body;
   try { body = JSON.parse(new TextDecoder().decode(auth.body)); } catch { return json(400, { error: "bad json" }); }
   const v = validate(body);
   if (v.error) return json(v.status, { error: v.error });
   const day = new Date(nowMs).toISOString().slice(0, 10);
-  if (!(await bump(env, `r:${auth.group}:${day}`, LIMITS.perGroupDay))) return json(429, { error: "rate" });
-  if (!(await bump(env, `r:${auth.group}:${auth.device}:${day}`, LIMITS.perDeviceDay))) return json(429, { error: "rate" });
-  let id = newID();
-  for (let i = 0; i < 5 && await env.FEEDBACK.get("f:" + id); i++) id = newID();
   const t = Math.floor(nowMs / 1000);
+  const g = await admit(env, auth.group, {
+    now: t, nonce: auth.nonce, rid: body.rid || "",
+    counters: [{ key: `${day}`, limit: LIMITS.perGroupDay }, { key: `${day}:${auth.device}`, limit: LIMITS.perDeviceDay }],
+  });
+  if (!g.ok && g.reason === "replay") return reject();
+  if (!g.ok) return json(429, { error: "rate" });
+  const id = g.id;
+  // A retry of a report that is already stored (same rid) gets the same number, stored once.
+  if (g.dup && await env.FEEDBACK.get("f:" + id) !== null) return json(200, { id });
   const rec = { id, t, group: auth.group, device: auth.device, ...v.report };
   if (v.shot) {
     rec.shot = { name: v.shot.name, type: v.shot.type, size: v.shot.bytes.length };
@@ -244,7 +315,7 @@ export async function handle(request, env, nowMs = Date.now()) {
   if (parts[1] === "admin") return admin(request, env, parts, url);
   if (request.method !== "POST" || parts.length !== 2) return reject();
   if (parts[1] === "hello") {
-    return (await authenticate(request, env, "/v1/hello", nowMs, false)) ? new Response(null, { status: 204 }) : reject();
+    return (await authenticate(request, env, "/v1/hello", nowMs, LIMITS.maxHello)) ? new Response(null, { status: 204 }) : reject();
   }
   if (parts[1] === "feedback") return receive(request, env, nowMs);
   return reject();

@@ -4,28 +4,62 @@ Nimmt die Meldungen aus „Feedback senden“ im Questbond Launcher an. Nur Mitg
 zugelassenen Gruppe können senden. Keine KI, keine Auswertung: Meldungen werden nur als Daten
 gespeichert. Design: [Questbond/DESIGN.md](../../Questbond/DESIGN.md), Abschnitt 19.
 
-## Was gespeichert wird (KV-Namespace `FEEDBACK`)
+## Was gespeichert wird
+
+KV-Namespace `FEEDBACK`:
 
 | Schlüssel | Inhalt | Lebensdauer |
 | --- | --- | --- |
-| `f:<FB-XXXXXX>` | Meldung: Art, Addon, Text, Launcher-Version, Betriebssystem, Textanhänge, Gruppen- und Gerätekennung | 1 Jahr |
+| `f:<FB-XXXXXX>` | Meldung: Art, Addon, Text, Launcher-Version, Betriebssystem, Textanhänge, Gruppen- und Gerätekennung, `rid` | 1 Jahr |
 | `s:<FB-XXXXXX>` | Screenshot (Bytes) | 1 Jahr |
 | `allow:<gruppe>` | `{key}`: HMAC-Schlüssel der zugelassenen Gruppe (aus dem Code abgeleitet, nicht der Code) | bis gelöscht |
 | `block:g:<gruppe>`, `block:d:<gerät>` | Sperre | bis gelöscht |
-| `n:<gruppe>:<nonce>` | benutzte Nonce (Schutz vor Wiederholung) | 15 Minuten |
-| `r:<gruppe>:[<gerät>:]<tag>` | Zähler je Tag | 2 Tage |
 
-Grenzen (`LIMITS` in `src/index.js`): 8 MB je Anfrage, 8000 Zeichen Text, 16 Anhänge zu je
-höchstens 1 MB Text und zusammen 3 MB, Screenshot 5 MB (PNG, JPEG, WebP, GIF), 10 Meldungen je
-Gerät und Tag, 60 je Gruppe und Tag, Uhrzeit ±5 Minuten. Was nicht signiert, nicht zugelassen,
-gesperrt, zu alt, wiederholt oder größer als 8 MB ist, bekommt ein leeres 403 ohne Erklärung.
+Durable Object `Guard` (SQLite, Free-Plan), eines je Gruppe, Tabelle `kv`:
+
+| Schlüssel | Inhalt | Lebensdauer |
+| --- | --- | --- |
+| `n:<nonce>` | benutzte Nonce (Schutz vor Wiederholung) | 15 Minuten |
+| `c:<tag>`, `c:<tag>:<gerät>` | Zähler je Gruppe bzw. Gerät und Tag | 2 Tage |
+| `rid:<rid>` | Feedback-Nummer je Launcher-Meldung (Wiederholung nach Zeitüberschreitung) | 7 Tage |
+
+Warum ein Durable Object: KV-`get`/`put` ist nicht atomar, und ein Schreiben ist an anderen
+Standorten erst nach bis zu 60 Sekunden sichtbar. Parallele oder an mehreren Standorten
+nachgespielte Meldungen kämen durch, die Tageslimits ließen sich überschreiten. Ein Durable Object
+bearbeitet eine Anfrage nach der anderen, und `admit()` prüft und schreibt Nonce, Zähler und `rid`
+in einem synchronen SQLite-Schritt. Belegt durch die Tests „parallel replays“ und „parallel
+reports cannot exceed the daily limit“ sowie einen lokalen Lauf mit `wrangler dev` (5 parallele
+Wiederholungen: genau eine gespeichert).
+
+Restrisiko, bewusst hingenommen: Zulassung und Sperren liegen in KV. Eine neue Sperre oder eine
+entfernte Zulassung wirkt an anderen Standorten erst nach bis zu 60 Sekunden.
+
+Grenzen (`LIMITS` in `src/index.js`, gleiche Werte im Launcher, der vorher selbst prüft und „zu
+groß“ meldet): 12 MB je Anfrage, 8000 Zeichen Text, 32 Anhänge zu je höchstens 1 MB Text und
+zusammen 3 MB, Screenshot 5 MB (PNG, JPEG, WebP, GIF), 10 Meldungen je Gerät und Tag, 60 je
+Gruppe und Tag, Uhrzeit ±5 Minuten. Reihenfolge: erst Kopfzeilen, Zeitfenster, Länge laut
+`Content-Length`, Zulassung und Sperren; erst dann wird der Inhalt gelesen, als Strom, der bei
+12 MB abbricht (auch ohne `Content-Length`, z. B. chunked). Was nicht signiert, nicht zugelassen,
+gesperrt, zu alt, wiederholt oder zu groß ist, bekommt ein leeres 403 ohne Erklärung.
+
+## Entscheidungen des Owners (05.12.2026)
+
+- **`/v1/hello` ohne Klick bleibt.** Der Launcher fragt beim Öffnen des Fensters (höchstens alle
+  10 Minuten) signiert, ob die Gruppe zugelassen ist; nur dann erscheint der Knopf. Gesendet
+  werden nur Gruppenkennung und Geräte-ID samt Zeit, Nonce und Signatur, keine Inhalte, und nur
+  an diesen Worker. Der Worker speichert dabei nichts.
+- **Die Zulassungsliste enthält den abgeleiteten Feedback-Schlüssel, nicht den Code.** Bei HMAC
+  muss der Prüfer den Schlüssel kennen; das ist unvermeidbar. Folge: Wer KV lesen kann
+  (Cloudflare-Konto), kann Meldungen im Namen der Gruppe fälschen. Den Gruppencode oder die
+  Sync-Schlüssel kann er daraus nicht ableiten (HKDF ist eine Einwegfunktion, eigener Kontext
+  `feedback`). Abhilfe bei Verdacht: Code wechseln (unten).
 
 ## Erstes Deploy (Owner)
 
 ```sh
 cd Companion/feedback
 npx wrangler kv namespace create FEEDBACK      # die ausgegebene id in wrangler.toml eintragen
-npx wrangler deploy
+npx wrangler deploy                            # legt auch das Durable Object Guard an (Migration v1)
 openssl rand -hex 24 | tee /dev/tty | npx wrangler secret put READ_TOKEN   # Token notieren (Passwortmanager)
 ```
 
@@ -74,6 +108,7 @@ Gruppen- und Gerätekennung stehen in jeder Meldung (`group`, `device`).
 
 ## Tests
 
-`node --test test/` (Node 18+): Signatur, fremde Gruppe, ohne Code, Wiederholung, Zeitfenster,
-übergroße Meldungen, Ratenlimit, Sperren, Code-Wechsel, Lese-Token, gleiche Ableitung wie der
-Launcher. Ende-zu-Ende mit dem echten Launcher: `Companion/test_feedback_e2e.sh`.
+`npm test` (Node 18, 20, 22): Signatur, fremde Gruppe, ohne Code, Wiederholung (auch parallel),
+Zeitfenster, übergroße Meldungen, Inhalt ohne `Content-Length` über der Grenze, kein Lesen des
+Inhalts bei fremder Gruppe, Ratenlimit (auch parallel), gleiche Nummer bei Wiederholung mit
+gleicher `rid`, Sperren, Code-Wechsel, Lese-Token, gleiche Ableitung wie der Launcher. Ende-zu-Ende mit dem echten Launcher: `Companion/test_feedback_e2e.sh`.

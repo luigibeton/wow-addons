@@ -87,10 +87,18 @@ Logs lesen. Das ist nur bei geschlossenem WoW oder auf Wunsch des Owners erlaubt
 Owner 05.12.2026: Hauptweg für Rückmeldungen der Freunde. Design: Questbond/DESIGN.md
 Abschnitt 19, Server: [Companion/feedback/README.md](Companion/feedback/README.md).
 
-- **Klickpflicht:** Nichts wird von selbst gesendet. Öffnen des Formulars und „Weiter: prüfen“
-  lesen nur Dateien. Erst der Klick auf „Senden“ im Prüfschritt schickt die Meldung, genau mit dem
-  angezeigten Inhalt und höchstens einmal. Belegt durch `TestFeedbackNothingSentWithoutClick`,
-  `TestUISendsOnlyOnClick` und `Companion/test_feedback_e2e.sh`.
+- **Klickpflicht:** Keine Meldung wird von selbst gesendet. Öffnen des Formulars und „Weiter:
+  prüfen“ lesen nur Dateien. Erst der Klick auf „Senden“ im Prüfschritt schickt die Meldung, genau
+  mit dem angezeigten Inhalt und höchstens einmal; ein erneuter Klick nach einer
+  Zeitüberschreitung schickt dieselbe Meldung (gleiche `rid`), der Worker speichert sie nur einmal.
+  Belegt durch `TestFeedbackNothingSentWithoutClick`, `TestUISendsOnlyOnClick`,
+  `TestFeedbackRetryAfterLostAnswerIsIdempotent` und `Companion/test_feedback_e2e.sh`.
+- **Ohne Klick, offen benannt (Owner-Entscheidung 05.12.):** Beim Öffnen des Fensters, höchstens
+  alle 10 Minuten, fragt der Launcher signiert bei unserem eigenen Feedback-Worker, ob die Gruppe
+  zugelassen ist (`/v1/hello`). Nur dann erscheint der Knopf. Diese Anfrage enthält nur die
+  Feedback-Gruppenkennung (aus dem Code abgeleitet, nicht der Code) und die zufällige Geräte-ID
+  des Launchers samt Zeit, Nonce und Signatur, keine Inhalte, keine Namen, keine Dateien. Sie
+  geht nur an unseren Worker, der dabei nichts speichert.
 - **Was gesendet wird:** Art, Addon, Text, optional ein vom Spieler gewähltes oder eingefügtes Bild
   (kein automatisches Bildschirmfoto, kein Auslesen des Spielbilds, Punkt 4), dazu als einzeln
   abwählbare, vorher einsehbare Anhänge: Launcher- und Addon-Versionen, Betriebssystem, je
@@ -99,13 +107,22 @@ Abschnitt 19, Server: [Companion/feedback/README.md](Companion/feedback/README.m
   Addons, keine Kontoordner-Namen, keine Pfade.
 - **Abwahl:** Jeder Anhang hat einen Haken; ohne Haken geht er nicht mit. Das Bild lässt sich
   entfernen.
-- **Filter:** Gruppencodes, Schlüssel, Tokens, Passwörter, Sitzungen werden vor der Anzeige aus den
-  SavedVariables entfernt, Gruppencodes auch aus dem Freitext (`TestSanitizeSavedVariablesRemovesSecrets`).
-  Charakternamen nur, soweit sie in unseren SavedVariables stehen.
+- **Filter:** Vor der Anzeige werden aus den SavedVariables die Werte aller Schlüssel entfernt,
+  deren Name ein Wort wie code, token, secret, passw…, auth, session, cookie, key, apikey, hmac,
+  sig, signature, salt, nonce, psk, bearer, credential oder private enthält (ganze Wörter, also
+  nicht „Decoder-Realm“). Gruppencodes in jeder Schreibweise, die der Launcher annimmt (mit oder
+  ohne „GS“, Trennzeichen, Groß/klein, O/I/L), werden aus Werten, Tabellenschlüsseln, dem
+  Debug-Mitschnitt (auch über Eintragsgrenzen), dem Freitext und dem Feld „Addon“ entfernt
+  (Tests in `feedback_test.go` und `feedback_filter_test.go`, je Fall einer). Charakternamen nur,
+  soweit sie in unseren SavedVariables stehen.
 - **Nur unsere Gruppe:** signiert mit einem aus dem Gruppencode abgeleiteten Schlüssel (eigener
-  Kontext `feedback`), der Worker nimmt nur zugelassene Gruppen an; Zeitfenster, Nonce,
-  Grenzen je Gruppe und Gerät; Sperren von Gerät oder Gruppe ohne Release. Code-Wechsel nach einem
-  Leck: Schritte in der Server-README.
+  Kontext `feedback`), der Worker nimmt nur zugelassene Gruppen an; Zeitfenster, Nonce und
+  Tageslimits je Gruppe und Gerät atomar in einem Durable Object; Inhalt erst nach den billigen
+  Prüfungen und höchstens 12 MB gelesen; Sperren von Gerät oder Gruppe ohne Release.
+- **Zulassungsliste (Owner-Entscheidung 05.12.):** Sie enthält den abgeleiteten
+  Feedback-Schlüssel, nicht den Code; bei HMAC muss der Prüfer den Schlüssel kennen. Wer KV
+  lesen kann, könnte damit Meldungen fälschen, aber weder den Gruppencode noch die
+  Sync-Schlüssel ableiten. Abhilfe ist der Code-Wechsel (Schritte in der Server-README).
 - **Kein Spieleingriff:** Der Launcher liest dafür nur unsere SavedVariables und Addon-Ordner
   (Punkt 9), startet oder steuert WoW nicht. Empfang ohne KI, Inhalte werden nur gespeichert.
 

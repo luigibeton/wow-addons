@@ -176,6 +176,10 @@ type fakeFeedbackWorker struct {
 	hello   int
 	reports [][]byte
 	nonces  map[string]bool
+	rids    map[string]bool
+	// loseAnswers: the next n reports are stored, but answered with 502.
+	loseAnswers int
+	attempts    int
 }
 
 func (f *fakeFeedbackWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -201,7 +205,23 @@ func (f *fakeFeedbackWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.hello++
 		w.WriteHeader(http.StatusNoContent)
 	case "/v1/feedback":
-		f.reports = append(f.reports, body)
+		var p struct {
+			Rid string `json:"rid"`
+		}
+		json.Unmarshal(body, &p)
+		if f.rids == nil {
+			f.rids = map[string]bool{}
+		}
+		if !f.rids[p.Rid] { // like the worker: one report per rid
+			f.rids[p.Rid] = true
+			f.reports = append(f.reports, body)
+		}
+		f.attempts++
+		if f.loseAnswers > 0 { // stored, but the answer is lost (timeout, connection drop)
+			f.loseAnswers--
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"id":"FB-7K3Q9X"}`)
 	}

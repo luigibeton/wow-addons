@@ -38,6 +38,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // DefaultFeedbackServer is the deployed feedback worker (Companion/feedback).
@@ -48,6 +49,11 @@ const (
 	fbMaxText       = 8000
 	fbMaxAttachment = 1024 * 1024 // characters of one text attachment (cut with a note)
 	fbMaxShot       = 5 * 1024 * 1024
+	// The worker's limits (Companion/feedback/src/index.js LIMITS): checked here first so the
+	// friend gets "too large" instead of the worker's bare rejection.
+	fbMaxAttachments      = 32
+	fbMaxAttachmentsTotal = 3 * 1024 * 1024
+	fbMaxBody             = 12 * 1024 * 1024 // = LIMITS.maxBody
 )
 
 // Our addons: only their SavedVariables are read for feedback.
@@ -149,7 +155,7 @@ func SendFeedback(server, code, device string, body []byte) (string, error) {
 	case resp.StatusCode == http.StatusOK && strings.HasPrefix(out.ID, "FB-"):
 		return out.ID, nil
 	case resp.StatusCode == http.StatusForbidden:
-		return "", errors.New("Feedback ist für diese Gruppe nicht freigeschaltet / not enabled for this group")
+		return "", errors.New("vom Server abgelehnt: Gruppe nicht freigeschaltet oder gesperrt, oder die Uhr dieses Rechners geht falsch / rejected: group not enabled or blocked, or this computer's clock is wrong")
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return "", errors.New("heute schon zu viele Meldungen, bitte morgen wieder / too many reports today")
 	case resp.StatusCode == http.StatusRequestEntityTooLarge:
@@ -172,47 +178,172 @@ type FeedbackItem struct {
 	Note  string `json:"note,omitempty"` // e.g. "3 Felder entfernt"
 }
 
-// Redaction: keys that look like secrets and anything that looks like a group code.
-var (
-	fbSecretKey = regexp.MustCompile(`(?i)(code|token|secret|passw|auth|session|cookie|apikey|api_key|key$)`)
-	fbCodeText  = regexp.MustCompile(`(?i)\bGS[-_ ]?(?:[0-9A-Z]{4}[-_ ]?){7}[0-9A-Z]{4}\b`)
-)
-
-const fbRedacted = "[entfernt]"
-
-// redactor replaces group codes in text: anything shaped like a code and the own code in any
-// spelling (with or without dashes, spaces, any case). Returns the text and the count.
-type redactor func(string) (string, int)
-
-func newRedactor(code string) redactor {
-	var own *regexp.Regexp
-	if _, err := ParseGroupCode(code); err == nil {
-		plain := strings.NewReplacer("-", "", " ", "", "_", "").Replace(strings.ToUpper(strings.TrimSpace(code)))
-		plain = strings.TrimPrefix(plain, "GS")
-		own = regexp.MustCompile(`(?i)` + strings.Join(strings.Split(plain, ""), `[-_ ]?`))
-	}
-	return func(s string) (string, int) {
-		n := 0
-		cut := func(string) string { n++; return "[Gruppencode entfernt]" }
-		s = fbCodeText.ReplaceAllStringFunc(s, cut)
-		if own != nil {
-			s = own.ReplaceAllStringFunc(s, cut)
-		}
-		return s, n
-	}
+// Redaction of SavedVariables keys: a key is secret when one of its words (split at
+// camelCase, digits and every other character) is in this list or starts with "passw". Whole
+// words only: "Decoder-Realm" (decoder, realm) or "monkey" stay, "groupCode", "api_key",
+// "sessionId", "privateKey" go.
+var fbSecretWords = map[string]bool{
+	"code": true, "codes": true, "groupcode": true, "token": true, "tokens": true, "secret": true, "secrets": true,
+	"pass": true, "pw": true, "pwd": true, "auth": true, "authorization": true, "session": true, "sessions": true,
+	"sessionid": true, "cookie": true, "cookies": true, "apikey": true, "key": true, "keys": true, "privatekey": true,
+	"hmac": true, "sig": true, "sigs": true, "signature": true, "salt": true, "nonce": true, "psk": true,
+	"bearer": true, "credential": true, "credentials": true, "private": true,
 }
 
-// RedactCodes is newRedactor(code)(s).
-func RedactCodes(s, code string) (string, int) { return newRedactor(code)(s) }
+func keyWords(k string) []string {
+	var out []string
+	r := []rune(k)
+	start := -1
+	flush := func(i int) {
+		if start >= 0 {
+			out = append(out, strings.ToLower(string(r[start:i])))
+		}
+		start = -1
+	}
+	kind := func(c rune) int { // 0 other, 1 lower, 2 upper, 3 digit
+		switch {
+		case unicode.IsLower(c):
+			return 1
+		case unicode.IsUpper(c):
+			return 2
+		case unicode.IsDigit(c):
+			return 3
+		}
+		return 0
+	}
+	for i, c := range r {
+		k := kind(c)
+		if k == 0 {
+			flush(i)
+			continue
+		}
+		if start >= 0 {
+			p := kind(r[i-1])
+			next := 0
+			if i+1 < len(r) {
+				next = kind(r[i+1])
+			}
+			if (p == 1 && k == 2) || (p == 3) != (k == 3) || (p == 2 && k == 2 && next == 1) {
+				flush(i) // aB, a1/1a, ABc
+			}
+		}
+		if start < 0 {
+			start = i
+		}
+	}
+	flush(len(r))
+	return out
+}
+
+// secretKey: the key of a SavedVariables table names a secret (see fbSecretWords).
+func secretKey(k string) bool {
+	for _, w := range keyWords(k) {
+		if fbSecretWords[w] || strings.HasPrefix(w, "passw") {
+			return true
+		}
+	}
+	return false
+}
+
+// Group codes in text. ParseGroupCode accepts "GS" or not, separators or not, any case, and
+// O for 0, I and L for 1; so a code character is any letter except U, or a digit.
+const fbCodeChar = `[0-9A-TV-Za-tv-z]`
+
+var fbCodeRes = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)\bGS[-_ ]?(?:` + fbCodeChar + `{4}[-_ ]?){7}` + fbCodeChar + `{4}\b`), // GS-XXXX-…
+	regexp.MustCompile(`\b(?:` + fbCodeChar + `{4}[-_ ]){7}` + fbCodeChar + `{4}\b`),              // XXXX-XXXX-… (8 groups)
+	regexp.MustCompile(`\b[0-9A-TV-Z]{32}\b`),                                                     // 32 in a row, upper case as shown
+}
+
+const fbRedacted = "[entfernt]"
+const fbCodeRedacted = "[Gruppencode entfernt]"
+
+// redactor removes group codes from text: everything shaped like a code (fbCodeRes) and the
+// own code in any spelling ParseGroupCode accepts (any case, separators, O/I/L, with or
+// without "GS"), lower-case and unseparated included.
+type redactor struct{ res []*regexp.Regexp }
+
+func newRedactor(code string) *redactor {
+	r := &redactor{res: fbCodeRes}
+	if raw, err := ParseGroupCode(code); err == nil {
+		canon := formatCode(raw) // "GS-" + 8 groups of the canonical characters
+		var b strings.Builder
+		b.WriteString(`(?:GS[-_ ]?)?`)
+		for i, c := range strings.ReplaceAll(strings.TrimPrefix(canon, "GS-"), "-", "") {
+			if i > 0 {
+				b.WriteString(`[-_ ]?`)
+			}
+			switch c {
+			case '0':
+				b.WriteString(`[0O]`)
+			case '1':
+				b.WriteString(`[1IL]`)
+			default:
+				b.WriteString(regexp.QuoteMeta(string(c)))
+			}
+		}
+		r.res = append(append([]*regexp.Regexp{}, fbCodeRes...), regexp.MustCompile(`(?i)`+b.String()))
+	}
+	return r
+}
+
+// Text redacts one string; returns it and the number of codes removed.
+func (r *redactor) Text(s string) (string, int) {
+	out, n := r.Parts([]string{s})
+	return out[0], n
+}
+
+// Parts redacts a sequence of pieces as if they were one text (a code split across two debug
+// log entries is found too); every piece keeps its place, cut parts become fbCodeRedacted.
+func (r *redactor) Parts(parts []string) ([]string, int) {
+	joined := strings.Join(parts, "")
+	mask := make([]bool, len(joined))
+	any := false
+	for _, re := range r.res {
+		for _, m := range re.FindAllStringIndex(joined, -1) {
+			for i := m[0]; i < m[1]; i++ {
+				mask[i] = true
+			}
+			any = true
+		}
+	}
+	if !any {
+		return parts, 0
+	}
+	n := 0
+	for i := range mask {
+		if mask[i] && (i == 0 || !mask[i-1]) {
+			n++
+		}
+	}
+	out := make([]string, len(parts))
+	off := 0
+	for p, s := range parts {
+		var b strings.Builder
+		for i := 0; i < len(s); i++ {
+			if !mask[off+i] {
+				b.WriteByte(s[i])
+			} else if i == 0 || !mask[off+i-1] {
+				b.WriteString(fbCodeRedacted)
+			}
+		}
+		out[p] = b.String()
+		off += len(s)
+	}
+	return out, n
+}
+
+// RedactCodes is newRedactor(code).Text(s).
+func RedactCodes(s, code string) (string, int) { return newRedactor(code).Text(s) }
 
 type luaWriter struct {
 	b       strings.Builder
-	redact  redactor
+	redact  *redactor
 	removed int
 }
 
 // renderVar writes "name = <value>" with secrets removed (see SanitizeSavedVariables).
-func renderVar(name string, v any, redact redactor) (string, int) {
+func renderVar(name string, v any, redact *redactor) (string, int) {
 	w := &luaWriter{redact: redact}
 	w.b.WriteString(name + " = ")
 	w.value(v, 0)
@@ -241,7 +372,7 @@ func (w *luaWriter) value(v any, depth int) {
 	case *Table:
 		w.table(x, depth)
 	case string:
-		s, n := w.redact(x)
+		s, n := w.redact.Text(x)
 		w.removed += n
 		w.b.WriteString(LuaQuote(s))
 	case float64:
@@ -283,8 +414,10 @@ func (w *luaWriter) table(t *Table, depth int) {
 		return keys[i] < keys[j]
 	})
 	for _, k := range keys {
-		w.b.WriteString(pad + luaKey(k) + " = ")
-		if fbSecretKey.MatchString(k) {
+		shown, n := w.redact.Text(k) // a code can also be a key
+		w.removed += n
+		w.b.WriteString(pad + luaKey(shown) + " = ")
+		if secretKey(k) {
 			w.removed++
 			w.b.WriteString(LuaQuote(fbRedacted))
 		} else {
@@ -311,9 +444,11 @@ func SanitizeSavedVariables(src, keep, code string) (string, int, error) {
 	return text, n, nil
 }
 
+var debugStamp = regexp.MustCompile(`^-?\d+(\.\d+)? `)
+
 // TankListDebugLog turns the /tl debug ring buffer (TankListDB.debugLog) into readable text,
 // oldest entry first. Returns "" when there is no log.
-func TankListDebugLog(db *Table, redact redactor) (string, int) {
+func TankListDebugLog(db *Table, redact *redactor) (string, int) {
 	log := db.Sub("debugLog")
 	if log == nil {
 		return "", 0
@@ -348,11 +483,20 @@ func TankListDebugLog(db *Table, redact redactor) (string, int) {
 	})
 	var b strings.Builder
 	fmt.Fprintf(&b, "TankList /tl debug: %d Einträge, älteste zuerst (Spielzeit in Sekunden, Ereignis)\n\n", len(idx))
-	removed := 0
-	for _, i := range idx {
-		s, n := redact(byIndex[i])
-		removed += n
-		b.WriteString(s + "\n")
+	// Entries look like "123.456 message". The messages are redacted as one text, so a code
+	// that a long line split over two entries is found as well.
+	stamps, msgs := make([]string, len(idx)), make([]string, len(idx))
+	for j, i := range idx {
+		e := byIndex[i]
+		if m := debugStamp.FindStringIndex(e); m != nil {
+			stamps[j], msgs[j] = e[:m[1]], e[m[1]:]
+		} else {
+			msgs[j] = e
+		}
+	}
+	msgs, removed := redact.Parts(msgs)
+	for j := range msgs {
+		b.WriteString(stamps[j] + msgs[j] + "\n")
 	}
 	return b.String(), removed
 }
@@ -467,6 +611,9 @@ type fbPayload struct {
 	OS          string         `json:"os"`
 	Attachments []fbAttachment `json:"attachments"`
 	Shot        *fbShot        `json:"shot,omitempty"`
+	// Rid: random id of this prepared report. A retry (e.g. after a timeout) sends the same
+	// body with a new nonce; the worker answers with the same number and stores it once.
+	Rid string `json:"rid"`
 }
 
 // FeedbackForm is what the window sends to /api/feedback/prepare.
@@ -507,15 +654,17 @@ func BuildFeedback(f FeedbackForm, items []FeedbackItem, code string) (*Feedback
 	if len([]rune(text)) > fbMaxText {
 		return nil, fmt.Errorf("Text zu lang (höchstens %d Zeichen) / text too long", fbMaxText)
 	}
-	addon := f.Addon
-	if len(addon) > 40 {
-		addon = addon[:40]
+	addon, n := RedactCodes(f.Addon, code)
+	removed += n
+	if a := []rune(addon); len(a) > 40 {
+		addon = string(a[:40])
 	}
 	p := fbPayload{V: 1, Kind: f.Kind, Addon: addon, Text: text, Launcher: Version, OS: osVersion() + " " + runtime.GOOS + "/" + runtime.GOARCH,
-		Attachments: []fbAttachment{}}
+		Attachments: []fbAttachment{}, Rid: randomHex(16)}
 	if len(p.OS) > 120 {
 		p.OS = p.OS[:120]
 	}
+	total := 0
 	r := &FeedbackReady{Kind: p.Kind, Addon: p.Addon, Text: text, TextRemoved: removed, Launcher: p.Launcher, OS: p.OS, Attachments: []map[string]any{}}
 	for _, it := range items {
 		if !containsFold(f.Include, it.ID) {
@@ -523,6 +672,11 @@ func BuildFeedback(f FeedbackForm, items []FeedbackItem, code string) (*Feedback
 		}
 		p.Attachments = append(p.Attachments, fbAttachment{Name: it.Name, Text: it.Text})
 		r.Attachments = append(r.Attachments, map[string]any{"name": it.Name, "title": it.Title, "size": it.Size})
+		total += len(it.Text)
+	}
+	if len(p.Attachments) > fbMaxAttachments || total > fbMaxAttachmentsTotal {
+		return nil, fmt.Errorf("Anhänge zu groß (höchstens %d Dateien, zusammen %d MB): bitte einige abwählen / attachments too large, untick some",
+			fbMaxAttachments, fbMaxAttachmentsTotal>>20)
 	}
 	if f.Shot != nil && f.Shot.Data != "" {
 		raw, err := base64.StdEncoding.DecodeString(f.Shot.Data)
@@ -554,6 +708,10 @@ func BuildFeedback(f FeedbackForm, items []FeedbackItem, code string) (*Feedback
 	body, err := json.Marshal(p)
 	if err != nil {
 		return nil, err
+	}
+	if len(body) > fbMaxBody {
+		return nil, fmt.Errorf("Meldung zu groß (%d MB, höchstens %d MB): bitte Anhänge abwählen oder ein kleineres Bild nehmen / report too large",
+			(len(body)+(1<<20)-1)>>20, fbMaxBody>>20)
 	}
 	r.body, r.Bytes, r.ID = body, len(body), randomHex(12)
 	return r, nil
