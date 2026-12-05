@@ -108,7 +108,7 @@ end
 case("Mob kämpft mit Fremdem, Threat lesbar", "hidden", function(w) w.tgt.nameplate1 = "stranger"; w.threat["stranger>nameplate1"] = {true, 3, 100} end)
 case("Mob kämpft mit Fremdem, Threat geheim", "hidden", function(w) w.tgt.nameplate1 = "stranger"; w.threatMode = "secret" end)
 case("Mob kämpft mit Fremdem, Threat geheim, GUID geheim", "hidden", function(w) w.tgt.nameplate1 = "stranger"; w.threatMode = "secret"; w.guidSecret = true end)
-case("Mob kämpft mit Fremdem, Client meldet 0 statt nil", "hidden", function(w) w.tgt.nameplate1 = "stranger"; w.threatMode = "zero"; for _, g in ipairs{"player","party1","party2"} do w.units[g].combat = false end end)
+case("Mob kämpft mit Fremdem, Client meldet 0 statt nil", "hidden", function(w) w.tgt.nameplate1 = "stranger"; w.threatMode = "zero" end)
 case("Mob kämpft mit Fremdem 'Luigi Anders' (gleicher Vorname)", "hidden", function(w) w.tgt.nameplate1 = "stranger2"; w.threatMode = "nil"; w.guidSecret = true end)
 case("Mob kämpft mit Fremdem, mit /tl all", "idle", function(w) w.tgt.nameplate1 = "stranger"; w.threatMode = "secret"; w.all = true end)
 case("Ich habe Aggro, Threat lesbar", "mine", function(w) w.tgt.nameplate1 = "player"; w.threat["player>nameplate1"] = {true, 3, 100} end)
@@ -116,6 +116,7 @@ case("Ich habe Aggro, Threat geheim, GUID geheim (Name)", "mine", function(w) w.
 case("Ich habe Aggro, Threat nil", "mine", function(w) w.tgt.nameplate1 = "player"; w.threatMode = "nil" end)
 case("Heiler (party1) hat Aggro, Threat lesbar", "other", function(w) w.tgt.nameplate1 = "party1"; w.threat["party1>nameplate1"] = {true, 3, 100}; w.threat["player>nameplate1"] = {false, 0, 40} end)
 case("Heiler hat Aggro, Threat geheim", "other", function(w) w.tgt.nameplate1 = "party1"; w.threatMode = "secret" end)
+case("Aggro-Ziel hat unbekannte Rolle", "none", function(w) w.tgt.nameplate1 = "party1"; w.units.party1.role = "SECRET"; w.threatMode = "secret" end)
 case("Mob läuft auf Heiler zu, selbst nicht im Kampf", "other", function(w) w.tgt.nameplate1 = "party1"; w.units.nameplate1.combat = false; w.threatMode = "nil" end)
 case("Anderer Tank hat Aggro", "tank2", function(w) w.tgt.nameplate1 = "party2"; w.threat["party2>nameplate1"] = {true, 3, 100}; w.threat["player>nameplate1"] = {false, 0, 50} end)
 case("Ich knapp vorn (st 1), Heiler wird gehauen", "high", function(w) w.tgt.nameplate1 = "party1"; w.threat["player>nameplate1"] = {false, 1, 110}; w.threat["party1>nameplate1"] = {true, 2, 100} end)
@@ -154,6 +155,50 @@ if T.classify then
     if not ok then fails = fails + 1 end
     print(string.format("%-4s %s", ok and "ok" or "FAIL", name))
   end
+  local function lead(mode, my, first, second, victim)
+    W = base()
+    W.tgt.nameplate1 = victim or (mode == "tank" and "player" or "party2")
+    local holder = W.tgt.nameplate1
+    for i, g in ipairs(group) do
+      local pct = ({[1] = my, [2] = first, [3] = second})[i]
+      if pct ~= nil then
+        local owns = g == holder
+        W.threat[g .. ">nameplate1"] = {owns, owns and 3 or 0, pct}
+      end
+    end
+    local e = assert(T.info("nameplate1", group))
+    return T.leadFor(e, mode, T.classify(e, mode))
+  end
+  for _, m in ipairs{"tank", "dd"} do
+    local function sample(pct)
+      if m == "tank" then return lead(m, 100, 10, pct) end
+      return lead(m, pct, 15, 100)
+    end
+    local function near(actual, expected) return actual and math.abs(actual - expected) < 1e-8 end
+    for _, sampleCase in ipairs{{40, "strong", 0.6}, {41, "good", 0.59}, {75, "good", 0.25},
+      {76, "weak", 0.24}, {100, "weak", 0}, {125, "weak", 0}} do
+      local state, value = sample(sampleCase[1])
+      check(m .. ": Stufe und Füllung bei " .. sampleCase[1], state == sampleCase[2] and near(value, sampleCase[3]))
+    end
+    local _, a = sample(52.4)
+    local _, b = sample(52.5)
+    check(m .. ": stufenlos innerhalb derselben Stufe", near(a - b, 0.001))
+    local state, value = sample("SECRET")
+    check(m .. ": geheimer Wert bleibt neutral", state == "unknown" and value == nil)
+    check(m .. ": fehlender Wert bleibt neutral", (m == "tank" and lead(m, 100) or lead(m, nil, 15, 100)) == "unknown")
+  end
+  check("tank: belegter Aggroverlust auch ohne Bedrohungswerte", lead("tank", nil, nil, nil, "party1") == "lost")
+  check("dd: selbst gezogene Aggro auch ohne Bedrohungswerte", lead("dd", nil, nil, nil, "player") == "lost")
+  check("tank: andere Tanks lösen kein Rot aus", lead("tank", 50, 20, 100, "party2") == "unknown")
+  local oldRaid = IsInRaid
+  IsInRaid = function() return true end
+  UnitInRaid = function() return 1 end
+  GetRaidRosterInfo = function(i)
+    local subgroups = {1, 2, 1, mk()}
+    return nil, nil, subgroups[i]
+  end
+  check("Schlachtzug: nur nachweislich eigene Untergruppe", table.concat(T.groupUnits(), ",") == "player,raid3")
+  IsInRaid, UnitInRaid, GetRaidRosterInfo = oldRaid, nil, nil
   -- Sort order dd: me, about to pull, other member, tank, unknown, idle.
   local order = {"danger", "pull", "warn", "tankok", "none", "idle"}
   local fake = {danger = {st = 3}, pull = {st = 1}, warn = {st = 0, holder = "party1"}, tankok = {st = 0, holder = "party2"}, none = {}, idle = {idle = true}}

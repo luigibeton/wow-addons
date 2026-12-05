@@ -29,15 +29,16 @@ Feindliste für Tanks in **World of Warcraft Forever**, wie die Feindesliste in 
 der mit dir oder deiner Gruppe kämpft, mit Leben, deiner Bedrohung und wer die Aggro hat.
 
 ### Funktionen
-- Gelistet werden nur Gegner mit nachweisbarem Bezug zur Gruppe (Bedrohungsliste, Ziel, oder ein Gruppenmitglied im Kampf zielt darauf).
+- Standardmäßig erscheinen nur Gegner mit nachweisbarem Bezug zur eigenen Gruppe (im Schlachtzug zur eigenen Untergruppe).
+- Symbol und Balken verblassen stufenlos. Im Tankmodus zeigen sie den Vorsprung vor dem stärksten Verfolger in deiner Gruppe. Als DD oder Heiler zeigen sie, wie viel Spielraum du hast, bevor du Aggro ziehst.
+- Ein grauer Strich steht für einen unbekannten Vorsprung. Ein roter Strich steht für bestätigten Aggroverlust im Tankmodus oder für selbst gezogene Aggro als DD oder Heiler.
 - Zwei Modi, denn die Farben hängen davon ab (Knopf rechts in der Kopfzeile: Linksklick wechselt, Rechtsklick Menü; `/tl mode tank|dd|auto`; wird gespeichert).
-  Standard `auto`: deine Gruppenrolle, sonst deine Spezialisierung, sonst Klasse und Haltung. Die Kopfzeile zeigt den Modus, ihr Tooltip die Farben.
-- Modus **kein Tank** (DD/Heiler): Grün = ein Tank der Gruppe hat ihn, Rot (blinkend) = du hast ihn, Orange = ein anderes Gruppenmitglied (kein Tank) hat ihn,
-  Gelb = deine Bedrohung ist hoch (ab 80 %), du ziehst ihn gleich, Hellgrau = Aggro unbekannt.
+  Standard `auto`: deine Gruppenrolle, sonst deine Spezialisierung, sonst Klasse und Haltung. Der Tooltip der Kopfzeile erklärt Anzeige und Lebensfarben.
+- Modus **kein Tank** (DD/Heiler), Lebensfarben: Grün = ein Tank der Gruppe hat ihn, pulsierendes Rot = du hast ihn,
+  Orange = ein anderes Gruppenmitglied (kein Tank) hat ihn, Gelb = du bist nah am Ziehen, Hellgrau = Aggro unbekannt.
 - Modus **Tank**, Farben: Grün = du hast Aggro, Gelb = jemand holt auf, Orange = du hast die höchste Bedrohung, aber er schlägt jemand anderen,
   Rot = ein Gruppenmitglied (nicht du, kein anderer Tank) hat ihn, Türkis = ein anderer Tank hat ihn, Hellgrau = kämpft mit der Gruppe, Aggro unbekannt;
   Dunkelgrau (nur mit `/tl all`) = feindlich, ohne Bezug zur Gruppe.
-- Werte, die der Client geheim hält, zählen nie als Rot: die Zeile bleibt neutral.
 - Klick auf eine Zeile wählt den Gegner als Ziel. Gegner, die mitten im Kampf dazukommen, erscheinen in Zusatzzeilen (sichtbar, nicht klickbar).
 - Texte in der Sprache des Spiels (Deutsch oder Englisch).
 

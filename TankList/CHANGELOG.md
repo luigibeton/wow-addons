@@ -1,3 +1,8 @@
+# TankList 1.4.0
+
+- Ein verblassendes Symbol und ein Balken zeigen dir pro Gegner, wie sicher du die Aggro hältst oder wie nah du daran bist, sie zu ziehen.
+- A fading icon and bar show how securely you hold aggro or how close you are to pulling it.
+
 # TankList 1.3.0
 
 - Modus „Tank“ oder „kein Tank“ (DD/Heiler), denn er bestimmt die Farben. Kein Tank: Grün = ein Tank der Gruppe hat ihn, Rot (blinkend) = du hast ihn, Orange = ein anderes Gruppenmitglied (kein Tank) hat ihn, Gelb = deine Bedrohung ist hoch (ab 80 %), du ziehst ihn gleich, Hellgrau = unbekannt. Tank: wie bisher.

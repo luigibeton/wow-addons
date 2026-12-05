@@ -1,4 +1,4 @@
--- TankList 1.3: enemy list like the enmity list in FFXIV. Texts in the client language
+-- TankList: enemy list like the enmity list in FFXIV. Texts in the client language
 -- (Locales.lua, English fallback).
 -- Shows enemies fighting you or your group: health, your threat, who has them.
 -- Click a row to target that enemy. WoW blocks reassigning clickable rows in combat:
@@ -12,11 +12,12 @@
 -- e.g. not pulled yet or fighting other players.
 -- Listed by default: only enemies with a proven link to your group (its threat table
 -- holds a group member, it targets a group member, or a group member in combat targets it).
--- Red only when a group member (not you, not another tank) provably has it. A value the
--- client keeps secret or does not return never counts: then the row is neutral, not red.
+-- Red requires proof of a group member holding aggro (a non-tank in tank mode,
+-- the player in DD mode). Unreadable values cannot provide that proof.
 local _, ns = ...
 local L = ns.L
-local CLICK_ROWS, EXTRA_ROWS, ROW_H, WIDTH = 10, 6, 18, 240
+local CLICK_ROWS, EXTRA_ROWS, ROW_H, WIDTH = 10, 6, 18, 296
+local LEAD_WIDTH = 53
 local C = {
   -- mode "tank": you are the tank
   mine  = {0.05, 0.82, 0.62}, -- you have aggro
@@ -36,7 +37,7 @@ local C = {
 -- WoW Forever (Interface 16001) has Midnight's secret values: tainted addon code must not
 -- compare them or boolean-test secret booleans (Lua error). Check before every use.
 local secret = issecretvalue or function() return false end
-local function open(v) return v ~= nil and not secret(v) end
+local function open(v) return not secret(v) and v ~= nil end
 local function yes(v) return open(v) and v == true end                   -- readable true
 local function num(v) if open(v) and type(v) == "number" then return v end end
 local function str(v) if open(v) and type(v) == "string" and v ~= "" then return v end end
@@ -82,15 +83,21 @@ local function makeRow(i, clickable)
   r.bar = CreateFrame("StatusBar", nil, r); r.bar:SetAllPoints()
   r.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar"); r.bar:SetMinMaxValues(0, 1)
   r.bg = r.bar:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints(); r.bg:SetColorTexture(0, 0, 0, 0.5)
-  r.mark = r.bar:CreateTexture(nil, "OVERLAY"); r.mark:SetSize(5, ROW_H - 2); r.mark:SetPoint("LEFT")
+  r.mark = r.bar:CreateTexture(nil, "OVERLAY")
+  local track = r.bar:CreateTexture(nil, "ARTWORK", nil, 1)
+  track:SetSize(LEAD_WIDTH, 3); track:SetPoint("LEFT", 181, -5)
+  track:SetColorTexture(0.06, 0.07, 0.08, 0.9)
+  r.lead = r.bar:CreateTexture(nil, "OVERLAY")
+  r.lead:SetPoint("LEFT", track, "LEFT"); r.lead:SetHeight(3)
+  r.stage = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  r.stage:SetPoint("LEFT", 181, 3); r.stage:SetWidth(LEAD_WIDTH)
+  r.stage:SetJustifyH("LEFT"); r.stage:SetWordWrap(false)
   r.name = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.name:SetPoint("LEFT", 8, 0); r.name:SetWidth(118); r.name:SetJustifyH("LEFT"); r.name:SetWordWrap(false)
+  r.name:SetPoint("LEFT", 24, 0); r.name:SetWidth(105); r.name:SetJustifyH("LEFT"); r.name:SetWordWrap(false)
   r.who = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.who:SetPoint("LEFT", 128, 0); r.who:SetWidth(50); r.who:SetJustifyH("LEFT"); r.who:SetWordWrap(false)
-  r.pct = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.pct:SetPoint("RIGHT", -3, 0); r.pct:SetJustifyH("RIGHT")
+  r.who:SetPoint("LEFT", 132, 0); r.who:SetWidth(46); r.who:SetJustifyH("LEFT"); r.who:SetWordWrap(false)
   r.dist = r.bar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  r.dist:SetPoint("RIGHT", -30, 0); r.dist:SetJustifyH("RIGHT")
+  r.dist:SetPoint("RIGHT", -3, 0); r.dist:SetWidth(48); r.dist:SetJustifyH("RIGHT"); r.dist:SetWordWrap(false)
   -- Target highlight: bright border and arrow on the left.
   r.hl = CreateFrame("Frame", nil, r, "BackdropTemplate"); r.hl:SetPoint("TOPLEFT", -2, 2); r.hl:SetPoint("BOTTOMRIGHT", 2, -2)
   if r.hl.SetBackdrop then
@@ -116,7 +123,17 @@ for i = 1, EXTRA_ROWS do extras[i] = makeRow(CLICK_ROWS + i, false) end
 local function groupUnits()
   local t = {"player"}
   if UnitExists("pet") then t[#t + 1] = "pet" end
-  if IsInRaid() then for i = 1, GetNumGroupMembers() do t[#t + 1] = "raid" .. i end
+  if IsInRaid() then
+    local index = UnitInRaid and num(UnitInRaid("player"))
+    local subgroup = index and GetRaidRosterInfo and num(select(3, GetRaidRosterInfo(index)))
+    if subgroup then
+      for i = 1, MAX_RAID_MEMBERS or 40 do
+        if i ~= index and num(select(3, GetRaidRosterInfo(i))) == subgroup then
+          t[#t + 1] = "raid" .. i
+          if yes(UnitExists("raidpet" .. i)) then t[#t + 1] = "raidpet" .. i end
+        end
+      end
+    end
   elseif IsInGroup() then
     for i = 1, GetNumSubgroupMembers() do
       t[#t + 1] = "party" .. i
@@ -141,6 +158,7 @@ local function isMember(u, g)
   if same(u, g) then return true end
   if not (yes(UnitIsPlayer(u)) or yes(UnitPlayerControlled(u))) then return false end
   local n1, s1 = UnitName(u); local n2, s2 = UnitName(g)
+  if secret(s1) or secret(s2) then return false end
   n1, n2 = str(n1), str(n2)
   if not (n1 and n2 and n1 == n2) then return false end
   s1, s2 = str(s1), str(s2)
@@ -152,10 +170,8 @@ local function memberOf(u, group)
 end
 local function isPlayer(g) return g == "player" end
 
-local function isOtherTank(u)
-  if isPlayer(u) or not UnitGroupRolesAssigned then return false end
-  local r = UnitGroupRolesAssigned(u)
-  return open(r) and r == "TANK"
+local function memberRole(u)
+  return UnitGroupRolesAssigned and str(UnitGroupRolesAssigned(u))
 end
 
 -- Distance via spell ranges (WoW does not expose enemy positions to addons).
@@ -200,10 +216,11 @@ local BAND_ALPHA = {1.0, 0.9, 0.7, 0.4}
 -- or not readable (secret). Also: is g tanking it (readable true only)?
 local function threat(g, u)
   local tanking, st, pct = UnitDetailedThreatSituation(g, u)
+  local unavailable = secret(st) or secret(pct)
   st = num(st)
   if st == nil then st = num(UnitThreatSituation(g, u)) end
-  if st and (st < 0 or st > 3) then st = nil end
-  return st, yes(tanking), num(pct)
+  if st ~= 0 and st ~= 1 and st ~= 2 and st ~= 3 then st = nil end
+  return st, yes(tanking), num(pct), unavailable
 end
 
 -- One enemy: does it have a proven link to our group, who has it, what is my threat?
@@ -213,13 +230,20 @@ end
 local function info(u, group)
   if not (yes(UnitExists(u)) and yes(UnitCanAttack("player", u))) or yes(UnitIsDead(u)) then return nil end
   local linked, holder, why = false, nil, nil
-  local myst, mypct
+  local myst, mypct, closest
+  local leadUnknown = false
   for _, g in ipairs(group) do
-    local st, tanking, pct = threat(g, u)
-    if isPlayer(g) then myst, mypct = st, pct end
-    -- On a threat table means in combat; a 0 from someone out of combat is no proof.
-    if st and (st > 0 or yes(UnitAffectingCombat(g))) then linked = true; why = why or "threat" end
-    if not holder and (tanking or st == 3) then holder = g end
+    local st, tanking, pct, unavailable = threat(g, u)
+    if isPlayer(g) then
+      myst, mypct = st, pct
+    elseif pct then
+      closest = math.max(closest or 0, pct)
+    elseif unavailable or st ~= nil or tanking then
+      leadUnknown = true
+    end
+    -- Some clients return status 0 even for units outside the threat table.
+    if tanking or (st and st > 0) or (pct and pct > 0) then linked = true; why = why or "threat" end
+    if not holder and (tanking or st == 2 or st == 3) then holder = g end
   end
   -- Its target is one of us: we have a link and know who it hits.
   local victim = memberOf(u .. "target", group)
@@ -245,7 +269,7 @@ local function info(u, group)
   -- My own state: from my threat status; if unreadable, from who it hits.
   local st = myst
   if st == nil and holder then st = isPlayer(holder) and 3 or 0 end
-  return {u = u, st = st, pct = mypct, holder = holder, why = why}
+  return {u = u, st = st, pct = mypct, closest = not leadUnknown and closest or nil, holder = holder, why = why}
 end
 
 -- Am I a tank? Assigned group role, else specialization role (if the client has it), else
@@ -293,13 +317,15 @@ local function classify(e, mode)
   if mode == "dd" then
     if e.st == 2 or e.st == 3 or (e.holder and isPlayer(e.holder)) then return "danger" end
     if e.st == 1 or (e.pct and e.pct >= PULL_PCT) then return "pull" end
-    if e.holder then return isOtherTank(e.holder) and "tankok" or "warn" end
+    local role = e.holder and memberRole(e.holder)
+    if role then return role == "TANK" and "tankok" or "warn" end
     return "none"
   end
   if e.st == 2 then return "shaky" end
   if e.st == 3 or (e.holder and isPlayer(e.holder)) then return "mine" end
   if e.st == 1 then return "high" end
-  if e.holder then return isOtherTank(e.holder) and "tank2" or "other" end
+  local role = e.holder and memberRole(e.holder)
+  if role then return role == "TANK" and "tank2" or "other" end
   return "none"
 end
 local function colorFor(e, mode) return C[classify(e, mode or currentMode())] end
@@ -320,30 +346,70 @@ local LEGEND = {
     {"none", "LEG_NONE"}, {"idle", "LEG_IDLE"}},
 }
 
+-- A full gauge means more room before the next aggro change. For tanks, use the
+-- closest party challenger; for DD/healers, use the player's own scaled threat.
+local function leadFor(e, mode, key)
+  if key == "other" or key == "danger" then return "lost" end
+  if e.idle then return "idle" end
+  local pct
+  if mode == "dd" then pct = e.pct
+  elseif key == "mine" or key == "shaky" then pct = e.closest end
+  if not pct or pct ~= pct then return "unknown" end
+  local lead = 1 - math.max(0, math.min(100, pct)) / 100
+  if lead >= 0.6 then return "strong", lead end
+  if lead >= 0.25 then return "good", lead end
+  return "weak", lead
+end
+
+local LEAD_LABEL = {
+  strong = L.LEAD_STRONG, good = L.LEAD_GOOD, weak = L.LEAD_WEAK, lost = L.LEAD_LOST,
+  unknown = L.LEAD_UNKNOWN, idle = "",
+}
+
+local function paintLead(r, state, lead, c)
+  local size = lead and (4 + 8 * lead) or (state == "lost" and 12 or 6)
+  r.mark:SetSize(size, lead and size or 2)
+  r.mark:SetPoint("LEFT", r.bar, "LEFT", 13 - size / 2, 0)
+  if lead then
+    -- Blend from dim amber to bright mint continuously. Keep the weakest mark visible.
+    local red, green, blue = 1 - 0.60 * lead, 0.58 + 0.38 * lead, 0.22 + 0.51 * lead
+    local alpha = 0.55 + 0.45 * lead
+    r.mark:SetColorTexture(red, green, blue, alpha)
+    r.lead:SetColorTexture(red, green, blue, alpha)
+    r.lead:SetWidth(math.max(1, LEAD_WIDTH * lead))
+    r.lead:Show()
+  else
+    local mark = state == "lost" and c or C.none
+    r.mark:SetColorTexture(mark[1], mark[2], mark[3], state == "lost" and 1 or 0.55)
+    r.lead:Hide()
+  end
+end
+
 local function paint(r, e, mode)
   if not e then r:SetAlpha(0); r.hl:Hide(); r.heal:Hide(); return end
   local key = classify(e, mode)
   local c = C[key]
   r.bar:SetMinMaxValues(0, UnitHealthMax(e.u)); r.bar:SetValue(UnitHealth(e.u))
-  -- Mode dd, I have aggro: brighter bar and a blinking mark.
+  -- Mode dd, I have aggro: pulse the health bar.
   local k = key == "danger" and (0.6 + 0.3 * math.abs(math.sin(GetTime() * 5))) or 0.55
   r.bar:SetStatusBarColor(c[1] * k, c[2] * k, c[3] * k, 0.9)
-  r.mark:SetColorTexture(c[1], c[2], c[3], 1)
+  local state, lead = leadFor(e, mode, key)
+  paintLead(r, state, lead, c)
+  r.stage:SetText(mode == "dd" and state == "lost" and L.LEAD_PULLED or LEAD_LABEL[state])
   r.name:SetText(UnitName(e.u))
   -- Is it attacking a healer in the group? Then blink the border.
   local victim = e.holder
-  if victim and UnitGroupRolesAssigned and UnitGroupRolesAssigned(victim) == "HEALER" then
+  if victim and memberRole(victim) == "HEALER" then
     r.heal:Show(); r.heal:SetAlpha(0.45 + 0.55 * math.abs(math.sin(GetTime() * 4)))
   else r.heal:Hide() end
   -- Who is it attacking? Group member from threat data, else its current target (not you).
   if e.holder and not isPlayer(e.holder) then r.who:SetText(UnitName(e.holder))
   elseif not e.holder and yes(UnitExists(e.u .. "target")) then r.who:SetText(UnitName(e.u .. "target"))
   else r.who:SetText("") end
-  if e.idle then r.pct:SetText("–") elseif e.pct then r.pct:SetText(string.format("%d%%", math.floor(e.pct + 0.5))) else r.pct:SetText("") end
   if yes(UnitExists("target")) and same(e.u, "target") then r.hl:Show() else r.hl:Hide() end
   local band = rangeBand(e.u)
   r.dist:SetText(band and BAND_TXT[band] or "")
-  r:SetAlpha(band and BAND_ALPHA[band] or 1)
+  r:SetAlpha(state ~= "lost" and band and BAND_ALPHA[band] or 1)
 end
 
 local function modeLabel()
@@ -404,6 +470,7 @@ end
 local function showLegend(owner)
   GameTooltip:SetOwner(owner, "ANCHOR_TOP")
   GameTooltip:AddLine(L.LEGEND_TITLE:format(modeLabel()))
+  GameTooltip:AddLine(currentMode() == "tank" and L.LEAD_TANK or L.LEAD_DD, 1, 1, 1, true)
   for _, it in ipairs(LEGEND[currentMode()]) do
     local c = C[it[1]]; GameTooltip:AddLine(L[it[2]], c[1], c[2], c[3], true)
   end
@@ -433,6 +500,7 @@ end
 
 if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.C, TankList_TEST.rank = info, colorFor, C, rank
   TankList_TEST.classify, TankList_TEST.detectMode, TankList_TEST.currentMode, TankList_TEST.LEGEND = classify, detectMode, currentMode, LEGEND
+  TankList_TEST.leadFor, TankList_TEST.groupUnits = leadFor, groupUnits
   TankList_TEST.slash = function(msg) SlashCmdList.TANKLIST(msg) end
   TankList_TEST.setdb = function(t) db = t end end
 f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("SPELLS_CHANGED")
@@ -468,11 +536,11 @@ SlashCmdList.TANKLIST = function(msg)
       local u = "nameplate" .. i
       if yes(UnitExists(u)) then
         n = n + 1
-        local _, st, pct = UnitDetailedThreatSituation("player", u)
+        local _, st = UnitDetailedThreatSituation("player", u)
         local e = info(u, groupUnits())
         local cname = e and classify(e, currentMode()) or "hidden"
-        print(string.format("[%s] %s attackable=%s combat=%s st=%s pct=%s target=%s guid=%s -> %s (%s, holder=%s)", currentMode(), u,
-          show(UnitCanAttack("player", u)), show(UnitAffectingCombat(u)), show(st), show(pct),
+        print(string.format("[%s] %s attackable=%s combat=%s st=%s target=%s guid=%s -> %s (%s, holder=%s)", currentMode(), u,
+          show(UnitCanAttack("player", u)), show(UnitAffectingCombat(u)), show(st),
           yes(UnitExists(u .. "target")) and show(UnitName(u .. "target")) or "no", show(UnitGUID(u .. "target")),
           cname, e and tostring(e.why) or "-", e and tostring(e.holder) or "-"))
         for _, g in ipairs(groupUnits()) do
