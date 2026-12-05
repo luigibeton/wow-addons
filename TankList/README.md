@@ -21,6 +21,7 @@ fighting you or your group, its health, your threat and who has aggro.
 - Texts in the game language (German or English).
 
 ## Usage
+After `/tl unlock`, drag the bottom-right corner outside combat to resize the window (from 160 wide; text and columns scale with it).
 `/tl lock | unlock | reset | scale <0.5-2> | all | mode tank|dd|auto | debug` — `all` also shows idle hostile enemies (grey).
 
 If something does not work: type `/tl debug`, play normally with enemy nameplates on
@@ -54,7 +55,7 @@ der mit dir oder deiner Gruppe kämpft, mit Leben, deiner Bedrohung und wer die 
 - Texte in der Sprache des Spiels (Deutsch oder Englisch).
 
 ### Bedienung
-- Mit `/tl unlock` kannst du das Fenster außerhalb des Kampfes verschieben und unten rechts vergrößern. Die Größe wird gespeichert. Ziehst du die Ecke bis zu den sichtbaren Zeilen zurück, folgt die Höhe wieder automatisch der Liste. `/tl lock` sperrt Verschieben und Vergrößern.
+- Mit `/tl unlock` kannst du das Fenster außerhalb des Kampfes verschieben und unten rechts größer oder schmaler ziehen (ab 160 breit; Schrift und Spalten passen sich an). Die Größe wird gespeichert. Ziehst du die Ecke bis zu den sichtbaren Zeilen zurück, folgt die Höhe wieder automatisch der Liste. `/tl lock` sperrt Verschieben und Vergrößern.
 `/tl lock | unlock | reset | scale <0.5-2> | all | mode tank|dd|auto | debug` – `all` zeigt auch untätige feindliche Gegner (grau).
 
 Wenn etwas nicht geht: `/tl debug` eingeben, normal mit gegnerischen

@@ -447,7 +447,7 @@ if T.classify then
   local w, h = window:GetWidth(), window:GetHeight()
   local oldFont, oldLead, oldPitch = row.stage.fontSize, row.track.width, -T.rows[2].point[3]
   check("Fenster: resizable mit SetResizeBounds (Forever 1.60.1)",
-    window:IsResizable() and window.bounds[1] == 304 and window.bounds[3] == 640)
+    window:IsResizable() and window.bounds[1] == 160 and window.bounds[3] == 640)
   check("Fenster: sichtbarer 16x16-Griff mit Maus über allen Zeilenebenen", grip:IsVisible() and grip:IsMouseEnabled()
     and grip.width == 16 and grip.height == 16 and grip:GetFrameLevel() > row.bar:GetFrameLevel() + 2)
   mouse("OnMouseDown")
@@ -465,21 +465,72 @@ if T.classify then
   mouse("OnMouseDown")
   sizeTo(window.bounds[1], window.bounds[2])
   mouse("OnMouseUp")
-  check("Fenster: Mindestbreite und automatische Höhe", window:GetWidth() == 304 and window:GetHeight() == h and TankListDB.height == nil)
-  local function displayedRight(text, name, column)
-    -- Approximate raw glyph widths; the clip frame is the hard pixel limit.
-    return column.point[2] + math.min(#name * text.fontSize * 0.6, text.width, column.width)
+  check("Fenster: Mindestbreite 160 (1.6.1, vorher 304) und automatische Höhe",
+    window.bounds[1] == 160 and window:GetWidth() == 160 and window:GetHeight() == h and TankListDB.height == nil)
+  -- 1.6.1: no overlap and nothing cut off at any width. Text widths as the mock measures
+  -- them (0.6 em per character, wider than Friz Quadrata).
+  local function textW(s, size) local _, n = s:gsub("[^\128-\191]", ""); return n * size * 0.6 end
+  local function layoutProblems(width)
+    mouse("OnMouseDown"); sizeTo(width, h); mouse("OnMouseUp")
+    local r, info, loc = T.rows[1], T.layoutInfo, ns.L
+    local font, problems = info.font, {}
+    local function span(name, x, w) return {name = name, l = x, r = x + w} end
+    local function overlaps(list)
+      table.sort(list, function(a, b) return a.l < b.l end)
+      for i, s in ipairs(list) do
+        if s.l < 0 or s.r > r.width + 0.001 then problems[#problems + 1] = s.name .. " außerhalb der Zeile" end
+        local n = list[i + 1]
+        if n and s.r > n.l + 0.001 then problems[#problems + 1] = s.name .. " überlappt " .. n.name end
+      end
+    end
+    local mark = span("Marke", 0, 10 + 6 * r.markScale)
+    local track = span("Balken", r.track.point[2], r.track.width)
+    local dist = info.showDist and span("Entfernung", r.width - 3 - r.dist.width, r.dist.width)
+    local stage = info.showStage and span("Stufe", r.stage.point[2], r.stage.width)
+    -- Not casting: mark, name, target, threat word, gauge, distance.
+    local idle = {mark, span("Name", r.nameColumn.point[2], r.shortNameWidth), span("Ziel", r.whoX, r.targetNameWidth), track}
+    if stage then idle[#idle + 1] = stage end
+    if dist then idle[#idle + 1] = dist end
+    overlaps(idle)
+    -- Casting: the name gives room, the target moves left, the spell takes the threat word's place.
+    local casting = {mark, span("Name (Zauber)", r.nameColumn.point[2], r.shortNameWidth - r.castInset),
+      span("Ziel (Zauber)", r.whoX - r.castInset, r.targetNameWidth), span("Zauber", r.cast.point[2], r.cast.width), track}
+    if dist then casting[#casting + 1] = dist end
+    overlaps(casting)
+    -- Words are never cut: the columns hold the longest word of this language.
+    for _, s in ipairs{loc.LEAD_STRONG, loc.LEAD_GOOD, loc.LEAD_WEAK, loc.LEAD_LOST, loc.LEAD_PULLED} do
+      if info.showStage and textW(s, font) > r.stage.width then problems[#problems + 1] = "Stufe abgeschnitten: " .. s end
+    end
+    for _, s in ipairs{loc.BAND_MELEE, loc.BAND_CHARGE, loc.BAND_30, loc.BAND_FAR} do
+      if info.showDist and textW(s, font) > r.dist.width then problems[#problems + 1] = "Entfernung abgeschnitten: " .. s end
+    end
+    if r.castNameWidth < 3 * font then problems[#problems + 1] = "Zaubername zu schmal" end
+    if r.shortNameWidth - r.castInset < 2 * font then problems[#problems + 1] = "Name beim Zaubern zu schmal" end
+    if info.titleWidth + info.modeWidth > window:GetWidth() - 4 then problems[#problems + 1] = "Kopfzeile überlappt" end
+    if r.name.fontSize ~= font or r.castName.fontSize ~= font or r.dist.fontSize ~= font then
+      problems[#problems + 1] = "Schrift skaliert nicht einheitlich"
+    end
+    return problems, info
   end
-  check("Mindestbreite: langer Gegnername und Zielname bleiben in ihren Spalten",
-    row.nameColumn.clips and row.whoColumn.clips and row.name.lines == 1 and row.who.lines == 1
-    and displayedRight(row.name, "Defias-Wachposten", row.nameColumn) < row.whoColumn.point[2]
-    and displayedRight(row.who, "Bert", row.whoColumn) < row.stage.point[2])
+  local fonts = {}
+  for _, width in ipairs{160, 200, 250, 304, 340, 480, 640} do
+    local problems, info = layoutProblems(width)
+    fonts[#fonts + 1] = info.font
+    check(("Breite %d: keine Überlappung, nichts abgeschnitten (Schrift %d, Stufe %s, Entfernung %s)%s"):format(width,
+      info.font, tostring(info.showStage), tostring(info.showDist), #problems > 0 and " – " .. table.concat(problems, "; ") or ""),
+      #problems == 0)
+  end
+  check("Schrift wächst mit der Breite (8 bei 160, größer bei 640)", fonts[1] == 8 and fonts[#fonts] > fonts[1]
+    and fonts[4] >= fonts[1] and fonts[#fonts] >= fonts[5])
+  layoutProblems(160)
   T.paintNames(row, "Defias-Schläger", "Bert")
   check("Mindestbreite: UTF-8-Name endet mit Ellipse und passt neben das Ziel",
-    row.name.text == "Defias-Schl…" and row.name:GetStringWidth() <= row.shortNameWidth and row.who.text == "Bert")
+    row.name.text:match("…$") and row.name:GetStringWidth() <= row.shortNameWidth and row.who.text == "Bert")
   T.paintNames(row, "Defias-Schläger", nil)
-  check("Mindestbreite: freie Zielspalte zeigt den vollen Gegnernamen",
-    row.name.width == row.longNameWidth and row.name.text == "Defias-Schläger" and row.who.text == "")
+  check("Mindestbreite: freie Zielspalte gibt dem Gegnernamen mehr Platz",
+    row.name.width == row.longNameWidth and row.longNameWidth > row.shortNameWidth and row.who.text == "")
+  -- The cast checks below run at the default width again.
+  layoutProblems(340)
   local secretName = mk()
   T.paintNames(row, secretName, secretName)
   check("Geheime Namen: direkt darstellen und Zielspalte reservieren",
@@ -725,7 +776,7 @@ if T.classify then
   mouse("OnMouseDown")
   mouse("OnMouseUp")
   print = realPrint
-  check("Fenster: gesperrter Griff verändert Größe nicht", grip.visible == false and not window.sizing and window:GetWidth() == 304)
+  check("Fenster: gesperrter Griff verändert Größe nicht", grip.visible == false and not window.sizing and window:GetWidth() == 340)
   print = function() end
   T.slash("unlock")
   print = realPrint

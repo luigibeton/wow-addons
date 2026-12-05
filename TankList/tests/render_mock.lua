@@ -252,6 +252,14 @@ local clipId = 0
 local function text(o, r, a, clip)
   local s = tostring(o.text or "")
   if s == "" or a <= 0.003 then return end
+  -- The client shortens a one-line FontString of fixed width with "…" (also secret texts).
+  if o.w then
+    local function width(t) local _, n = t:gsub("[^\128-\191]", ""); return n * (o.size or 10) * 0.47 end
+    if width(s) > o.w then
+      repeat s = s:gsub("[%z\1-\127\194-\244][\128-\191]*$", "") until s == "" or width(s .. "…") <= o.w
+      s = s .. "…"
+    end
+  end
   local size = (o.size or 10) * S
   local cx = o.justify == "RIGHT" and "east" or o.justify == "LEFT" and "west" or "west"
   local x = o.justify == "RIGHT" and px(r.r) or px(r.l)
@@ -416,4 +424,30 @@ local all = {}
 for i, s in ipairs(STATES) do all[i] = s[2] end
 scene(all)
 render("uebersicht")
+-- 1.6.1: the same scene at three window widths (minimal, medium, wide), with distances and
+-- a second group member as aggro target so every column has content.
+IsPlayerSpell = function(id) return id == 23922 or id == 100 or id == 355 end
+C_Spell = {IsSpellInRange = function(id, u)
+  local band = W.units[u] and W.units[u].band or 1
+  return (id == 23922 and band <= 1) or (id == 100 and band <= 2) or (id == 355 and band <= 3)
+end}
+GetNumSubgroupMembers = function() return 2 end
+local BANDS = {1, 1, 2, 1, 3, 1, 4}
+for _, width in ipairs{{"minimal", 160}, {"mittel", 260}, {"breit", 440}} do
+  TankListDB.width = width[2]
+  window.scripts.OnEvent(window, "ADDON_LOADED", "TankList")
+  window.scripts.OnEvent(window, "SPELLS_CHANGED")
+  scene(all)
+  W.units.party2 = {name = "Annabell", player = true, role = "DAMAGER"}
+  for i, band in ipairs(BANDS) do
+    local u = "nameplate" .. i
+    W.units[u].band = band
+    if i == 3 or i == 7 then -- these two hit Annabell (a damage dealer): red row, target name shown
+      W.tgt[u] = "party2"; W.threat["party2>" .. u] = {true, 3, 100}; W.threat["player>" .. u] = {false, 0, 80}
+    end
+  end
+  T.draw()
+  window.scripts.OnUpdate(window, 0.01)
+  render(("breite-%d-%s"):format(width[2], width[1]))
+end
 local _ = backgrounds

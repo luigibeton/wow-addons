@@ -1,3 +1,8 @@
+# TankList 1.6.1
+
+- Das Fenster lässt sich nach `/tl unlock` jetzt viel schmaler ziehen (bis 160 statt 304). Schrift, Spalten und Balken werden mit kleiner, lange Namen enden mit „…“. Wird es eng, fallen zuerst das Wort zur Bedrohung und dann das zur Entfernung weg; Balken, Strich und das Verblassen der Zeile zeigen beides weiter. Im Spiel noch ungeprüft.
+- The window can now be dragged much narrower after `/tl unlock` (down to 160 instead of 304). Text, columns and bars shrink with it, long names end with "…". When space runs out, the threat word and then the distance word are left out; the gauge, the dash and the row's fading still show both. Not yet tested in the game.
+
 # TankList 1.6.0
 
 - Neu, im Spiel noch ungeprüft: Gegnerzauber haben eine feste, schmale Leiste unter dem Namen über die ganze Zeile. Sie füllt sich hell, gelb-orange heißt unterbrechbar, grau mit Schild nicht unterbrechbar, rot unterbrochen. Am Ende blendet sie kurz aus. Im reinen Nahkampf steht dort nichts mehr, auch nicht „Unbekannt“. Die Zeilen sind dafür etwas höher. Wenn etwas nicht stimmt: bitte `/tl debug`, normal spielen, `/reload` und die Datei `TankList.lua` aus `WTF/…/SavedVariables` an uns schicken.
