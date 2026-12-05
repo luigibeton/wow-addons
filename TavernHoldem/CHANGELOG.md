@@ -1,3 +1,12 @@
+# Tavern Hold'em 0.5.0
+
+- **Tisch ohne Überlappungen.** Jeder Platz hat feste Zonen: Name, Chips und die letzte Aktion („geht mit 20“, „erhöht auf 80“) stehen im Platz selbst, der Einsatz-Chip liegt versetzt Richtung Tischmitte neben den Karten, der Dealer-Button hat eine eigene Ablage auf der anderen Seite und liegt nie unter Karten. Pot und Board haben die Mitte für sich; beim Showdown ersetzt der Gewinner-Text die Pot-Zeile. Vorher lag zu zweit alles auf einer Linie: der Chip der KI auf „Pot 40“, der Dealer-Button unter ihren Karten, „KI geht mit“ auf deinem eigenen Chip.
+- Der Pot zählt nichts doppelt: „Pot 40“ bei 20 vor jedem Platz heißt 40 insgesamt, die Chips vor den Plätzen sind schon Teil davon.
+- **Jeder Befehl auch im Fenster.** Neuer Knopf „Menü“ oben rechts: Ton an/aus, Kartenbuchstaben, Tischstatus in den Chat, ein Mitglied einladen, Dealer übergeben, Tisch schließen, alle Befehle, Debug. „Rebuy“ erscheint unter deinem Platz, sobald du 0 Chips hast. Im Startbereich wählt ein Knopf die Blinds (5/10 bis 100/200) für „Tisch eröffnen“.
+- Im Client noch ungeprüft (geprüft ohne WoW-Client mit Layout-Test und Mock-Bildern).
+- **No more overlapping.** Every seat has fixed zones: name, chips and the last action ("calls 20", "raises to 80") inside the seat box, the bet chip offset towards the middle next to the cards, the dealer button on its own spot on the other side, never under cards. Pot and board own the middle; at the showdown the winner line takes the pot line. The pot never counts twice: "Pot 40" with 20 in front of each seat means 40 in total.
+- **Every command in the window too:** a "Menu" button (sound, card letters, status, invite a member, hand over the dealer, close the table, all commands, debug), "Rebuy" under your seat at 0 chips, a blinds button next to "Open a table". Not yet checked in the client.
+
 # Tavern Hold'em 0.4.0
 
 - Neu: **Gegen die KI üben (1 gegen 1).** Das Fenster bietet jetzt zwei Wege: „Gegen die KI üben (1 gegen 1)“ mit den Stufen Leicht, Mittel, Schwer, und „Mit der Gruppe spielen“. Auch ohne Questbond und ohne Freunde online, auch mit `/poker ki leicht|mittel|schwer`. Komplett lokal ohne Netz, dieselben Regeln, eigene Übungschips (getrennt von den Gruppen-Chips). Aufstehen mit dem Knopf „Aufstehen“ oder `/poker leave`.

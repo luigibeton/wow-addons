@@ -1,6 +1,6 @@
 # Tavern Hold'em – Design-Notizen
 
-Stand 05.12.2026, Version 0.4.0 (Prüfung: Abschnitt 3, KI-Modus: Abschnitt 4). Protokoll und Technik: `README.md`.
+Stand 05.12.2026, Version 0.5.0 (Tisch-Layout mit festen Zonen: Abschnitt 2, Befehle im Fenster: Abschnitt 5; Prüfung: Abschnitt 3, KI-Modus: Abschnitt 4). Protokoll und Technik: `README.md`.
 
 ## 1. UX-Durchgang: was ein Spieler in 1 s sehen muss
 
@@ -22,9 +22,10 @@ Was in 1 s erfassbar sein muss, und wie der Tisch es zeigt:
 
 | Frage | Antwort im Fenster |
 | --- | --- |
-| Wer ist dran? | Grünes Leuchten um den Sitzplatz plus Zeitbalken (grün → gelb → rot) darunter; bin ich es, pulsiert das Leuchten, Ton und Taskleiste blinken. Text unten rechts „Du bist dran (42 s)“. |
-| Wie groß ist der Pot? | Groß und gold über dem Board in der Tischmitte. |
+| Wer ist dran? | Grünes Leuchten um den Sitzplatz plus Zeitbalken (grün → gelb → rot) unten im Platz; bin ich es, pulsiert das Leuchten, Ton und Taskleiste blinken. Statuszeile oben „Du bist dran (42 s)“. |
+| Wie groß ist der Pot? | Groß und gold über dem Board in der Tischmitte: alles, was in dieser Hand gesetzt wurde, die Einsätze vor den Plätzen eingeschlossen (sie liegen dort, sind aber schon Teil des Pots, nicht doppelt gezählt). |
 | Was muss ich callen? | Auf dem Knopf selbst: „Mitgehen 40“ bzw. „Schieben“; Einsätze liegen als Chip mit Zahl vor jedem Platz. |
+| Was hat wer gemacht? | Im eigenen Platz, dritte Zeile: „geht mit 20“, „erhöht auf 80“, „schiebt“; Passen steht als „gepasst“ in der Chips-Zeile. Gilt für die laufende Setzrunde. |
 | Meine Karten? | Groß unten links (60×84), darunter der aktuelle Handname („Zwei Paare“). |
 | Board? | Fünf Kartenplätze in der Mitte (40×56), echte Karten mit Rang und Farbsymbol, rot/schwarz. |
 
@@ -47,15 +48,69 @@ Weitere Regeln aus den Quellen:
 - Tisch: Oval aus eingebauten Texturen (`UI-Background-Marble` braun getönt als Holzrand,
   `UI-Background-Rock` grün getönt als Filz), rund maskiert mit `TempPortraitAlphaMask`. Fehlt eine
   Textur auf dem Client, nimmt der Code eine Farbfläche (gleiche Farbe).
-- Sitze auf einer Ellipse (8 Plätze, bei weniger Spielern gleichmäßig verteilt), je Platz Name, Chips,
-  Status, Zeitbalken; davor Einsatz-Chip mit Betrag; Dealer-Button „D“; Karten der anderen als
-  Rückseiten (blau), beim Showdown aufgedeckt.
 - Karten werden aus Texturen und Schrift (`ARIALN.TTF`, enthält ♠♥♦♣) gezeichnet; `/poker letters`
-  schaltet auf Buchstaben.
+  bzw. Menü „Kartenbuchstaben“ schaltet auf Buchstaben.
 - Ton: `SOUNDKIT.IG_PLAYER_INVITE` (Zug), `SOUNDKIT.ALARM_CLOCK_WARNING_2` (10 s), mit Zahl-Rückfall.
 
-Statische Vorschau ohne WoW: `~/.orca/bots/bibi/wow/dist/poker-preview/index.html` (nicht im Repo).
-Im Spiel zu prüfen: Texturpfade, Maske, Symbole in ARIALN, Lautstärke der Töne.
+### 2.1 Feste Zonen (0.5.0)
+
+Anlass: Der Owner sah im echten Spiel (Übungstisch, Hand 2, Foto 05.12.) den Einsatz-Chip der KI auf
+„Pot 40“, den Dealer-Button halb unter den KI-Karten und „AI (Easy) calls“ auf dem eigenen Chip. Ursache:
+Sitz, Karten, Chip und Button wurden aus Faktoren der Sitz-Ellipse berechnet (Chip bei 0,48 · y, Pot fest
+bei y 58, Button bei 0,62 · y), die letzte Aktion stand als eine Zeile fest unten in der Mitte. Zu zweit
+landete damit alles auf der senkrechten Achse; ab Hand 2 hat die KI den Button (Heads-up wechselt er), und
+er rutschte unter ihre Karten. Reste der vorigen Hand gab es nicht (der Rücksetz-Test prüft das).
+
+Jetzt hat jeder der 8 Bildschirmplätze (0 = ich unten, dann im Uhrzeigersinn; bei weniger Spielern eine
+gleichmäßige Auswahl) eine Tabelle `SLOTS` mit festen Orten, Abstand zur Filzmitte in Pixeln:
+
+| Platz | Sitz (Mitte) | Kleine Karten (Mitte) | Einsatz-Chip (Anker) | Dealer-Button |
+| --- | --- | --- | --- | --- |
+| 0 (ich, unten) | 0, −118 | 0, −73 | links 32, −68 | −40, −68 |
+| 1 (unten links) | −190, −96 | −100, −96 | links −175, −56 | −230, −58 |
+| 2 (links) | −262, 0 | −172, 0 | links −190, −30 | −180, 30 |
+| 3 (oben links) | −190, 96 | −100, 96 | links −170, 56 | −230, 56 |
+| 4 (oben) | 0, 118 | 0, 73 | links 32, 66 | −40, 66 |
+| 5, 6, 7 | Spiegel von 3, 2, 1 (x negiert, Chip rechts verankert) | | | |
+
+- **Sitz** (118×48): Name, Chips mit Status („gepasst“, „all-in“, „gewinnt 300“), Aktion der laufenden
+  Setzrunde, Zeitbalken; jede Zeile in ihrer eigenen Reihe.
+- **Einsatz** versetzt Richtung Tischmitte, neben den Karten; der Chip-Rahmen ist genau so breit wie Chip
+  und Zahl (bis 99999 geprüft).
+- **Dealer-Button** auf der anderen Seite der Karten, eigene Ablage, eine Ebene über allem auf dem Filz.
+- **Mitte:** eine Zeile bei y 38 für den Pot; beim Showdown ersetzt das Banner „X gewinnt 300 – Flush“
+  (höchstens 300 px, wird gekürzt) diese Zeile, beide stehen nie zugleich. Darunter das Board bei y −6.
+- **Oben:** Statuszeile zwischen „Aufstehen“ und „Gruppe einladen“/„Menü“, lange Namen werden gekürzt.
+- **Rebuy** unter meinem Platz, nur bei 0 Chips und ohne eigene Chips im Pot.
+- **Zwischen den Händen:** Aktionstexte gelten je Setzrunde (Handnummer + Boardkarten); eine neue Runde
+  oder Hand leert sie, eine Aktion, die die vorige Runde geschlossen hat und mit dem neuen Board ankommt,
+  wird nicht gezeigt.
+
+Vorbilder: Phenom Poker zeigt Aktionen im Namensschild und hat Button, Chips, Karten und Pot ohne
+Überlappung neu angeordnet
+([Changelog März 2025](https://phenompoker.featurebase.app/changelog/platform-updates-march-21st));
+Einsätze liegen vor dem Spieler, nicht im Pot
+([Betting in poker](https://en.wikipedia.org/wiki/Betting_in_poker)); Clients zeigen den Gesamt-Pot
+inklusive laufender Einsätze und Nebenpots getrennt
+([Poker Patio: Side Pots](https://pokerpatio.com/blog/introducing-side-pots/)); Einstellungen oben rechts
+am Tisch ([Juicy Stakes Redesign](https://www.pokerlistings.com/news/enjoy-the-shiny-new-table-design-and-features-at-juicy-stakes-poker)).
+Nicht übernommen: Aktionen nur kurz einblenden (bei 1 Nachricht/s Drosselung wären sie oft schon weg).
+
+### 2.2 Prüfung ohne WoW-Client
+
+- `tests/wowui.lua`: Frame-Stub mit Geometrie (Größen, Anker, Sichtbarkeit, Text). Textbreiten sind
+  geschätzt, eher breiter als Friz Quadrata.
+- `tests/test_layout.lua`: die echte `UI.lua` in vollständigen Clients; Übungstisch (KI Leicht) und
+  Gruppentische mit 2, 3, 6 und 8 Spielern (lange Namen, 8 auch deutsch), je mindestens 3 Hände. Nach
+  jedem Schritt, im Fenster jedes Spielers: keine zwei sichtbaren Elemente überlappen (Glühen und
+  Goldrahmen eingeschlossen), nichts verlässt das Fenster, Zeilen im Sitz bleiben im Sitz; jede neue Hand
+  beginnt sauber; Aktionstext nur bei sitzenden Spielern; Pot = Summe der Beiträge dieser Hand; Stacks +
+  Pot konstant. Am Ende jedes Laufs alle Zonen gleichzeitig voll (jeder Platz mit Button, Karten,
+  Einsatz 99999, längster Aktion; Banner; Menü offen). Dazu das Foto nachgestellt (Hand 2, KI hat den
+  Button und geht mit).
+- `tests/render_mock.lua`: Mock-Bilder (SVG, mit ImageMagick als PNG) aus derselben Geometrie, nach
+  `build/mock/`; Überlappungen würden rot markiert.
+- Im Client ungeprüft: echte Schriftbreiten, Maske, Texturen, StaticPopup mit Eingabefeld.
 
 ## 3. Prüfung 0.3.2 (unabhängig, Code-Review + Fuzz-Simulation)
 
@@ -177,6 +232,35 @@ Wunsch des Owners: allein im Hauptmenü wählen und 1 gegen 1 gegen eine KI spie
   legale Aktionen, Chips erhalten, jede Hand endet; Schwer schlägt den Zufallsspieler mit ≥ 300 bb/100),
   `tests/test_practice.lua` (ganzer Client: Startbereich, kein Netz, Denkzeit, Übungschips getrennt,
   Aufstehen). Beide laufen bei jedem Push und vor jedem Release.
+
+## 5. Jeder Befehl auch im Fenster (0.5.0)
+
+Wunsch des Owners: „alle Optionen, die man übers Command hat, sollte man auch irgendwie in der UI haben,
+z. B. Rebuy oder Leave.“ Inventar aus `Main.lua` (alle `cmd == "…"`), Ort im Fenster aus
+`UI.COMMANDS`. `tests/test_commands.lua` liest beides und diese Tabelle und wird rot, sobald ein Befehl
+keinen Eintrag oder kein UI-Gegenstück hat; er klickt die Elemente auch an.
+
+| Befehl | Ort in der UI |
+| --- | --- |
+| `/poker show` (auch nur `/poker`) | Das Fenster selbst; schließen mit dem X oder Esc. Es öffnet sich bei Einladung und wenn ich dran bin. |
+| `/poker open` `new` [klein groß] | Startbereich: „Tisch eröffnen“, links daneben der Knopf „Blinds 10/20“ (jeder Klick: 5/10, 10/20, 25/50, 50/100, 100/200). |
+| `/poker invite` `inv` [Name] | Am Tisch (Dealer): „Gruppe einladen“; ein einzelnes Mitglied: Menü „Mitglied einladen …“ (Namensfeld). |
+| `/poker join` `accept` | Einladungsfenster „Mitspielen“; Startbereich: „Beitreten“ bei den offenen Tischen. |
+| `/poker leave` | Oben links „Aufstehen“. |
+| `/poker host` `dealer` Name | Menü „Dealer übergeben …“ (nur Dealer, nicht am Übungstisch). |
+| `/poker ki` `ai` Stufe | Startbereich: Knöpfe „Leicht“, „Mittel“, „Schwer“. |
+| `/poker rebuy` | Knopf „Rebuy (1000 Chips)“ unter dem eigenen Platz, sobald ich 0 Chips habe und nichts im Pot. |
+| `/poker pause` | Unten links „Pause“/„Geben“ (nur Dealer). |
+| `/poker close` | Menü „Tisch schließen“ (Dealer; am Übungstisch beendet es die Übung). |
+| `/poker letters` | Menü „Kartenbuchstaben: an/aus“. |
+| `/poker status` | Menü „Tischstatus in den Chat“; die Statuszeile oben zeigt ihn ohnehin. |
+| `/poker sound` [an/aus] | Menü „Ton, wenn ich dran bin: an/aus“. |
+| `/poker debug` | Menü „Debug-Ausgabe: an/aus“. |
+| `/poker help` (jedes unbekannte Wort) | Menü „Alle Befehle (Chat)“. |
+
+Das Menü ist ein eigener Rahmen unter dem Knopf „Menü“ oben rechts (keine Dropdown-API, die je nach
+Client-Version fehlt); seine Einträge hängen von der Lage ab (Dealer, Übung, kein Tisch). Offen: Das
+Fenster lässt sich ohne Befehl nur über Einladung oder Zug öffnen, ein Minimap-Knopf fehlt.
 
 ## Nutzungsbedingungen
 

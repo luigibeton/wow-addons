@@ -17,7 +17,7 @@ nur sie haben die Addons). Ohne Questbond oder mit leerer Liste zeigt das Fenste
    Bist du dran, leuchtet dein Platz, es gibt einen Ton (`/poker sound aus` schaltet ihn ab) und einen
    Zeitbalken (60 s). Rechts unten: Passen, Schieben/Mitgehen, Erhöhen; den Betrag wählst du mit dem
    Regler, im Feld oder mit „½ Pot“, „Pot“, „All-in“. UX-Notizen: `DESIGN.md`.
-4. Jeder startet mit 1000 Chips. Pleite? `/poker rebuy`. Aufstehen: `/poker leave`.
+4. Jeder startet mit 1000 Chips. Pleite? Knopf „Rebuy“ unter deinem Platz oder `/poker rebuy`. Aufstehen: Knopf „Aufstehen“ oder `/poker leave`.
 
 **Allein üben:** Im Fenster oben „Gegen die KI üben (1 gegen 1)“: Leicht, Mittel oder Schwer anklicken
 (oder `/poker ki leicht|mittel|schwer`). Der Übungstisch läuft nur bei dir, ohne Netz, mit denselben
@@ -32,6 +32,8 @@ Befehle: `open [klein groß]` (Blinds, Standard 10/20), `invite [Name]` (Gruppe 
 bzw. ein Mitglied), `join`, `leave`,
 `host Name` (Dealer übergeben, nach der laufenden Hand), `pause` (Geben anhalten/weiter, nur Dealer),
 `close`, `rebuy`, `ki leicht|mittel|schwer`, `sound an|aus`, `status`, `letters` (Buchstaben s/h/d/c statt ♠♥♦♣), ohne Befehl: Fenster an/aus.
+Jeder Befehl geht auch im Fenster (Knopf „Menü“ oben rechts, Rebuy am eigenen Platz, Blinds-Knopf im
+Startbereich); welcher wo: `DESIGN.md` Abschnitt 5.
 
 ## Regeln
 
@@ -53,7 +55,7 @@ Wer aufsteht, passt; wer dabei all-in ist, spielt die Hand bis zum Showdown mit 
 | `Net.lua` | Addon-Nachrichten: Whisper (Forever-Namen „Vorname Nachname“ ohne Realm), PARTY/RAID, Warteschlange, Drosselung, Lockdown, Offline-Erkennung |
 | `Lobby.lua` | Spielerkreis (Questbond-Gruppenliste) und Lobby: wer ist online, offene Tische |
 | `Game.lua` | Tischprotokoll: Dealer (Autorität) und Spieler |
-| `UI.lua` | Tischfenster (ovaler Tisch, Sitze, gezeichnete Karten, Aktionsleiste), Lobby, Ton beim Zug |
+| `UI.lua` | Tischfenster (ovaler Tisch, Sitze mit festen Zonen, gezeichnete Karten, Aktionsleiste, Menü, Rebuy), Lobby mit Blinds-Knopf, Ton beim Zug; `UI.COMMANDS`: Befehl → Element im Fenster |
 | `Main.lua`, `Locales.lua` | Start, Befehle, Texte DE/EN |
 
 - **Netz** wie Questbond (`Questbond/DESIGN.md` 1.3 und 1.6): nur Addon-Nachrichten, Präfix
@@ -99,7 +101,7 @@ Wer aufsteht, passt; wer dabei all-in ist, spielt die Hand bis zum Showdown mit 
 - **Chips** je Charakter in `TavernHoldemDB.chips`, neu 1000. Jeder bringt seine Chips an den Tisch
   (Vertrauen unter Freunden: der Dealer sieht technisch alle Karten, wie ein echter Geber).
 
-Tests (LuaJIT oder Lua 5.1+): `cd TavernHoldem && luajit tests/test_engine.lua && luajit tests/test_sim.lua && luajit tests/test_flow.lua && luajit tests/test_regress.lua && luajit tests/test_fuzz.lua 1000 1 && luajit tests/test_ai.lua && luajit tests/test_practice.lua` (`test_flow.lua`: Ablauf nach jeder Hand mit 2 und 3 Spielern, Countdown, Statuszeile, 0 Chips, Timeout, Pause, verlorene Nachrichten, Dealer weg oder geht; `test_ai.lua [Hände] [Seed]`: schneller Bewerter = Engine, Equity, 10.000 Hände gegen Zufallsspieler und gegen sich selbst nur legale Aktionen bei erhaltenen Chips, Schwer schlägt den Zufallsspieler deutlich; `test_practice.lua`: Übungstisch im ganzen Client (kein Netz, Denkzeit, Übungschips getrennt); `test_regress.lua`: je ein Szenario für die Protokollfehler aus der Prüfung 0.3.2; `test_fuzz.lua [Hände] [Seed] [-v|-t]`: 2 bis 8 Clients, zufällige Aktionen, 5–20 % Verlust, Verzögerung, Umordnung, Duplikate, Drosselung, Lockdown, Disconnects, Reloads, Dealer-Ausfall, Übergaben; Invarianten siehe Kopf der Datei und `DESIGN.md` Abschnitt 3).
+Tests (LuaJIT oder Lua 5.1+): `cd TavernHoldem && luajit tests/test_engine.lua && luajit tests/test_sim.lua && luajit tests/test_flow.lua && luajit tests/test_regress.lua && luajit tests/test_fuzz.lua 1000 1 && luajit tests/test_ai.lua && luajit tests/test_practice.lua && luajit tests/test_layout.lua && luajit tests/test_commands.lua` (`test_flow.lua`: Ablauf nach jeder Hand mit 2 und 3 Spielern, Countdown, Statuszeile, 0 Chips, Timeout, Pause, verlorene Nachrichten, Dealer weg oder geht; `test_ai.lua [Hände] [Seed]`: schneller Bewerter = Engine, Equity, 10.000 Hände gegen Zufallsspieler und gegen sich selbst nur legale Aktionen bei erhaltenen Chips, Schwer schlägt den Zufallsspieler deutlich; `test_practice.lua`: Übungstisch im ganzen Client (kein Netz, Denkzeit, Übungschips getrennt); `test_layout.lua`: Tischfenster ohne Überlappungen für 2, 3, 6, 8 Spieler und den Übungstisch über mehrere Hände, saubere Handanfänge, Pot zählt Einsätze einmal (Geometrie-Stub `tests/wowui.lua`); `test_commands.lua`: jeder `/poker`-Befehl hat ein Gegenstück im Fenster (Tabelle in `DESIGN.md` Abschnitt 5); `render_mock.lua [Ordner]`: Mock-Bilder des Fensters ohne WoW-Client (SVG, mit ImageMagick PNG, Standard `../build/mock`); `test_regress.lua`: je ein Szenario für die Protokollfehler aus der Prüfung 0.3.2; `test_fuzz.lua [Hände] [Seed] [-v|-t]`: 2 bis 8 Clients, zufällige Aktionen, 5–20 % Verlust, Verzögerung, Umordnung, Duplikate, Drosselung, Lockdown, Disconnects, Reloads, Dealer-Ausfall, Übergaben; Invarianten siehe Kopf der Datei und `DESIGN.md` Abschnitt 3).
 `test_engine.lua`: alle Kategorien, Kicker, Wheel, Split, Setzrunden, Mindest-Raise, unvollständiges
 All-in, Side-Pots, zufällige Partien (Chips bleiben erhalten). `test_sim.lua`: sechs simulierte Clients
 über einen Nachrichtenbus (Lobby mit Questbond-Gruppe, Fremdem und Spieler ohne Questbond,

@@ -42,6 +42,28 @@ f:SetScript("OnEvent", function(_, ev, ...)
   end
 end)
 
+-- Settings and help, shared by the slash command and the window's menu (UI.lua).
+function ns.SetSound(arg)
+  local a = (arg or ""):lower()
+  if a == "an" or a == "on" then ns.db.sound = true
+  elseif a == "aus" or a == "off" then ns.db.sound = false
+  else ns.db.sound = (ns.db.sound == false) end
+  msg(ns.db.sound == false and L.SOUND_OFF or L.SOUND_ON)
+end
+
+function ns.ToggleLetters()
+  ns.db.letters = not ns.db.letters
+  if ns.UI then ns.UI.Refresh() end
+end
+
+function ns.ToggleDebug() ns.debug = not ns.debug; msg(L.DEBUG:format(tostring(ns.debug))) end
+
+function ns.PrintHelp()
+  for part in L.HELP:gmatch("[^|]+") do msg(part:gsub("^%s+", ""):gsub("%s+$", "")) end
+end
+
+-- Every word here has a way in the window too: UI.COMMANDS, DESIGN.md section 5,
+-- tests/test_commands.lua.
 SLASH_TAVERNHOLDEM1 = "/poker"
 SLASH_TAVERNHOLDEM2 = "/th"
 SlashCmdList.TAVERNHOLDEM = function(input)
@@ -61,18 +83,9 @@ SlashCmdList.TAVERNHOLDEM = function(input)
   elseif cmd == "rebuy" then Game.Rebuy()
   elseif cmd == "pause" then Game.Pause()
   elseif cmd == "close" then Game.Close()
-  elseif cmd == "letters" then
-    ns.db.letters = not ns.db.letters
-    if ns.UI then ns.UI.Refresh() end
+  elseif cmd == "letters" then ns.ToggleLetters()
   elseif cmd == "status" then Game.PrintStatus()
-  elseif cmd == "sound" then
-    local a = arg:lower()
-    if a == "an" or a == "on" then ns.db.sound = true
-    elseif a == "aus" or a == "off" then ns.db.sound = false
-    else ns.db.sound = (ns.db.sound == false) end
-    msg(ns.db.sound == false and L.SOUND_OFF or L.SOUND_ON)
-  elseif cmd == "debug" then ns.debug = not ns.debug; msg(L.DEBUG:format(tostring(ns.debug)))
-  else
-    for part in L.HELP:gmatch("[^|]+") do msg(part:gsub("^%s+", ""):gsub("%s+$", "")) end
-  end
+  elseif cmd == "sound" then ns.SetSound(arg)
+  elseif cmd == "debug" then ns.ToggleDebug()
+  else ns.PrintHelp() end
 end
