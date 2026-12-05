@@ -1,7 +1,8 @@
 -- Window (/qb, minimap button, click on the tracker header): group on the left. Start page
--- (0.8.0, tab "This zone"): quests of the current zone the others have done and I have not, in
--- two sections "everyone has done it" and "at least one has done it", each quest with level,
--- "n/m" mark (as in the tracker) and who. The other tabs compare me with the selected friend.
+-- (0.8.0, tab "This zone"): quests of the current zone a friend has (log or turned in) and I
+-- have not turned in, in two sections "Only you left" and "Friends ahead"; one line per quest
+-- with my state icon, level, name and badge (as in the tracker), who in the hover tooltip.
+-- The other tabs compare me with the selected friend.
 local _, ns = ...
 local Core, Q, L = ns.Core, ns.Quests, ns.L
 local UI = {}
@@ -120,25 +121,28 @@ local function levelText(lvl)
   return color(hex, "[" .. lvl .. "] ")
 end
 
+-- One line per quest (item 124, owner: simple, no sentences in the list): my state as icon
+-- (yellow "!" not accepted, grey "?" in my log, yellow "?" finished), level, name, badge (gold
+-- "Only you" / grey "2 ahead"). Who has it: tooltip on hover (link "qbquest:<id>"); legend:
+-- tooltip of the "?" next to the header.
+local overview   -- last computed overview, for the hover tooltips
 local function overviewText(o)
-  local lines = {color(MUTED, L.OV_INTRO), " "}
+  overview = o
+  local lines = {}
   if o.status then
     local key = ({NEED_QUESTIE = "NEED_QUESTIE", LOADING = "TR_LOADING", NO_ZONE = "TR_NO_ZONE",
       NO_FRIENDS = "TR_NO_FRIENDS"})[o.status]
     lines[#lines + 1] = color(MUTED, L[key or "NONE"])
     if o.status == "LOADING" then Q.BuildZoneIndex(function() UI.Refresh() end) end
   else
-    local mine = Q.LogSet and Q.LogSet() or {}
     local function section(title, list)
       lines[#lines + 1] = color(SOFT, title:format(#list))
       if #list == 0 then lines[#lines + 1] = color(MUTED, "   " .. L.NONE) end
       for _, e in ipairs(list) do
-        local who = {}
-        for _, char in ipairs(e.holders) do who[#who + 1] = shortName(char) end
         local mark = ns.Tracker.CountMark(#e.holders, o.others)
-        lines[#lines + 1] = "   " .. levelText(e.lvl) .. (Q.Name(e.id) or ("#" .. e.id))
-          .. (mark ~= "" and ("  " .. mark) or "") .. color(MUTED, "  · " .. table.concat(who, ", "))
-          .. (mine[e.id] and color(ACCENT, "  · " .. L.IN_LOG:format(L.YOU)) or "")
+        lines[#lines + 1] = "   " .. ns.Tracker.StateLabel(e.state) .. " " .. levelText(e.lvl)
+          .. "|Hqbquest:" .. e.id .. "|h" .. (Q.Name(e.id) or ("#" .. e.id)) .. "|h"
+          .. (mark ~= "" and ("  " .. mark) or "")
       end
       lines[#lines + 1] = " "
     end
@@ -146,8 +150,27 @@ local function overviewText(o)
     if o.others >= 2 then section(L.OV_SOME, o.some) end
     if o.dropped and o.dropped > 0 then lines[#lines + 1] = color(MUTED, L.HIDDEN:format(o.dropped)) end
   end
-  lines[#lines + 1] = color(MUTED, L.OV_FRIENDS)
   return table.concat(lines, "\n")
+end
+
+-- Hover over a quest of the start page: the tracker's quest tooltip.
+function UI.LinkEnter(owner, link)
+  local id = tonumber(tostring(link or ""):match("^qbquest:(%d+)"))
+  if not id or not overview then return end
+  for _, e in ipairs(overview.list or {}) do
+    if e.id == id then ns.Tracker.QuestTooltip(owner, e, overview); return end
+  end
+end
+
+-- Legend of the start page ("?" next to the header).
+function UI.LegendTooltip(owner)
+  if not GameTooltip then return end
+  GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
+  GameTooltip:AddLine(L.TITLE, 1, 0.82, 0)
+  GameTooltip:AddLine(L.OV_INTRO, 0.8, 0.8, 0.8, true)
+  ns.Tracker.AddLegend()
+  GameTooltip:AddLine(L.OV_FRIENDS, 0.6, 0.6, 0.6, true)
+  GameTooltip:Show()
 end
 
 local function buildText()
@@ -275,7 +298,12 @@ local function create()
   add:SetSize(76, 22); add:SetPoint("LEFT", eb, "RIGHT", 6, 0); add:SetText(L.ADD); add:SetScript("OnClick", submit)
 
   header = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  header:SetPoint("TOPLEFT", LEFT_W + 8, -12); header:SetPoint("RIGHT", -186, 0); header:SetWordWrap(false); header:SetJustifyH("LEFT")
+  header:SetPoint("TOPLEFT", LEFT_W + 8, -12); header:SetPoint("RIGHT", -206, 0); header:SetWordWrap(false); header:SetJustifyH("LEFT")
+  local legend = CreateFrame("Button", nil, frame)
+  legend:SetSize(16, 16); legend:SetPoint("TOPRIGHT", -186, -10)
+  legend:SetNormalTexture("Interface\\FriendsFrame\\InformationIcon")
+  legend:SetScript("OnEnter", function(b) UI.LegendTooltip(b) end)
+  legend:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
   tabs = {makeTab("ZONE", 0), makeTab("THEY", 104), makeTab("ME", 208), makeTab("TOGETHER", 312), makeTab("LOG", 416)}
 
@@ -283,6 +311,10 @@ local function create()
   scroll:SetPoint("TOPLEFT", LEFT_W + 8, -62); scroll:SetPoint("BOTTOMRIGHT", -30, 12)
   local child = CreateFrame("Frame", nil, scroll)
   child:SetSize(W - LEFT_W - 44, 10)
+  if child.SetHyperlinksEnabled then child:SetHyperlinksEnabled(true) end
+  child:SetScript("OnHyperlinkEnter", function(self, link) UI.LinkEnter(self, link) end)
+  child:SetScript("OnHyperlinkLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  UI.contentFrame = child
   scroll:SetScrollChild(child)
   content = child:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   content:SetPoint("TOPLEFT"); content:SetWidth(W - LEFT_W - 44)

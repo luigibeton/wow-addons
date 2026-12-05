@@ -496,5 +496,28 @@ test("turn-in hints: once per finished quest", function()
   assert(#C.TurnInHints(here, hinted) == 0)
 end)
 
+-- Item 124: a friend's quest log counts like a turned-in quest; my own state per quest.
+test("zone catch-up: friend's log, my state, my log skips filters", function()
+  local facts = function(id) return ({[1] = {id = 1, lvl = 5, req = 1}, [2] = {id = 2, lvl = 5, req = 1},
+    [3] = {id = 3, lvl = 5, req = 1}, [4] = {id = 4, lvl = 50, req = 45}, [5] = {id = 5, lvl = 5, req = 1}})[id] end
+  local me = {quests = set({5}), log = set({2, 4}), ready = set({3}), lvl = 10}
+  local others = {{char = "A", quests = set({1, 3, 5}), log = set({})}, {char = "B", quests = set({}), log = set({2, 4})}}
+  local list = C.ZoneCatchUp(me, others, {1, 2, 3, 4, 5, 2, 1}, facts)
+  local got = {}
+  for _, e in ipairs(list) do got[#got + 1] = e.id .. ":" .. e.state .. ":" .. #e.holders .. ((e.inLog.B and ":B-log") or "") end
+  -- 1 not accepted (A did it), 2 in my log (B has it in his log), 3 finished (A did it),
+  -- 4 in my log although above my level (I have it already), 5 turned in by me: not listed;
+  -- duplicate candidates count once
+  assert(eqList(got, {"1:new:1", "2:log:1:B-log", "3:ready:1", "4:log:1:B-log"}), table.concat(got, ","))
+  local all = C.ZoneCatchUp(me, others, {1, 2, 3, 4}, facts, {mode = "all"})
+  assert(#all == 0)
+  others[2].quests[1] = true
+  all = C.ZoneCatchUp(me, others, {1, 2, 3, 4}, facts, {mode = "all"})
+  assert(#all == 1 and all[1].id == 1 and all[1].state == "new")
+  -- without "log"/"ready" (old callers) everything is "new"
+  local old = C.ZoneCatchUp({quests = set({}), lvl = 10}, {{char = "A", quests = set({1})}}, {1}, facts)
+  assert(old[1].state == "new")
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

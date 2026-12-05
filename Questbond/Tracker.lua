@@ -1,11 +1,13 @@
 -- Tracker: a small, always visible list in the style of the quest tracker. It shows the
--- quests of the CURRENT zone that at least one other group member (with a known state) has
--- completed and I have not (0.8.0; before: all others); with Questie only those I can do now.
+-- quests of the CURRENT zone that at least one other group member (with a known state)
+-- has (in the log or turned in, 0.9.0) and I have not turned in; with Questie only those I can do now
+-- unless they are in my log. In front of each row my state as in Questie: yellow "!" not accepted,
+-- grey "?" in my log, yellow "?" finished (0.9.0).
 -- The list is called "Straggler" ("Nachzügler"); header "<zone> – Straggler". Each row ends in
 -- a mark: gold "Only you" when every friend has it, grey "2 ahead" when only some do (0.8.1); the tooltip names who has it and who not (including you). Optional: "everyone else has it".
 -- Movable (position saved), lockable, collapsible, right-click menu, /qb tracker.
 -- Turn-in info stays discreet (0.7.1): tooltip line "Abgabe: <NPC> in <Zone>" on each quest, a
--- small "?" behind a quest of my log that is finished and turned in here, and optionally
+-- "Fertig, hier abgeben" in the tooltip of a finished quest turned in here, and optionally
 -- (/qb abgabe an, default off) one chat line when I enter the turn-in zone of a finished quest.
 -- Never rebuilt in combat: changes wait for PLAYER_REGEN_ENABLED.
 local _, ns = ...
@@ -40,21 +42,23 @@ end
 -------------------------------------------------------------------------------------------
 -- Selection
 -------------------------------------------------------------------------------------------
-local function questSet(char)
+-- A friend's turned-in quests and quest log, decoded once per state hash (works for offline
+-- friends too: their state is the saved snapshot).
+local function friendSets(char)
   local st = ns.db.chars[char]
   if not st or not st.v or not st.q then return nil end
   local c = setCache[char]
   if not c or c.h ~= st.h then
-    c = {h = st.h, set = Core.Decode(st.q) or {}}
+    c = {h = st.h, set = Core.Decode(st.q) or {}, log = Core.Decode(st.log or "") or {}}
     setCache[char] = c
   end
-  return c.set
+  return c.set, c.log
 end
 
 -- Computes what the tracker shows. status: nil (list valid), "NEED_QUESTIE", "LOADING",
 -- "NO_ZONE", "NO_FRIENDS".
 -- My quest log against the zone I am in (works without Questie, then client data only).
-local function turnIns(r)
+local function turnIns(r, quiet)
   local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
   local here = {area = r.area, name = r.zone, map = Q.open(map) and map or nil}
   r.logTurnIns = Q.LogTurnIns(here)
@@ -63,7 +67,7 @@ local function turnIns(r)
   for _, e in ipairs(r.here) do
     if e.complete and e.reason == "turnin" then r.doneHere[e.id] = true end
   end
-  if not cfg().turninHint then return end
+  if quiet or not cfg().turninHint then return end
   for _, id in ipairs(Core.TurnInHints(r.here, hinted)) do
     local e
     for _, x in ipairs(r.here) do if x.id == id then e = x end end
@@ -72,32 +76,76 @@ local function turnIns(r)
   end
 end
 
--- Fills r (area, zone set) with the catch-up list of the zone for mode "any" or "all".
+-- Quests not in my log whose Questie starter stands in this zone while their category is
+-- another zone (e.g. picked up here, done elsewhere). Only quests a friend has are checked;
+-- cached until the zone, a friend's state or my turned-in count changes.
+local startCache = {}
+local function startersHere(area, others, me)
+  local key = {area, Core.Count(me.quests)}
+  for _, o in ipairs(others) do key[#key + 1] = o.char .. "=" .. tostring(o.h) end
+  key = table.concat(key, ";")
+  if startCache.key == key then return startCache.list end
+  local list, seen = {}, {}
+  for _, o in ipairs(others) do
+    for _, set in ipairs({o.quests, o.log}) do
+      for id in pairs(set) do
+        if not seen[id] and not me.quests[id] then
+          seen[id] = true
+          local qi = Q.Info(id)
+          if qi and qi.zone ~= area then
+            local st = Q.StarterDB(id)
+            if st and st.area == area then list[#list + 1] = id end
+          end
+        end
+      end
+    end
+  end
+  startCache.key, startCache.list = key, list
+  return list
+end
+
+-- Fills r (area, zone set, turn-in data of my log) with the catch-up list of the zone for mode
+-- "any" or "all". Candidates (item 124): Questie's quests of the zone, quests not yet accepted
+-- whose starter stands here, and quests of my log that belong here (log header = this zone,
+-- finished and turned in here, or an open objective here). Without Questie only my log.
 local function zoneList(r, mode)
   local area = r.area
-  if not Q.HasQuestie() then r.status = "NEED_QUESTIE"; return r end
-  local idx = Q.ZoneIndex()
-  if not idx then
+  local hasQuestie = Q.HasQuestie()
+  local idx = hasQuestie and Q.ZoneIndex()
+  if hasQuestie and not idx then
     Q.BuildZoneIndex(function() T.Refresh() end)
     r.status = "LOADING"
     return r
   end
-  if not area then r.status = "NO_ZONE"; return r end
   local others = {}
   for char in pairs(ns.Members()) do
     if char ~= ns.me then
-      local set = questSet(char)
-      if set then others[#others + 1] = {char = char, quests = set} end
+      local set, log = friendSets(char)
+      if set then others[#others + 1] = {char = char, quests = set, log = log, h = ns.db.chars[char].h} end
     end
   end
   table.sort(others, function(a, b) return a.char < b.char end)
   r.others = #others
   if #others == 0 then r.status = "NO_FRIENDS"; return r end
   local facts = Q.PlayerFacts()
-  local me = {quests = Q.CompletedSet(), lvl = facts.lvl, race = facts.race, class = facts.class}
+  local me = {quests = Q.CompletedSet(), log = {}, ready = {}, lvl = facts.lvl, race = facts.race, class = facts.class}
+  for _, e in ipairs(r.logTurnIns or {}) do if e.complete then me.ready[e.id] = true else me.log[e.id] = true end end
   r.log = Q.LogSet()
-  r.list, r.dropped = Core.ZoneCatchUp(me, others, idx[area] or {}, Q.Info,
-    {mode = mode, keep = Q.Obtainable})
+  for id in pairs(r.log) do if not me.ready[id] then me.log[id] = true end end
+  local cand = {}
+  for _, id in ipairs(idx and idx[area] or {}) do cand[#cand + 1] = id end
+  for _, e in ipairs(r.logTurnIns or {}) do
+    if e.listed and e.listed == r.zone then cand[#cand + 1] = e.id end
+  end
+  for _, e in ipairs(r.here or {}) do
+    if (e.complete and e.reason == "turnin") or e.reason == "objective" then cand[#cand + 1] = e.id end
+  end
+  if hasQuestie and area then
+    for _, id in ipairs(startersHere(area, others, me)) do cand[#cand + 1] = id end
+  end
+  r.list, r.dropped = Core.ZoneCatchUp(me, others, cand, Q.Info, {mode = mode, keep = Q.Obtainable})
+  if #r.list == 0 and not hasQuestie then r.status = "NEED_QUESTIE"
+  elseif #r.list == 0 and not area then r.status = "NO_ZONE" end
   r.names = {}
   for _, o in ipairs(others) do r.names[#r.names + 1] = o.char end
   return r
@@ -118,6 +166,7 @@ function T.Overview()
   local r = {list = {}, dropped = 0, others = 0}
   r.area = Q.CurrentArea()
   r.zone = Q.CurrentZoneName(r.area)
+  turnIns(r, true)
   zoneList(r, "any")
   r.all, r.some = {}, {}
   for _, e in ipairs(r.list) do
@@ -180,27 +229,51 @@ local function addPlaceLines(id)
   if fin then GameTooltip:AddLine(L.TI_LINE:format(placeText(fin.npc, fin.zone)), 0.8, 0.8, 0.8) end
 end
 
-local function rowEnter(row)
-  if not GameTooltip then return end
-  if not row.entry then return end
-  local e = row.entry
-  GameTooltip:SetOwner(row, "ANCHOR_LEFT")
+-- My own state of a listed quest, as in Questie and at quest givers (item 124): yellow "!" not
+-- accepted yet, grey "?" in my log, yellow "?" finished - turn in.
+local STATE_ICON = {new = "|TInterface\\GossipFrame\\AvailableQuestIcon:0|t",
+  log = "|TInterface\\GossipFrame\\IncompleteQuestIcon:0|t", ready = TURNIN_MARK}
+local STATE_WORD = {new = "ST_NEW", log = "ST_LOG", ready = "ST_READY"}
+local STATE_RGB = {new = {1, 0.82, 0}, log = {0.75, 0.75, 0.75}, ready = {1, 0.82, 0}}
+function T.StateLabel(state) return STATE_ICON[state] or "" end
+function T.StateWord(state) return L[STATE_WORD[state] or "ST_NEW"] end
+
+-- Legend of the icons and badges (tooltips of the tracker header and the window).
+function T.AddLegend()
+  for _, st in ipairs({"new", "log", "ready"}) do
+    GameTooltip:AddLine(STATE_ICON[st] .. " " .. T.StateWord(st), 0.8, 0.8, 0.8)
+  end
+  GameTooltip:AddLine(T.CountMark(1, 1) .. "  " .. L.LEG_ALL, 0.8, 0.8, 0.8)
+  GameTooltip:AddLine(T.CountMark(1, 2) .. "  " .. L.LEG_SOME, 0.8, 0.8, 0.8)
+end
+
+-- Tooltip of one listed quest. ctx = computed list (T.Last() or T.Overview()).
+function T.QuestTooltip(owner, e, ctx)
+  if not GameTooltip or not e then return end
+  ctx = ctx or last
+  GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
   GameTooltip:AddLine(Q.Name(e.id) or ("#" .. e.id), 1, 0.82, 0)
   if e.lvl and e.lvl > 0 then GameTooltip:AddLine(L.TR_LEVEL:format(e.lvl), 0.8, 0.8, 0.8) end
-  GameTooltip:AddLine(L.TR_HAVE_N:format(#e.holders, last.others or #e.holders), 0.6, 0.8, 1)
+  local rgb = STATE_RGB[e.state] or STATE_RGB.new
+  local here = e.state == "ready" and ctx.doneHere and ctx.doneHere[e.id]
+  GameTooltip:AddLine(T.StateLabel(e.state) .. " " .. (here and L.TI_DONE_HERE or T.StateWord(e.state)), rgb[1], rgb[2], rgb[3])
+  GameTooltip:AddLine(L.TR_HAVE_N:format(#e.holders, ctx.others or #e.holders), 0.6, 0.8, 1)
   local has = {}
   for _, char in ipairs(e.holders) do
     has[char] = true
-    GameTooltip:AddDoubleLine(Core.ShortName(char, ns.realm), whenText(char, e.id), 1, 1, 1, 0.7, 0.7, 0.7)
+    local when = (e.inLog and e.inLog[char]) and L.HOLDER_LOG or whenText(char, e.id)
+    GameTooltip:AddDoubleLine(Core.ShortName(char, ns.realm), when, 1, 1, 1, 0.7, 0.7, 0.7)
   end
-  local missing = {L.YOU}   -- I never have it (else it would not be listed)
-  for _, char in ipairs(last.names or {}) do if not has[char] then missing[#missing + 1] = Core.ShortName(char, ns.realm) end end
+  local missing = {L.YOU}   -- I never turned it in (else it would not be listed)
+  for _, char in ipairs(ctx.names or {}) do if not has[char] then missing[#missing + 1] = Core.ShortName(char, ns.realm) end end
   GameTooltip:AddLine(L.TR_NOT_YET:format(table.concat(missing, ", ")), 0.6, 0.6, 0.6, true)
-  if last.log and last.log[e.id] then GameTooltip:AddLine(L.TR_IN_LOG, 0.5, 1, 0.5) end
-  if last.doneHere and last.doneHere[e.id] then GameTooltip:AddLine(TURNIN_MARK .. " " .. L.TI_DONE_HERE, 1, 0.82, 0) end
   addPlaceLines(e.id)
   if Q.HasQuestie() then GameTooltip:AddLine(L.TR_CLICK, 0.5, 0.5, 0.5) end
   GameTooltip:Show()
+end
+
+local function rowEnter(row)
+  if row.entry then T.QuestTooltip(row, row.entry, last) end
 end
 
 local function rowLeave() if GameTooltip then GameTooltip:Hide() end end
@@ -249,6 +322,7 @@ local function build()
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:AddLine(L.TITLE, 1, 0.82, 0)
     GameTooltip:AddLine(L.TR_HEAD_TIP, 0.8, 0.8, 0.8, true)
+    T.AddLegend()
     GameTooltip:Show()
   end)
   header:SetScript("OnLeave", rowLeave)
@@ -330,9 +404,7 @@ function T.Render()
         local e, r = list[i], rows[i]
         r.entry = e
         local lvl = e.lvl and e.lvl > 0 and ("|c" .. difficultyHex(e.lvl) .. "[" .. e.lvl .. "]|r ") or ""
-        local mark = (last.log and last.log[e.id]) and " |cff80ff80•|r" or ""
-        if last.doneHere and last.doneHere[e.id] then mark = mark .. " " .. TURNIN_MARK end
-        r.text:SetText(lvl .. (Q.Name(e.id) or ("#" .. e.id)) .. mark)
+        r.text:SetText(T.StateLabel(e.state) .. " " .. lvl .. (Q.Name(e.id) or ("#" .. e.id)))
         r.count:SetText(T.CountMark(#e.holders, last.others or 0))
         r:Show()
         n = i

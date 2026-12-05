@@ -386,9 +386,20 @@ local function idsOf(l) local t = {} for _, e in ipairs(l) do t[#t + 1] = e.id e
 check("overview: all / at least one", ov.others == 2 and idsOf(ov.all) == "108,101" and idsOf(ov.some) == "104"
   and ov.some[1].holders[1] == "Rita Rot")
 local ovText = TQ.ns.UI.OverviewText()
-check("overview text: sections, mark, who", ovText:find("Only You Left (2)", 1, true)
-  and ovText:find("Friends Ahead (1)", 1, true) and ovText:find("Quest 104  |cff8a8f981 ahead|r", 1, true)
-  and ovText:find("Rita Rot, Sven Stein", 1, true))
+-- item 124: one line per quest (state icon, level, name, badge), no sentences, who on hover
+check("overview text: sections, one line per quest with badge", ovText:find("Only You Left (2)", 1, true)
+  and ovText:find("Friends Ahead (1)", 1, true) and ovText:find("Quest 104|h  |cff8a8f981 ahead|r", 1, true)
+  and not ovText:find("Rita Rot", 1, true) and not ovText:find(TQ.ns.L.OV_INTRO, 1, true))
+local ovTip = {}
+TQ.env.GameTooltip = {SetOwner = function() end, Show = function() end, Hide = function() end,
+  AddLine = function(_, t) ovTip[#ovTip + 1] = t end, AddDoubleLine = function(_, a, b) ovTip[#ovTip + 1] = a .. "|" .. b end}
+TQ.ns.UI.LinkEnter(nil, "qbquest:108")
+check("overview hover: who has it", table.concat(ovTip, "\n"):find("Rita Rot|", 1, true) and table.concat(ovTip, "\n"):find("Sven Stein|", 1, true))
+ovTip = {}
+TQ.ns.UI.LegendTooltip(nil)
+check("overview legend in a tooltip", table.concat(ovTip, "\n"):find("not accepted", 1, true)
+  and table.concat(ovTip, "\n"):find("every friend has it", 1, true))
+TQ.env.GameTooltip = nil
 check("minimap: summary", TQ.ns.Minimap.Summary() == "Straggler: 3 quests here" and TQ.ns.Minimap.Shown())
 slash(TQ, "minimap off")
 check("minimap: off saved", TQ.ns.db.minimap.hide == true and not TQ.ns.Minimap.Shown())
@@ -450,7 +461,7 @@ for _, fr in ipairs(TQ.frames) do
   if h and e and e.id == 104 then h(fr); break end
 end
 tip = table.concat(tipLines, "\n")
-check("tracker tooltip: 1 of 2, not yet", tip:find("Done by 1 of 2 friends:", 1, true) and tip:find("Not yet: you, Sven Stein", 1, true))
+check("tracker tooltip: 1 of 2, not yet", tip:find("1 of 2 friends have it:", 1, true) and tip:find("Not yet: you, Sven Stein", 1, true))
 items[Lq.TR_HIDE][2]()
 check("tracker menu: hide", TQ.ns.db.tracker.shown == false)
 
@@ -506,7 +517,10 @@ check("turn-in tooltip: NPC and zone", table.concat(tl2, "\n"):find("Turn in: Ja
 check("turn-in hint off by default", TL.ns.db.tracker.turninHint == false)
 TL.map = MAP_SW; fire(TL, "ZONE_CHANGED_NEW_AREA"); run(2)
 tl = TL.ns.Tracker.Last()
-check("turn-in: Stormwind header, no Westfall quests", tl.zone == "Stormwind City" and trackerIds(TL) == "")
+-- item 124: in Stormwind only the finished Westfall quest that is turned in here (yellow "?"),
+-- not the open one (its NPC is here too, but its objectives are not)
+check("turn-in: Stormwind shows only the finished quest turned in here", tl.zone == "Stormwind City"
+  and trackerIds(TL) == "92750" and tl.list[1].state == "ready")
 check("turn-in: no chat line while off", chatCount("Jasper Fel") == 0 and tl.doneHere[92750])
 -- switched on: one line on entering the turn-in zone, only once
 slash(TL, "turnin on")
@@ -534,6 +548,100 @@ tl2 = {}
 fr = rowText(92750)
 if fr then rawget(fr, "_OnEnter")(fr) end
 check("turn-in tooltip: warning with QuestieDB's answer", table.concat(tl2, "\n"):find("Questie says: Jasper Fel in Stormwind City", 1, true) ~= nil)
+
+-------------------------------------------------------------------------------------------
+-- Item 124 (05.12.): every quest a friend has (in the log or turned in) that I have not turned
+-- in shows in the tracker AND on the start page, with my own state: not accepted / in my log /
+-- done - turn in. Friend Ole is offline (only his saved snapshot), Pit is online.
+-------------------------------------------------------------------------------------------
+local EL, SWA, MAP_EL, MAP_SWC = 77, 88, 1429, 1453
+local ffacts = {
+  [700] = {zone = EL, lvl = 8, req = 5},                     -- Pit turned it in, I never took it
+  [701] = {zone = EL, lvl = 8, req = 5},                     -- only in Ole's log, I never took it
+  [702] = {zone = EL, lvl = 9, req = 5},                     -- Pit done, in my log, not finished
+  [703] = {zone = EL, lvl = 9, req = 5},                     -- Pit done, in my log, finished
+  [704] = {zone = SWA, lvl = 9, req = 5, start = {{901}}},   -- category Stormwind, starter in Elwynn
+  [706] = {zone = EL, lvl = 7, req = 5},                     -- I turned it in: nothing to catch up
+  [709] = {zone = EL, lvl = 9, req = 5, pre = {9999}},       -- prerequisite unknown, but in my log
+}
+local fnpcs = {[901] = {name = "Starter Stan", zone = EL}}
+local Ole = {quests = qs({700, 702, 703}), log = qs({701, 709})}
+local oleState = {v = 3, t = 1700000000, lvl = 12, q = TQ.ns.Core.Encode(Ole.quests), log = TQ.ns.Core.Encode(Ole.log)}
+oleState.h = TQ.ns.Core.StateHash(oleState)
+local FA = newClient("Fynn", "", qs({706}), {level = 10, surname = "Fall", map = MAP_EL, questie = ffacts, npcs = fnpcs,
+  areaNames = {[EL] = "Elwynn Forest", [SWA] = "Stormwind City"}, mapNames = {[MAP_EL] = "Elwynn Forest", [MAP_SWC] = "Stormwind City"},
+  db = {members = {["Ole Ost"] = true}, chars = {["Ole Ost"] = oleState}}})
+local FP = newClient("Pit", "", qs({700, 702, 703, 704, 705, 706, 708}), {level = 30, surname = "Pfad"})
+online["Ole Ost"] = false
+slash(FA, "add Pit Pfad"); slash(FP, "add Fynn Fall")
+FA.log = {{title = "Elwynn Forest", isHeader = true}, {questID = 702}, {questID = 703, done = true},
+  {questID = 705}, {questID = 709}}
+run(60)
+local function entryOf(list, id) for _, e in ipairs(list or {}) do if e.id == id then return e end end end
+local fl = FA.ns.Tracker.Last()
+check("cases: friend offline, snapshot used", fl.others == 2 and fl.status == nil)
+local e700, e701, e702, e703 = entryOf(fl.list, 700), entryOf(fl.list, 701), entryOf(fl.list, 702), entryOf(fl.list, 703)
+check("cases tracker (a): not accepted, friend turned it in", e700 and e700.state == "new")
+check("cases tracker (a): not accepted, friend has it only in his log (offline)", e701 and e701.state == "new"
+  and e701.inLog and e701.inLog["Ole Ost"])
+check("cases tracker (b): in my log, not finished", e702 and e702.state == "log")
+check("cases tracker (c): finished, not turned in", e703 and e703.state == "ready")
+check("cases tracker: starter in this zone, category elsewhere", entryOf(fl.list, 704) and entryOf(fl.list, 704).state == "new")
+check("cases tracker: in my log without Questie data, log header is this zone", entryOf(fl.list, 705)
+  and entryOf(fl.list, 705).state == "log")
+check("cases tracker: in my log, Questie filters do not hide it", entryOf(fl.list, 709) and entryOf(fl.list, 709).state == "log")
+check("cases tracker: turned in by me not listed, unknown zone not listed", not entryOf(fl.list, 706) and not entryOf(fl.list, 708))
+-- rows: a state icon in front of every quest, words in the tooltip
+local function rowOf(c, id)
+  for _, f in ipairs(c.frames) do
+    local e = rawget(f, "entry")
+    if e and e.id == id and rawget(f, "_shown") then return f end
+  end
+end
+local SL = FA.ns.Tracker.StateLabel
+check("cases tracker rows: state icon and label per quest", SL and SL("new"):find("AvailableQuestIcon", 1, true)
+  and SL("log"):find("IncompleteQuestIcon", 1, true) and SL("ready"):find("ActiveQuestIcon", 1, true)
+  and rowOf(FA, 700) and rowOf(FA, 702) and rowOf(FA, 703))
+local ftip = {}
+FA.env.GameTooltip = {SetOwner = function() end, Show = function() end, Hide = function() end,
+  AddLine = function(_, t) ftip[#ftip + 1] = t end, AddDoubleLine = function(_, a, b) ftip[#ftip + 1] = a .. "|" .. b end}
+local function tipOf(id) ftip = {}; local f = rowOf(FA, id); if f then rawget(f, "_OnEnter")(f) end; return table.concat(ftip, "\n") end
+check("cases tooltip (a)", tipOf(700):find("AvailableQuestIcon:0|t not accepted", 1, true) ~= nil)
+check("cases tooltip (a): friend in his log", tipOf(701):find("Ole Ost|in quest log", 1, true) ~= nil
+  and tipOf(701):find("1 of 2 friends have it", 1, true) ~= nil)
+check("cases tooltip (b)", tipOf(702):find("IncompleteQuestIcon:0|t in your log", 1, true) ~= nil)
+check("cases tooltip (c)", tipOf(703):find("ActiveQuestIcon:0|t done – turn in", 1, true) ~= nil)
+-- start page of the window: the same quests with the state in words
+local fov = FA.ns.UI.OverviewText()
+local function ovLine(id) return fov:match("[^\n]*qbquest:" .. id .. "|h[^\n]*") or "" end
+check("cases window (a)", ovLine(700):find("AvailableQuestIcon", 1, true) and ovLine(700):find("Only you", 1, true)
+  and ovLine(701):find("AvailableQuestIcon", 1, true))
+check("cases window (b)", ovLine(702):find("IncompleteQuestIcon", 1, true) ~= nil)
+check("cases window (c)", ovLine(703):find("ActiveQuestIcon", 1, true) ~= nil)
+check("cases window: one short line, no words", not fov:find("not accepted", 1, true) and not fov:find("Ole Ost", 1, true))
+check("cases window: starter zone and no Questie data", fov:find("Quest 704", 1, true) and fov:find("Quest 705", 1, true))
+-- "everyone has it" counts a quest in a friend's log too
+slash(FA, "tracker all"); run(2)
+check("cases: mode all counts log and done", entryOf(FA.ns.Tracker.Last().list, 702) and not entryOf(FA.ns.Tracker.Last().list, 701))
+slash(FA, "tracker any"); run(2)
+-- it updates while playing: I accept 700, finish it, turn it in
+table.insert(FA.log, {questID = 700}); fire(FA, "QUEST_ACCEPTED", 700); run(2)
+check("cases live: accepted -> in log", entryOf(FA.ns.Tracker.Last().list, 700).state == "log")
+FA.log[#FA.log].done = true; fire(FA, "QUEST_LOG_UPDATE"); run(2)
+check("cases live: finished -> turn in", entryOf(FA.ns.Tracker.Last().list, 700).state == "ready")
+table.remove(FA.log); FA.quests[700] = true; fire(FA, "QUEST_TURNED_IN", 700); run(2)
+check("cases live: turned in -> gone", not entryOf(FA.ns.Tracker.Last().list, 700))
+-- German client: short state words
+local M4 = newClient("Moni", "Realm", set(1, 1), {db = {members = {}}, locale = "deDE"})
+check("deDE: state words", M4.ns.L.ST_NEW == "nicht angenommen" and M4.ns.L.ST_LOG == "im Log"
+  and M4.ns.L.ST_READY == "fertig – abgeben")
+-- without Questie my own log still counts (log header = this zone)
+local NQ = newClient("Nora", "", qs({}), {level = 10, surname = "Nix", map = MAP_EL, mapNames = {[MAP_EL] = "Elwynn Forest"},
+  db = {members = {["Ole Ost"] = true}, chars = {["Ole Ost"] = oleState}}})
+NQ.log = {{title = "Elwynn Forest", isHeader = true}, {questID = 702}, {questID = 703, done = true}}
+fire(NQ, "QUEST_LOG_UPDATE"); run(2)
+check("cases without Questie: own log quests of this zone", entryOf(NQ.ns.Tracker.Last().list, 702)
+  and entryOf(NQ.ns.Tracker.Last().list, 703) and entryOf(NQ.ns.Tracker.Last().list, 703).state == "ready")
 
 -- without Questie: a hint, no error
 check("tracker without Questie", A.ns.Tracker.Last().status == "NEED_QUESTIE")

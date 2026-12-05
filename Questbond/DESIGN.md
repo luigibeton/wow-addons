@@ -1,6 +1,6 @@
 # Questbond – Design
 
-Stand 05.12.2026, Version 0.8.1 (Liste „Nachzügler“, Markierung „Nur du“ / „2 voraus“, Abschnitt 16); 0.8.0 (mindestens einer als Standard, Zonen-Startseite, Minimap-Knopf, Sprache, Abschnitt 16); 0.7.1 (Tracker wieder schlicht, Abschnitt 15); 0.7.0 Abgabeort (Abschnitt 13); 0.5.0 Zonen-Tracker (Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
+Stand 05.12.2026, Version 0.9.0 (alle drei eigenen Stände, Log der Freunde, Abschnitt 17); 0.8.1 (Liste „Nachzügler“, Markierung „Nur du“ / „2 voraus“, Abschnitt 16); 0.8.0 (mindestens einer als Standard, Zonen-Startseite, Minimap-Knopf, Sprache, Abschnitt 16); 0.7.1 (Tracker wieder schlicht, Abschnitt 15); 0.7.0 Abgabeort (Abschnitt 13); 0.5.0 Zonen-Tracker (Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
 sehen, wer welche Quest schon hat, wo der andere steht, was man aufholen muss und was man
 gemeinsam nachholen kann. Optional mit Questie.
 
@@ -739,3 +739,39 @@ App-Weg (Freunde, die offline sind).
   Abschnitt B „Freunde voraus“/„Friends Ahead“ mit grau `MARK_FRIENDS` „2 voraus“/„2 ahead“
   (Zahl = Freunde, die sie haben). Tooltip „Erledigt von n von m Freunden:“, „Noch nicht: du, …“.
   `tests/test_locales.lua` verlangt die Schlüssel und diese Wortwahl.
+
+## 17. Alle drei Fälle: nicht angenommen, im Log, fertig (Addon 0.9.0, Item 124)
+- Owner (05.12.): Hat ein Freund eine Quest, die ich nicht angenommen, nicht fertig oder fertig,
+  aber nicht abgegeben habe, soll sie in allen Fällen im Fenster und im Tracker stehen, auch eine
+  noch nicht angenommene Quest, die andere in der Zone schon gemacht haben. Dazu (Bibi): UI
+  simpel, eine Zeile je Quest, eigener Stand als Questie-Symbol, keine Erklärsätze in der Liste.
+- **Befund 0.8.1** (belegt mit `test_sim.lua` vor der Änderung, 19 Fehlschläge):
+  „hat“ hieß bei Freunden nur „abgegeben“ (`questSet` las `st.q`, nie `st.log`), eine Quest nur im
+  Log eines Freundes fehlte ganz. Mein Stand war nur „abgegeben ja/nein“: (a), (b), (c) erschienen,
+  wenn ein Freund sie abgegeben hatte, aber ohne erkennbaren Stand (grüner Punkt nur für „im Log“,
+  „?“ nur für „fertig und hier abzugeben“). Kandidaten kamen nur aus Questies `zoneOrSort`: Quests
+  ohne Questie-Daten, mit Kategorie statt Zone oder mit Questgeber in einer anderen Zone fehlten;
+  ohne Questie gab es gar nichts, und ein Ort ohne eigene Questie-Quests ergab „Zone unbekannt“.
+  Questie-Filter (Stufe, Vorquest, Startpunkt) konnten eine Quest aus meinem Log ausblenden.
+- **Auswahl** (`Core.ZoneCatchUp`): Freund hat die Quest = abgegeben oder im Log (`inLog` merkt
+  Letzteres); mein Stand `state` = `new` / `log` / `ready` aus dem Questlog (`Q.LogDetails`,
+  `complete`). Quests in meinem Log überspringen Doable/Obtainable. „alle“ zählt Log und abgegeben.
+  Offline-Freunde: ihr gespeicherter Stand (`db.chars`, auch aus der App) wie bisher.
+- **Kandidaten der Zone** (`Tracker.zoneList`): Questies Zone; nicht angenommene Quests der
+  Freunde, deren Questgeber (`Q.StarterDB`) hier steht (gecacht je Zone, Freundes-Hash, eigener
+  Zahl); Quests meines Logs unter der Überschrift dieser Zone (Client, auch ohne Questie-Daten),
+  fertige mit Abgabe hier, offene mit Zielen hier (`Core.TurnInSections`). Ohne Questie nur das
+  eigene Log; „Braucht Questie“ nur noch, wenn nichts da ist. Nicht angenommene Quests ohne
+  Questie-Daten lassen sich keiner Zone zuordnen und erscheinen nicht.
+- **Anzeige:** vor jeder Zeile das Questie-Symbol (`AvailableQuestIcon` gelbes „!“,
+  `IncompleteQuestIcon` graues „?“, `ActiveQuestIcon` gelbes „?“), dahinter die Markierung aus
+  0.8.1 (gold „Nur du“, grau „2 voraus“). Fenster-Startseite: eine Zeile je Quest (Symbol, Stufe,
+  Name, Markierung), keine Namen und keine Einleitung mehr in der Liste; wer sie hat, zeigt der
+  Tooltip beim Überfahren (Link `qbquest:<id>`, `OnHyperlinkEnter` des Scroll-Inhalts, derselbe
+  Tooltip wie im Tracker), Einleitung und Legende der Tooltip des „i“ neben der Überschrift.
+  Tooltip: Stand in Worten („nicht angenommen“, „im Log“, „fertig – abgeben“ bzw. „Fertig, hier
+  abgeben“), „n von m Freunden haben sie:“, je Freund Zeit oder „im Questlog“.
+- Tests: `test_core.lua` +1, `test_sim.lua` +27 (alle drei Fälle in Tracker, Tooltip und Fenster,
+  Freund offline nur im Log, Questgeber hier, ohne Questie-Daten, Questie-Filter, Modus alle,
+  live annehmen/fertig/abgeben, deDE, ohne Questie; Stormwind zeigt jetzt die dort abzugebende
+  fertige Westfall-Quest).

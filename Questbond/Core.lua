@@ -459,30 +459,43 @@ function Core.Together(a, b, candidates, info, slack)
   return list
 end
 
--- Tracker: quests of one zone that the others already did and I did not.
--- me = {quests=set, lvl=, race=, class=}; others = list of {char=, quests=set} (only
--- characters whose state is known); candidates = quest ids of the zone.
+-- Tracker: quests of one zone that at least one other has (in the log or turned in) and I have
+-- not turned in (item 124, 05.12.: before only quests the others had turned in).
+-- me = {quests=set (turned in), log=set (in my quest log), ready=set (finished, not turned in),
+-- lvl=, race=, class=}; others = list of {char=, quests=set, log=set} (only characters whose
+-- state is known, also offline ones from the saved snapshot); candidates = quest ids of the zone
+-- (duplicates allowed).
 -- opts.mode "any" (default since 0.8.0): at least one has it; "all": every other has it.
 -- With quest facts (Questie) only quests I can do now are kept: level (opts.slack levels of
 -- tolerance), race/faction, class, prerequisites, no either-or alternative done.
--- opts.keep(id) can drop more (e.g. not obtainable). Returns list of {id=, holders={char,...}}
--- sorted by quest level, then id, and the number of quests dropped as not doable.
+-- opts.keep(id) can drop more (e.g. not obtainable). A quest in my log skips both filters: I
+-- already have it. Returns list of {id=, holders={char,...}, inLog={[char]=true} (holders who
+-- only have it in the log), state="new"|"log"|"ready", lvl=} sorted by quest level, then id,
+-- and the number of quests dropped as not doable.
 function Core.ZoneCatchUp(me, others, candidates, info, opts)
   opts = opts or {}
-  local out, dropped = {}, 0
+  local out, dropped, seen = {}, 0, {}
   if #others == 0 then return out, 0 end
   local need = (opts.mode == "all") and #others or 1
+  local myLog, myReady = me.log or {}, me.ready or {}
   for _, id in ipairs(candidates) do
-    if not me.quests[id] then
-      local holders = {}
-      for _, o in ipairs(others) do if o.quests[id] then holders[#holders + 1] = o.char end end
+    if not me.quests[id] and not seen[id] then
+      seen[id] = true
+      local holders, inLog = {}, {}
+      for _, o in ipairs(others) do
+        if o.quests[id] then holders[#holders + 1] = o.char
+        elseif o.log and o.log[id] then holders[#holders + 1] = o.char; inLog[o.char] = true end
+      end
       if #holders >= need then
         local qi = info(id)
-        if (qi and not Core.Doable(qi, me, opts.slack or 0)) or (opts.keep and not opts.keep(id)) then
+        local mine = myLog[id] or myReady[id]
+        if not mine and ((qi and not Core.Doable(qi, me, opts.slack or 0)) or (opts.keep and not opts.keep(id))) then
           dropped = dropped + 1
         else
           sort(holders)
-          out[#out + 1] = {id = id, holders = holders, lvl = qi and (qi.lvl and qi.lvl > 0 and qi.lvl or qi.req) or 0}
+          out[#out + 1] = {id = id, holders = holders, inLog = inLog,
+            state = myReady[id] and "ready" or mine and "log" or "new",
+            lvl = qi and (qi.lvl and qi.lvl > 0 and qi.lvl or qi.req) or 0}
         end
       end
     end

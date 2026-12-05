@@ -1,3 +1,12 @@
+# Questbond 0.9.0
+
+- Nachzügler zeigt jetzt jede Quest der Zone, die ein Freund hat – im Questlog oder abgeschlossen – und du noch nicht abgegeben hast: auch wenn du sie noch nicht angenommen hast, sie gerade machst oder sie fertig, aber nicht abgegeben ist. Vorher zählten nur Quests, die ein Freund schon abgegeben hatte; Quests aus dem Questlog der Freunde fehlten.
+- Vor jeder Quest dein eigener Stand wie bei Questie: gelbes „!“ nicht angenommen, graues „?“ im Log, gelbes „?“ fertig – abgeben. Eine Zeile je Quest im Tracker und im Fenster; wer sie hat, steht im Tooltip, die Legende im Tooltip des Tracker-Kopfs und des „i“ im Fenster.
+- Auch in der Zone: Quests, deren Questgeber hier steht (Kategorie woanders), Quests deines Logs unter der Überschrift dieser Zone (auch ohne Questie-Daten), fertige Quests, die hier abgegeben werden, und offene mit Zielen hier. Ohne Questie zeigt der Tracker die Quests deines Logs.
+- Stragglers now lists every quest of the zone a friend has – in the quest log or done – that you have not turned in: also when you have not accepted it, are doing it, or finished it without turning it in. Before, only quests a friend had turned in counted; quests in friends' logs were missing.
+- In front of each quest your own state as in Questie: yellow "!" not accepted, grey "?" in your log, yellow "?" done – turn in. One line per quest in tracker and window; who has it is in the tooltip, the legend in the tooltip of the tracker header and of the "i" in the window.
+- Also in the zone: quests whose quest giver stands here (category elsewhere), quests of your log under this zone's header (also without Questie data), finished quests turned in here and open ones with objectives here. Without Questie the tracker shows the quests of your log.
+
 # Questbond 0.8.1 (Launcher 0.8.7)
 
 - Die Aufhol-Liste heißt „Nachzügler“: Tracker-Kopf „<Zone> – Nachzügler“, Reiter „Nachzügler“ im Fenster mit den Abschnitten „Nur du fehlst“ und „Freunde voraus“.
