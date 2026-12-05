@@ -508,34 +508,105 @@ func fbItem(id, title, name, text string) FeedbackItem {
 	return FeedbackItem{ID: id, Title: title, Name: name, Text: text, Size: len(text)}
 }
 
+// FeedbackVersionInfo is the launcher's own state for versions.txt: support sees at once
+// whether a computer lags behind the catalog and how its last update check went.
+type FeedbackVersionInfo struct {
+	Catalog    *Catalog  // newest catalog the launcher knows (nil: none loaded)
+	CatalogErr string    // last error while loading it
+	Checked    time.Time // last update check (zero: none yet in this run)
+	Result     string    // its result: "aktualisiert: …", "nichts zu tun" or "Fehler: …"
+	Now        time.Time // for the age of the check (zero: time.Now)
+}
+
+// feedbackVersions writes versions.txt: per addon "installiert X, neueste laut Katalog Y",
+// the launcher itself against the catalog, and the last update check with its result.
+// Error texts lose the WoW path, the home folder and group codes.
+func feedbackVersions(wow, code string, info FeedbackVersionInfo) string {
+	scrub := func(s string) string {
+		if wow != "" {
+			s = strings.ReplaceAll(s, wow, "<WoW-Ordner>")
+		}
+		if home, err := os.UserHomeDir(); err == nil && len(home) > 3 {
+			s = strings.ReplaceAll(s, home, "~")
+		}
+		s, _ = newRedactor(code).Text(s)
+		return s
+	}
+	now := info.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	c := info.Catalog
+	var v strings.Builder
+	fmt.Fprintf(&v, "Questbond Launcher %s\n", Version)
+	switch {
+	case c != nil:
+		fmt.Fprintf(&v, "Neuester Release (Katalog): %s\n", c.Release)
+		if c.LauncherVersion != "" {
+			behind := ""
+			if NewerVersion(c.LauncherVersion, Version) {
+				behind = " – VERALTET"
+			}
+			fmt.Fprintf(&v, "Launcher: installiert %s, neueste laut Katalog %s%s\n", Version, c.LauncherVersion, behind)
+		}
+		if info.CatalogErr != "" {
+			fmt.Fprintf(&v, "Katalog zuletzt nicht erreichbar: %s\n", scrub(info.CatalogErr))
+		}
+	case info.CatalogErr != "":
+		fmt.Fprintf(&v, "Katalog nicht geladen: %s\n", scrub(info.CatalogErr))
+	default:
+		v.WriteString("Katalog noch nicht geladen\n")
+	}
+	if info.Checked.IsZero() {
+		v.WriteString("Letzte Update-Prüfung: noch keine seit dem Start\n")
+	} else {
+		age := now.Sub(info.Checked).Round(time.Minute)
+		fmt.Fprintf(&v, "Letzte Update-Prüfung: %s (vor %d Min.)\nErgebnis: %s\n",
+			info.Checked.Format("2006-01-02 15:04:05 -07:00"), int(age.Minutes()), scrub(info.Result))
+	}
+	if !IsWoWDir(wow) {
+		v.WriteString("Kein WoW-Ordner gewählt\n")
+		return v.String()
+	}
+	v.WriteString("Addons im WoW-Ordner (installiert / neueste laut Katalog):\n")
+	for _, name := range fbVersionFolders {
+		_, exists, dev, ver := localState(wow, name)
+		inst := "nicht installiert"
+		switch {
+		case exists && dev:
+			inst = "installiert " + ver + " (Entwicklerordner)"
+		case exists && ver == "":
+			inst = "installiert, Version unbekannt"
+		case exists:
+			inst = "installiert " + ver
+		}
+		var a *CatalogAddon
+		if c != nil {
+			a = c.Find(name)
+		}
+		switch {
+		case c == nil:
+			fmt.Fprintf(&v, "  %s: %s, neueste laut Katalog unbekannt\n", name, inst)
+		case a == nil:
+			fmt.Fprintf(&v, "  %s: %s (nicht im Katalog)\n", name, inst)
+		default:
+			behind := ""
+			if exists && !dev && (ver == "" || NewerVersion(a.Version, ver)) {
+				behind = " – VERALTET"
+			}
+			fmt.Fprintf(&v, "  %s: %s, neueste laut Katalog %s%s\n", name, inst, a.Version, behind)
+		}
+	}
+	fmt.Fprintf(&v, "Interface (Questbond.toc): %s\n", interfaceVersion(addonsDir(wow)))
+	return v.String()
+}
+
 // CollectFeedback reads everything the window offers to attach. It only reads the launcher's
 // own state, the TOC versions of our addon folders and the SavedVariables of our addons.
 // WoW account folder names and paths are not sent (accounts are "Konto 1", "Konto 2", …).
-func CollectFeedback(wow, code, release string) []FeedbackItem {
-	var v strings.Builder
-	fmt.Fprintf(&v, "Questbond Launcher %s\n", Version)
-	if release != "" {
-		fmt.Fprintf(&v, "Neuester Release (Katalog): %s\n", release)
-	}
-	if IsWoWDir(wow) {
-		v.WriteString("Addons im WoW-Ordner:\n")
-		for _, name := range fbVersionFolders {
-			_, exists, dev, ver := localState(wow, name)
-			switch {
-			case !exists:
-				fmt.Fprintf(&v, "  %s: nicht installiert\n", name)
-			case dev:
-				fmt.Fprintf(&v, "  %s: %s (Entwicklerordner)\n", name, ver)
-			default:
-				fmt.Fprintf(&v, "  %s: %s\n", name, ver)
-			}
-		}
-		fmt.Fprintf(&v, "Interface (Questbond.toc): %s\n", interfaceVersion(addonsDir(wow)))
-	} else {
-		v.WriteString("Kein WoW-Ordner gewählt\n")
-	}
+func CollectFeedback(wow, code string, info FeedbackVersionInfo) []FeedbackItem {
 	items := []FeedbackItem{
-		fbItem("versions", "Launcher- und Addon-Versionen", "versions.txt", v.String()),
+		fbItem("versions", "Launcher- und Addon-Versionen", "versions.txt", feedbackVersions(wow, code, info)),
 		fbItem("os", "Betriebssystem", "system.txt", fmt.Sprintf("%s\n%s/%s\n", osVersion(), runtime.GOOS, runtime.GOARCH)),
 	}
 	if !IsWoWDir(wow) {

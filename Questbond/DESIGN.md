@@ -845,10 +845,23 @@ Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
    Feedback-Gruppenkennung und Geräte-ID samt Zeit, Nonce, Signatur und geht nur an unseren Worker.
 2. Formular: Art (Fehler/Wunsch/Sonstiges), Addon (Katalog, „Launcher“, „Allgemein“), Text
    (8000 Zeichen), Screenshot optional (Datei wählen oder Strg/Cmd+V, PNG/JPEG/WebP/GIF, 5 MB).
-   Anhänge (`POST /api/feedback/preview`, liest nur, sendet nichts), jeder mit Haken und Inhalt:
-   `versions.txt` (Launcher, neuester Release, TOC-Versionen von Questbond, QuestbondData,
-   TankList, TavernHoldem, Interface), `system.txt` (Betriebssystem, Architektur), je WoW-Konto
+   Anhänge (`POST /api/feedback/preview`, liest nur, sendet nichts), jeder mit Haken und Knopf
+   „Inhalt anzeigen“: `versions.txt`, `system.txt` (Betriebssystem, Architektur), je WoW-Konto
    `kontoN-<Addon>.lua` für Questbond, TankList, TavernHoldem und `kontoN-tanklist-debug.txt`.
+   `versions.txt` zeigt dem Kundendienst sofort, ob ein Gerät hinterherhinkt: Launcher
+   „installiert X, neueste laut Katalog Y“, je Ordner (Questbond, QuestbondData, TankList,
+   TavernHoldem) dasselbe, „– VERALTET“ wenn der Katalog neuer ist, dazu Zeitpunkt und Ergebnis
+   der letzten Update-Prüfung (`Launcher.Check`: „aktualisiert: …“, „nichts zu tun“ mit Hinweis
+   „Addon-Auto-Update aus“ bzw. „kein WoW-Ordner“, „Fehler: …“), ein Ladefehler des Katalogs und
+   die Interface-Version. Fehlertexte verlieren WoW-Pfad, Benutzerordner und Gruppencodes.
+   „Inhalt anzeigen“ öffnet den Anhang in einem eigenen Dialog über dem Formular (Titel,
+   Dateiname, Größe, Text umbrochen und scrollbar, „Schließen“). Escape schließt immer den
+   obersten Dialog: erst den Inhalt, dann das Formular (nicht während „Senden“ läuft).
+   Befund FB-E0C9-7XY6-74TP-14ZV (Launcher 0.8.14, Windows): Der Inhalt stand vorher
+   aufklappbar im Formular; eine lange Zeile in den Questbond-SavedVariables machte die Spalte
+   der Überlagerung so breit, dass das zentrierte Formular seitlich aus dem Fenster rutschte und
+   nur die dunkle Fläche blieb. Seit 0.8.15 ist die Spalte höchstens 720 px und nie breiter als
+   das Fenster.
 3. „Weiter: prüfen“ (`POST /api/feedback/prepare`, sendet nichts) baut den genauen Inhalt und
    zeigt ihn: Art, Addon, Text nach dem Filter, Launcher/System, Anhänge mit Größe, Bild, Gesamtgröße.
 4. „Senden“ (`POST /api/feedback/send`) ist der einzige Weg, eine Meldung zu schicken; er
@@ -926,7 +939,12 @@ Debug-Einträge, Feld „Addon“, „zu groß“ vor dem Senden, Wiederholung n
 `Companion/feedback/test` (ohne Code, fremder Code, gefälschte Signatur, Wiederholung auch
 parallel, Zeitfenster, übergroß, chunked über der Grenze, Inhalt fremder Gruppen ungelesen,
 Ratenlimit auch parallel, gleiche Nummer bei gleicher `rid`, Sperren, Code-Wechsel, Rollen von Lese- und Admin-Token), `Companion/test_feedback_e2e.sh` (echter Launcher gegen den
-Worker-Code mit Wegwerf-Code: Anhänge, lesbarer Mitschnitt, Bild, kein Code, fremde Gruppe).
+Worker-Code mit Wegwerf-Code: Anhänge, lesbarer Mitschnitt, Bild, kein Code, `versions.txt`,
+fremde Gruppe; dazu das Fenster in Chrome/Chromium/Edge headless über `Companion/tools/ui_check.py`
+mit echten Klicks und Tasten: „Inhalt anzeigen“ öffnet den Dialog im Fenster, keine leere
+Überlagerung, Escape und „Schließen“ an jeder Stelle, Bilder vor/nach dem Klick nach `$SHOTS`),
+`TestFeedbackVersionsFollowUpdateCheck` (`versions.txt` nach echten Update-Prüfungen: veraltet,
+nichts zu tun, aktualisiert, Fehler).
 
 ## 20. „In Questie öffnen“ repariert, Startort, /qb debug (Addon 0.9.2, im Client ungeprüft)
 - **Befund** (Owner aus dem Spiel, 05.12.: Klick tut nichts). Geprüft gegen Questie auf GitHub,

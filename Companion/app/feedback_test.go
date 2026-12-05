@@ -145,7 +145,12 @@ func fakeWoW(t *testing.T, code string) string {
 func TestCollectFeedbackOnlyOurSavedVariables(t *testing.T) {
 	code := NewGroupCode()
 	wow := fakeWoW(t, code)
-	items := CollectFeedback(wow, code, "v1.2.3")
+	now := time.Date(2026, 12, 5, 21, 0, 0, 0, time.UTC)
+	items := CollectFeedback(wow, code, FeedbackVersionInfo{
+		Catalog: &Catalog{Release: "v1.2.3", LauncherVersion: "99.0.0", Addons: []CatalogAddon{
+			{Name: "Questbond", Version: "0.9.2"}, {Name: "TankList", Version: "1.5.2"}, {Name: "TavernHoldem", Version: "0.5.0"}}},
+		Checked: now.Add(-12 * time.Minute), Now: now,
+		Result: "Fehler: Addons: open " + filepath.Join(wow, "Interface", "x") + ": denied, code " + code})
 	ids := []string{}
 	all := ""
 	for _, it := range items {
@@ -161,12 +166,66 @@ func TestCollectFeedbackOnlyOurSavedVariables(t *testing.T) {
 			t.Fatalf("%q must not be attached:\n%s", bad, all)
 		}
 	}
-	for _, keep := range []string{"Questbond Launcher " + Version, "Questbond: 0.9.1", "TankList: 1.5.2", "TavernHoldem: nicht installiert",
+	for _, keep := range []string{"Questbond Launcher " + Version,
+		"Launcher: installiert " + Version + ", neueste laut Katalog 99.0.0 – VERALTET\n",
+		"Questbond: installiert 0.9.1, neueste laut Katalog 0.9.2 – VERALTET\n",
+		"TankList: installiert 1.5.2, neueste laut Katalog 1.5.2\n",
+		"TavernHoldem: nicht installiert, neueste laut Katalog 0.5.0\n",
+		"QuestbondData: nicht installiert (nicht im Katalog)\n",
+		"Letzte Update-Prüfung: 2026-12-05 20:48:00 +00:00 (vor 12 Min.)\n",
+		"Ergebnis: Fehler: Addons: open <WoW-Ordner>",
 		"10.5 debug on\n11.0 UNIT_SPELLCAST_START nameplate3 state=secret", `debugLog = "→ konto1-tanklist-debug.txt"`, "Konto 2: SavedVariables TavernHoldem"} {
 		if !strings.Contains(all, keep) {
 			t.Fatalf("missing %q:\n%s", keep, all)
 		}
 	}
+}
+
+// versions.txt follows the launcher's real update checks: a computer that lags behind shows
+// "VERALTET", and the last check says "nichts zu tun", "aktualisiert: …" or "Fehler: …".
+func TestFeedbackVersionsFollowUpdateCheck(t *testing.T) {
+	wow, addons := mkWoW(t)
+	os.MkdirAll(filepath.Join(addons, "Questbond"), 0o755)
+	os.WriteFile(filepath.Join(addons, "Questbond", "Questbond.toc"), []byte("## Version: 0.6.0\n"), 0o644)
+	_, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0"), "TankList.zip": addonZip("TankList", "1.1.0")},
+		map[string]string{"Questbond": "0.7.0", "TankList": "1.1.0"})
+	off := false
+	h := &fakeHost{cfg: Config{WoW: wow, AutoUpdate: &off, KnownAddons: []string{"Questbond", "TankList"}}}
+	l := NewLauncher(h, ts.URL+"/latest", "", func(string) {})
+	versions := func() string {
+		_, items := l.FeedbackPreview()
+		if items[0].ID != "versions" {
+			t.Fatalf("first item %q", items[0].ID)
+		}
+		return items[0].Text
+	}
+	expect := func(text string, want ...string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(text, w) {
+				t.Fatalf("missing %q in:\n%s", w, text)
+			}
+		}
+	}
+	expect(versions(), "Katalog noch nicht geladen\n", "Letzte Update-Prüfung: noch keine seit dem Start\n",
+		"Questbond: installiert 0.6.0, neueste laut Katalog unbekannt\n")
+
+	l.Check() // auto-update off: the computer stays behind
+	expect(versions(), "Neuester Release (Katalog): v0.7.0\n", "Ergebnis: nichts zu tun (Addon-Auto-Update aus)\n",
+		"Questbond: installiert 0.6.0, neueste laut Katalog 0.7.0 – VERALTET\n",
+		"TankList: nicht installiert, neueste laut Katalog 1.1.0\n", "(vor 0 Min.)")
+
+	on := true
+	h.cfg.AutoUpdate = &on
+	l.Check()
+	expect(versions(), "Ergebnis: aktualisiert: Questbond 0.7.0\n", "Questbond: installiert 0.7.0, neueste laut Katalog 0.7.0\n")
+	l.Check()
+	expect(versions(), "Ergebnis: nichts zu tun\n")
+
+	ts.Close() // release not reachable: the old catalog stays, the check fails
+	l.Check()
+	expect(versions(), "Ergebnis: Fehler: Katalog: ", "Katalog zuletzt nicht erreichbar: ",
+		"Questbond: installiert 0.7.0, neueste laut Katalog 0.7.0\n")
 }
 
 // fakeFeedbackWorker verifies signatures like the worker and counts what reaches it.
