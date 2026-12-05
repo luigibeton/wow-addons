@@ -21,6 +21,13 @@ fighting you or your group, its health, your threat and who has aggro.
 ## Usage
 `/tl lock | unlock | reset | scale <0.5-2> | all | mode tank|dd|auto | debug` — `all` also shows idle hostile enemies (grey).
 
+If something does not work: type `/tl debug`, play normally with enemy nameplates on
+(for the window: `/tl unlock` and drag the corner outside combat), then type `/reload`.
+Send `_forever_/WTF/Account/<account>/SavedVariables/TankList.lua` to the owner.
+The log keeps the last 400 entries in `TankListDB.debugLog`: what the WoW API returned
+(secret values only as the word "secret"), cast events and the resize state. Recording
+stops with `/tl debug off` or the reload. `/tl debug threat` prints the old threat dump to chat.
+
 ---
 
 ## Deutsch
@@ -45,5 +52,14 @@ der mit dir oder deiner Gruppe kämpft, mit Leben, deiner Bedrohung und wer die 
 ### Bedienung
 - Mit `/tl unlock` kannst du das Fenster außerhalb des Kampfes verschieben und unten rechts vergrößern. Die Größe wird gespeichert. Ziehst du die Ecke bis zu den sichtbaren Zeilen zurück, folgt die Höhe wieder automatisch der Liste. `/tl lock` sperrt Verschieben und Vergrößern.
 `/tl lock | unlock | reset | scale <0.5-2> | all | mode tank|dd|auto | debug` – `all` zeigt auch untätige feindliche Gegner (grau).
+
+Wenn etwas nicht geht: `/tl debug` eingeben, normal mit gegnerischen
+Namensplaketten spielen (fürs Fenster: `/tl unlock` und außerhalb des Kampfes an
+der Ecke ziehen), dann `/reload`. Die Datei
+`_forever_/WTF/Account/<Konto>/SavedVariables/TankList.lua` an den Owner schicken.
+Das Protokoll hält die letzten 400 Einträge in `TankListDB.debugLog`: was die
+WoW-API geliefert hat (geheime Werte nur als Wort „secret“), Zauber-Ereignisse und
+den Zustand beim Größerziehen. `/tl debug off` oder das Neuladen beendet die
+Aufzeichnung. `/tl debug threat` gibt die alte Bedrohungsübersicht im Chat aus.
 
 Lizenz: MIT

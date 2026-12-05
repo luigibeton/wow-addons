@@ -8,29 +8,88 @@ Jede Änderung wird vor dem Release gegen die Prüfliste in [COMPLIANCE.md](../C
 (Blizzard-EULA, UI Add-On Development Policy, Forever-Einschränkungen). TankList ist ein Combat-Addon: es zeigt nur, was die Addon-API unter Midnight/Forever freigibt, und baut gesperrte Werte nie nach. Im Zweifel nicht bauen,
 sondern den Owner fragen.
 
-## Gegnerzauber (1.5.0)
+## Quellenstand
 
-Die Forever-API (1.60.1) liefert für `UnitCastingInfo(unit)` und `UnitChannelInfo(unit)` den
-lokalisierten Zaubernamen und Start- und Endzeit in Millisekunden. `notInterruptible` steht
-an Position 8 bei Zaubern und an Position 7 bei Kanalisierungen. Nur ein lesbares `false`
-steht für unterbrechbar, ein lesbares `true` für nicht unterbrechbar.
-[UnitCastingInfo](https://wowlua.dev/api/global/UnitCastingInfo) ·
-[UnitChannelInfo](https://wowlua.dev/api/global/UnitChannelInfo)
+Alle API-Angaben stammen aus Blizzards UI-Quellen für Forever 1.60.1 (Build 71309),
+gespiegelt in [Gethe/wow-ui-source, Zweig `forever`, Commit e52e9b1](https://github.com/Gethe/wow-ui-source/tree/e52e9b10ac9a55e7e3a7956f407da0872bf8a922).
+Geprüft am 05.12.2026. Die Mock-Tests (`tests/test_logic.lua`) übernehmen Rückgabe-Reihenfolge,
+`NeverSecret`-Felder, `SecretArguments` und `IsProtectedFunction` aus diesen Dateien.
+Kein Agent startet oder bedient den Client ([COMPLIANCE.md](../COMPLIANCE.md)). Belege aus dem
+echten Client kommen nur über `/tl debug` von Spielern.
 
-Für `nameplateN`, `target` und `mouseover` gelten die Schutzregeln der jeweiligen Einheit
-und Spielsituation. Beide Funktionen sind als `SecretWhenUnitSpellCastRestricted` dokumentiert.
-In geschützten Situationen können gegnerische Zauberwerte geheim sein; einzelne Zauber können
-abweichend als immer oder nie geheim markiert werden. Die Unit-Token unterliegen zusätzlich
-PvP-Einschränkungen. Der Token allein belegt daher keine Lesbarkeit, auch außerhalb des Kampfes.
-TankList fragt nur `nameplateN` der sichtbaren Zeile ab. Ziel und Mouseover dienen nicht als
-Ausweichquelle. Die Prüfung basiert auf API-Dokumentation und Lua-Stubs.
-[Forever-API](https://wowaddons.gg/forever-api/Unit) ·
-[Blizzards dokumentierte Geheimhaltungsregeln](https://github.com/Gethe/wow-ui-source/blob/live/Interface/AddOns/Blizzard_APIDocumentationGenerated/SecretPredicatesDocumentation.lua)
+## Größenänderung (1.5.1)
 
-In beiden Modi nutzt der Zauber während des Wirkens den Platz der Bedrohungsstufe. Der
-Bedrohungsbalken bleibt sichtbar. Ein Teil der Namensbreite geht an die Zauberanzeige, deren
-Text bei Bedarf mit „…“ endet. Ein lesbarer Zaubername aktiviert die Anzeige. Ohne
-verwertbare Zeitwerte entfällt der Fortschritt. Der Balken füllt sich beim Wirken und leert
-sich beim Kanalisieren. Die Unterbrechbarkeit steht als cyanfarbenes „+“, orangefarbenes „×“
-oder neutrales graues „?“. Der Tooltip der Kopfzeile erklärt die Zeichen auf Deutsch und
-Englisch. Die Abfrage läuft im vorhandenen 150-ms-Zeichentakt.
+**Ursache in 1.4.0–1.5.0:** Leere klickbare Zeilen (`SecureUnitButtonTemplate`) sind nur
+unsichtbar (Alpha 0), nehmen aber weiter Mausklicks an. Die Zeile unter der letzten
+belegten lag immer über dem Fußbereich mit dem Griff, auf derselben Frame-Ebene wie der
+Griff (beide Fenster-Ebene + 1). Der Klick landete in der leeren Zeile. Erst mit zehn
+und mehr Gegnern lag der Griff frei. Belegt durch den Code, im Client noch durch
+`/tl debug` zu bestätigen.
+
+**Lösung nach Blizzards Muster:** Der Chat-Rahmen von Forever nutzt einen Button mit
+`OnMouseDown` → `StartSizing("BOTTOMRIGHT")` und `OnMouseUp` → `StopMovingOrSizing()`
+([FloatingChatFrame.xml](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_ChatFrameBase/Mainline/FloatingChatFrame.xml#L464-L502)).
+TankList macht es genauso:
+
+- Fenster `SetResizable(true)` und `SetResizeBounds(304, 50, 640, 578)`. Forever 1.60.1 hat
+  `SetResizeBounds`, `SetMinResize`/`SetMaxResize` gibt es dort nicht
+  ([SimpleFrameAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleFrameAPIDocumentation.lua#L1437-L1458)).
+- Griff 16×16 mit `EnableMouse(true)`, Frame-Ebene Fenster + 10 (über Zeile +1, Balken +2,
+  Spalten +3/+4), Blizzards Größengriff-Texturen.
+- Leere klickbare Zeilen schalten außerhalb des Kampfes `EnableMouse(false)`. Damit blockieren
+  sie weder den Griff noch Klicks in die Spielwelt.
+- `StartSizing`, `StopMovingOrSizing`, `EnableMouse`, `SetPoint`, `SetWidth`/`SetHeight` sind
+  `IsProtectedFunction` ([SimpleFrameAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleFrameAPIDocumentation.lua#L1559-L1578),
+  [SimpleScriptRegionResizingAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleScriptRegionResizingAPIDocumentation.lua)).
+  Das Fenster ist durch seine sicheren Zeilen geschützt. Deshalb nur außerhalb des Kampfes:
+  Der Griff ist nur nach `/tl unlock` und ohne Kampf sichtbar. `PLAYER_REGEN_DISABLED` läuft
+  noch vor der Kampfsperre und beendet ein laufendes Ziehen samt Speichern.
+- Während des Ziehens folgt das Layout über `OnSizeChanged`. Beim Loslassen werden Breite,
+  Höhe und Position in `TankListDB` gespeichert. Ist die Höhe nicht größer als die
+  automatische, folgt die Höhe wieder der Liste.
+
+## Gegnerzauber (1.5.1)
+
+**Ursache in 1.5.0:** `UnitCastingInfo`/`UnitChannelInfo` und die `UNIT_SPELLCAST_*`-Events
+tragen `SecretWhenUnitSpellCastRestricted`
+([UnitDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua#L828-L892)). Laut Blizzard heißt das:
+„Guarded APIs and events produce secret values if the unit being queried for cast
+information is not the player or their pet. Individual spells may be flagged as never or
+always secret, which takes priority.“
+([SecretPredicatesDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SecretPredicatesDocumentation.lua#L115-L118)).
+Gegnerzauber sind in Forever also immer geheim, nicht nur im Kampf. 1.5.0 verwarf geheime
+Namen und zeigte deshalb nie einen Zauber.
+
+**Lösung:**
+
+- *Wann:* Ein kleiner Frame je Unit-Token (`target`, `nameplate1`–`40`) registriert mit
+  `RegisterUnitEvent` `UNIT_SPELLCAST_START/STOP/FAILED/INTERRUPTED`,
+  `CHANNEL_START/STOP` und `EMPOWER_START/STOP`, wie Blizzards Zauberleiste
+  ([CastingBarFrame.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_UIPanels_Game/Shared/CastingBarFrame.lua#L229-L250)).
+  Der Token kommt aus der Registrierung, die (geheime) Nutzlast wird nicht ausgewertet.
+  `NAME_PLATE_UNIT_ADDED`/`REMOVED` ([NamePlateManagerDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/NamePlateManagerDocumentation.lua#L118-L126)),
+  `PLAYER_TARGET_CHANGED` und `PLAYER_ENTERING_WORLD` fragen den Stand einmal ab.
+  Bis zum ersten Cast-Event einer Sitzung fragen sichtbare Zeilen zusätzlich bei jedem Zeichnen
+  ab, falls ein Client die Events nicht liefert.
+- *Was:* Zaubername, Start und Ende gehen unverändert an Setter mit
+  `SecretArguments = "AllowedWhenTainted"`: `FontString:SetText`
+  ([SimpleFontStringAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleFontStringAPIDocumentation.lua#L664-L673)),
+  `StatusBar:SetMinMaxValues(start, ende)` und `StatusBar:SetValue(jetzt)`
+  ([SimpleStatusBarAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleStatusBarAPIDocumentation.lua#L229-L240)).
+  Der Client zeichnet sie, TankList vergleicht, rechnet oder prüft sie nie. Der Balken füllt
+  sich beim Wirken und beim Kanalisieren (ein Leerlaufen ginge nur mit Rechnen auf geheimen Zeiten).
+- *Unterbrechbar:* Nur ein lesbares `notInterruptible` (Position 8 bei Zaubern, 7 bei
+  Kanalisierungen) ergibt „+“ oder „×“. Geheim oder fehlend bleibt neutral „?“.
+  `Region:SetAlphaFromBoolean` würde ein geheimes Flag darstellen können
+  ([SimpleRegionAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleRegionAPIDocumentation.lua#L134-L145)).
+  Das bleibt bewusst aus, bis der Owner entscheidet.
+
+## Diagnose `/tl debug`
+
+Ringpuffer mit 400 Einträgen in `TankListDB.debugLog` (`entries`, `next` = nächster
+Schreibplatz). Er enthält Client- und Addon-Version, alle Rückgabewerte von
+`UnitCastingInfo`/`UnitChannelInfo` je Unit bei Änderung, jedes Cast-Event mit Unit,
+Zustand und maskierter Nutzlast, Nameplate- und Zielwechsel, den Resize-Zustand
+(Sperre, Kampf, Griff sichtbar, Maus, Ebenen, Größe, `IsResizable`, `GetResizeBounds`) bei
+Mausdruck, Start, Ende und Griffwechsel sowie Zeichenfehler. Geheime Werte stehen nur als
+`secret` darin. Die Datei schreibt WoW beim `/reload` oder Ausloggen.

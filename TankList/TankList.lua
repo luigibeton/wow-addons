@@ -4,7 +4,8 @@
 -- Click a row to target that enemy. WoW blocks reassigning clickable rows in combat:
 -- the assignment is frozen when combat starts; enemies joining mid-combat appear in the
 -- extra rows below (visible but not clickable; Tab-targeting still works).
--- /tl lock | unlock | reset | scale <0.5-2> | all (toggle idle enemies) | mode tank|dd|auto | debug
+-- /tl lock | unlock | reset | scale <0.5-2> | all (toggle idle enemies) | mode tank|dd|auto
+-- /tl debug [off|threat]: records what the API returns into TankListDB.debugLog (see README).
 -- Mode (1.3): colours from a tank's view ("tank") or a DD's/healer's view ("dd"). "auto"
 -- (default) follows the assigned group role, else the specialization, else class and stance.
 -- Switch with the button in the header (left click cycles, right click menu) or /tl mode.
@@ -44,18 +45,40 @@ local function yes(v) return open(v) and v == true end                   -- read
 local function num(v) if open(v) and type(v) == "number" then return v end end
 local function str(v) if open(v) and type(v) == "string" and v ~= "" then return v end end
 local db, lastErr
+local debugLast
+local function show(v) if secret(v) then return "secret" end return tostring(v) end
+-- Every returned value in order, secrets as the word "secret" (never their content).
+local function dump(...)
+  local out = {}
+  for i = 1, select("#", ...) do out[i] = show((select(i, ...))) end
+  return table.concat(out, ",")
+end
+-- /tl debug: ring buffer in TankListDB.debugLog (saved on /reload or logout).
+local LOG_SIZE = 400
+local function trace(message)
+  if not debugLast then return end
+  local log = db.debugLog
+  log.entries[log.next] = ("%.3f %s"):format(GetTime(), message)
+  log.next = log.next % LOG_SIZE + 1
+end
 local PULL_PCT = 80 -- mode dd: own threat (100 = pulls it) from which the row turns yellow
+local MIN_WIDTH, MAX_WIDTH = 304, 640
+local MIN_HEIGHT, MAX_HEIGHT = HEADER_H + FOOTER_H + MIN_PITCH, 578
 local function bounded(value, fallback, low, high)
   if type(value) ~= "number" or value ~= value then return fallback end
   return math.max(low, math.min(high, value))
 end
 local function windowSize(width, height)
-  return bounded(width, WIDTH, 304, 640), bounded(height, HEIGHT, HEADER_H + FOOTER_H + MIN_PITCH, 578)
+  return bounded(width, WIDTH, MIN_WIDTH, MAX_WIDTH), bounded(height, HEIGHT, MIN_HEIGHT, MAX_HEIGHT)
 end
 
 local f = CreateFrame("Frame", "TankListFrame", UIParent)
 f:SetSize(WIDTH, HEIGHT)
 f:SetMovable(true); f:SetClampedToScreen(true)
+-- Resizing like Blizzard's chat frames: resizable frame with bounds, the grip calls
+-- StartSizing/StopMovingOrSizing (Forever 1.60.1 has SetResizeBounds, not SetMinResize).
+f:SetResizable(true)
+f:SetResizeBounds(MIN_WIDTH, MIN_HEIGHT, MAX_WIDTH, MAX_HEIGHT)
 local moving, resizing
 local function savePosition()
   local p, _, rp, x, y = f:GetPoint()
@@ -216,11 +239,12 @@ local pitch, occupied, manualHeight = 18, 0, 0
 local function updatePanel()
   local height = math.max(manualHeight, HEADER_H + FOOTER_H + math.max(1, occupied) * pitch)
   if panel:GetHeight() ~= height then panel:SetHeight(height) end
-  if not InCombatLockdown() and f:GetHeight() ~= height then f:SetHeight(height) end
+  -- While the mouse sizes the frame, the client owns its size.
+  if not resizing and not InCombatLockdown() and f:GetHeight() ~= height then f:SetHeight(height) end
 end
 
 local function layout(width, height)
-  f:SetWidth(width)
+  if not resizing then f:SetWidth(width) end
   manualHeight = height or 0
   pitch = math.max(MIN_PITCH, ((height or HEIGHT) - HEADER_H - FOOTER_H) / ROW_COUNT)
   local font = math.floor(math.min(16, width / 29, 10 + (pitch - 16) / 3))
@@ -267,41 +291,72 @@ local function layout(width, height)
   updatePanel()
 end
 
+-- Size grip like Blizzard's chat frame (FloatingChatFrame.xml, ResizeButton): a Button with
+-- a real 16x16 area, mouse enabled, frame level above every row and its children (the
+-- invisible clickable rows used to take the clicks), OnMouseDown -> StartSizing("BOTTOMRIGHT"),
+-- OnMouseUp -> StopMovingOrSizing. Shown only after /tl unlock and out of combat.
 local grip = CreateFrame("Button", nil, panel)
-grip:SetSize(14, FOOTER_H); grip:SetPoint("BOTTOMRIGHT", -2, 1)
-local gripTexture = grip:CreateTexture(nil, "ARTWORK")
-gripTexture:SetAllPoints()
-gripTexture:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+grip:SetSize(16, 16); grip:SetPoint("BOTTOMRIGHT", -1, 1)
+grip:EnableMouse(true)
+grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
 grip:Hide()
-local function updateGrip()
-  if db.locked or InCombatLockdown() then grip:Hide() else grip:Show() end
+local function resizeState()
+  return ("locked=%s combat=%s moving=%s sizing=%s grip=%s gripSize=%sx%s mouse=%s level=%s/%s strata=%s window=%sx%s panelHeight=%s resizable=%s bounds=%s"):format(
+    show(db.locked == true), show(InCombatLockdown()), show(moving == true), show(resizing == true),
+    show(grip:IsVisible()), show(grip:GetWidth()), show(grip:GetHeight()), show(grip:IsMouseEnabled()),
+    show(grip:GetFrameLevel()), show(f:GetFrameLevel()), show(grip:GetFrameStrata()),
+    show(f:GetWidth()), show(f:GetHeight()), show(panel:GetHeight()), show(f:IsResizable()),
+    dump(f:GetResizeBounds()))
 end
-grip:RegisterForDrag("LeftButton")
-grip:SetScript("OnDragStart", function()
-  if not db or db.locked or moving or resizing or InCombatLockdown() then return end
-  local x, y = GetCursorPosition()
-  local left, top = f:GetLeft(), f:GetTop()
-  if not left or not top then return end
-  resizing = {x = x, y = y, width = f:GetWidth(), height = panel:GetHeight(), scale = f:GetEffectiveScale()}
-  f:ClearAllPoints()
-  f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
-  savePosition()
-end)
-local function resizeFromCursor()
-  if not resizing or InCombatLockdown() then return end
-  local x, y = GetCursorPosition()
-  local width, height = windowSize(resizing.width + (x - resizing.x) / resizing.scale,
-    resizing.height - (y - resizing.y) / resizing.scale)
-  if math.abs(y - resizing.y) / resizing.scale >= 1 then
-    local autoHeight = HEADER_H + FOOTER_H + math.max(1, occupied) * 18
-    db.height = height > autoHeight and height or nil
-  end
-  if width == f:GetWidth() and manualHeight == (db.height or 0) then return end
-  layout(width, db.height)
+-- Ends a resize and stores the size. Called on mouse up, when the grip hides (lock) and
+-- from PLAYER_REGEN_DISABLED, which runs before the combat lockdown starts.
+local function finishResize()
+  if not resizing then return end
+  if InCombatLockdown() then resizing = nil; return end -- protected call not allowed now
+  f:StopMovingOrSizing()
+  resizing = nil
+  local width, height = windowSize(f:GetWidth(), f:GetHeight())
+  local autoHeight = HEADER_H + FOOTER_H + math.max(1, occupied) * 18
   db.width = width
+  db.height = height > autoHeight and height or nil
+  local left, top = f:GetLeft(), f:GetTop()
+  if left and top then
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    savePosition()
+  end
+  layout(width, db.height)
+  trace("resize stop " .. resizeState())
 end
-grip:SetScript("OnDragStop", function() resizeFromCursor(); resizing = nil end)
-grip:SetScript("OnHide", function() resizing = nil end)
+-- PLAYER_REGEN_DISABLED fires before InCombatLockdown() turns true: pass it as entering.
+local function updateGrip(entering)
+  if db.locked or entering or InCombatLockdown() then grip:Hide() else grip:Show() end
+  -- Above all row levels (row +1, bar +2, cast/name columns +3/+4).
+  grip:SetFrameLevel(f:GetFrameLevel() + 10)
+  trace("grip " .. resizeState())
+end
+grip:SetScript("OnMouseDown", function(_, button)
+  if button ~= "LeftButton" or not db then return end
+  trace("resize mouse down " .. resizeState())
+  if db.locked or moving or resizing or InCombatLockdown() then return end
+  -- Pin the top left corner so only the bottom right edge follows the mouse.
+  local left, top = f:GetLeft(), f:GetTop()
+  if left and top then
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+  end
+  resizing = true
+  f:StartSizing("BOTTOMRIGHT")
+  trace("resize start " .. resizeState())
+end)
+grip:SetScript("OnMouseUp", function(_, button) if button == "LeftButton" then finishResize() end end)
+grip:SetScript("OnHide", finishResize)
+-- Live layout while sizing: rows, fonts and bars follow the mouse.
+f:SetScript("OnSizeChanged", function(_, width, height)
+  if resizing then layout(windowSize(width, height)) end
+end)
 
 local function groupUnits()
   local t = {"player"}
@@ -568,29 +623,74 @@ local function paintLead(r, state, lead, c)
   end
 end
 
+-- Enemy casts. Forever 1.60.1 (UnitDocumentation.lua): UnitCastingInfo/UnitChannelInfo
+-- and the UNIT_SPELLCAST_* events are SecretWhenUnitSpellCastRestricted, i.e. secret for
+-- every unit except the player and the pet (single spells may be flagged never secret).
+-- 1.5.0 dropped secret names, so enemy casts never showed. Now:
+-- * When: events per unit token (RegisterUnitEvent, like Blizzard's CastingBarFrame), the
+--   payload is never read. Seeded from the API on NAME_PLATE_UNIT_ADDED, PLAYER_TARGET_CHANGED
+--   and login/reload, cleared on STOP/FAILED/INTERRUPTED/CHANNEL_STOP and NAME_PLATE_UNIT_REMOVED.
+-- * What: name, start and end go unmodified into setters documented as
+--   SecretArguments = "AllowedWhenTainted" (FontString:SetText, StatusBar:SetMinMaxValues,
+--   StatusBar:SetValue). Addon code never compares, computes or tests them.
+-- * notInterruptible: only a readable true/false gives "x"/"+"; secret or missing stays "?".
+-- * Fallback: until the first UNIT_SPELLCAST_* event arrives in this session, listed rows
+--   also ask the API each draw (as 1.5.0 did), in case a client does not deliver the events.
+local CAST_EVENTS = {
+  UNIT_SPELLCAST_START = "cast", UNIT_SPELLCAST_CHANNEL_START = "channel", UNIT_SPELLCAST_EMPOWER_START = "channel",
+  UNIT_SPELLCAST_STOP = "stop cast", UNIT_SPELLCAST_FAILED = "stop cast",
+  UNIT_SPELLCAST_CHANNEL_STOP = "stop channel", UNIT_SPELLCAST_EMPOWER_STOP = "stop channel",
+  UNIT_SPELLCAST_INTERRUPTED = "stop",
+}
+local castState = {} -- unit token -> "cast" | "channel"
+local castEventsSeen = false
+local function present(name) return secret(name) or str(name) ~= nil end
+local function seedCast(unit)
+  local ok, name = pcall(UnitCastingInfo, unit)
+  if ok and present(name) then castState[unit] = "cast"; return end
+  ok, name = pcall(UnitChannelInfo, unit)
+  castState[unit] = ok and present(name) and "channel" or nil
+end
+local function onCastEvent(unit, ev)
+  local kind = CAST_EVENTS[ev]
+  if kind == "cast" or kind == "channel" then castState[unit] = kind
+  elseif kind == "stop" or kind == "stop " .. tostring(castState[unit]) then castState[unit] = nil end
+end
+local castWatch = {}
+local function watchCasts(unit)
+  local w = CreateFrame("Frame")
+  for ev in pairs(CAST_EVENTS) do w:RegisterUnitEvent(ev, unit) end
+  w:SetScript("OnEvent", function(_, ev, ...)
+    castEventsSeen = true
+    onCastEvent(unit, ev)
+    if debugLast then trace(("%s %s state=%s payload=%s"):format(ev, unit, tostring(castState[unit]), dump(...))) end
+  end)
+  castWatch[unit] = w
+end
+watchCasts("target")
+for i = 1, 40 do watchCasts("nameplate" .. i) end
+
+-- Returns name, startMs, endMs, status for the unit's current cast or channel.
 -- Cast and channel APIs put notInterruptible in different return slots.
 local function castFor(unit)
-  local ok, name, _, _, startMs, endMs, _, _, blocked = pcall(UnitCastingInfo, unit)
-  if not ok or secret(name) then return end
-  local channel = name == nil
-  if channel then
+  if not castState[unit] and not castEventsSeen then seedCast(unit) end
+  local kind = castState[unit]
+  if not kind then return end
+  local ok, name, startMs, endMs, blocked, _
+  if kind == "cast" then
+    ok, name, _, _, startMs, endMs, _, _, blocked = pcall(UnitCastingInfo, unit)
+  else
     ok, name, _, _, startMs, endMs, _, blocked = pcall(UnitChannelInfo, unit)
-    if not ok then return end
   end
-
-  name = str(name)
-  if not name then return end
-  startMs, endMs = num(startMs), num(endMs)
-  local progress
-  if startMs and endMs and endMs > startMs then
-    local now = GetTime() * 1000
-    if now >= endMs then return end
-    progress = math.max(0, (now - startMs) / (endMs - startMs))
-    if channel then progress = 1 - progress end
-  end
-  if open(blocked) and blocked == false then return name, progress, "interruptible" end
-  if yes(blocked) then return name, progress, "blocked" end
-  return name, progress, "unknown"
+  if not ok then return end
+  -- A readable empty answer means the cast is over (missed event): forget it.
+  if not present(name) then castState[unit] = nil; return end
+  local s, e = num(startMs), num(endMs)
+  if s and e and GetTime() * 1000 >= e then return end
+  local status = "unknown"
+  if open(blocked) and blocked == false then status = "interruptible"
+  elseif yes(blocked) then status = "blocked" end
+  return name, startMs, endMs, status
 end
 
 local CAST_MARK = {
@@ -599,10 +699,18 @@ local CAST_MARK = {
   unknown = {"?", 0.8, 0.8, 0.8},
 }
 
+-- Progress bar: min/max are the cast's start and end, value is now. The bar fills as the
+-- cast or channel runs. Readable or secret times both go straight to the StatusBar.
+local function castTimes(startMs, endMs)
+  if secret(startMs) or secret(endMs) then return true end
+  local s, e = num(startMs), num(endMs)
+  return s and e and e > s
+end
+
 local function paintCast(r, unit)
-  local name, progress, status
-  if unit then name, progress, status = castFor(unit) end
-  r.casting = name ~= nil
+  local name, startMs, endMs, status
+  if unit then name, startMs, endMs, status = castFor(unit) end
+  r.casting = secret(name) or name ~= nil
   if not r.casting then
     r.cast:Hide()
     r.stage:Show()
@@ -614,8 +722,9 @@ local function paintCast(r, unit)
   local mark = CAST_MARK[status]
   r.castMark:SetText(mark[1])
   r.castMark:SetTextColor(mark[2], mark[3], mark[4])
-  if progress then
-    r.castProgress:SetValue(progress)
+  if castTimes(startMs, endMs) then
+    r.castProgress:SetMinMaxValues(startMs, endMs)
+    r.castProgress:SetValue(GetTime() * 1000)
     r.castProgress:SetStatusBarColor(mark[2], mark[3], mark[4])
     r.castProgress:Show()
   else
@@ -676,6 +785,9 @@ local function draw()
       local e = found[i]
       local u = e and e.u or nil
       if assigned[i] ~= u then assigned[i] = u; rows[i]:SetAttribute("unit", u) end
+      -- An empty row is invisible (alpha 0) but would still take clicks, e.g. on the size
+      -- grip or the world below the list. Only rows with an enemy take the mouse.
+      if rows[i].mouseOn ~= (u ~= nil) then rows[i].mouseOn = u ~= nil; rows[i]:EnableMouse(u ~= nil) end
     end
   end
   local used, lastRow = {}, 0
@@ -689,23 +801,49 @@ local function draw()
       k = k + 1
       extras[k]:SetPoint("TOPLEFT", 4, -HEADER_H - (lastRow + k - 1) * pitch)
       paint(extras[k], e, mode)
+      used[e.u] = true
     end
   end
   for i = k + 1, EXTRA_ROWS do paint(extras[i], nil) end
   occupied = lastRow + k
   updatePanel()
   title:SetText(#found > 0 and L.TITLE_N:format(#found) or L.TITLE)
+  return used
 end
 
-local acc, resizeAcc = 0, 0
-f:SetScript("OnUpdate", function(_, dt)
-  if resizing then
-    resizeAcc = resizeAcc + dt
-    if resizeAcc >= 1 / 30 then resizeAcc = 0; resizeFromCursor() end
+-- /tl debug: raw API answers per unit (every return value, secret or not), logged on change.
+local function debugCast(unit, listed)
+  local state = ("listed=%s state=%s events=%s cast[%s] channel[%s]"):format(show(listed), tostring(castState[unit]),
+    tostring(castEventsSeen),
+    dump(pcall(UnitCastingInfo, unit)), dump(pcall(UnitChannelInfo, unit)))
+  if debugLast[unit] ~= state then
+    debugLast[unit] = state
+    trace(unit .. " " .. state)
   end
+end
+local function debugCasts(listed)
+  debugCast("target", listed and listed.target == true)
+  for i = 1, 40 do
+    local unit = "nameplate" .. i
+    if yes(UnitExists(unit)) then
+      debugCast(unit, listed and listed[unit] == true)
+    elseif debugLast[unit] then
+      debugLast[unit] = nil
+      trace(unit .. " missing")
+    end
+  end
+end
+
+local acc = 0
+f:SetScript("OnUpdate", function(_, dt)
   acc = acc + dt; if acc < 0.15 then return end; acc = 0
-  local ok, err = pcall(draw)
-  if not ok and err ~= lastErr then lastErr = err; print("|cffff5555" .. L.ERROR .. "|r " .. tostring(err)) end
+  local ok, result = pcall(draw)
+  if not ok and result ~= lastErr then
+    lastErr = result
+    print("|cffff5555" .. L.ERROR .. "|r " .. tostring(result))
+    trace("draw error: " .. show(result))
+  end
+  if debugLast then debugCasts(ok and result or nil) end
 end)
 
 -- Switching the mode only changes colours and order, so it also works in combat.
@@ -752,21 +890,45 @@ if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.
   TankList_TEST.classify, TankList_TEST.detectMode, TankList_TEST.currentMode, TankList_TEST.LEGEND = classify, detectMode, currentMode, LEGEND
   TankList_TEST.leadFor, TankList_TEST.groupUnits = leadFor, groupUnits
   TankList_TEST.window, TankList_TEST.grip, TankList_TEST.rows = f, grip, rows
+  TankList_TEST.castState, TankList_TEST.castWatch = castState, castWatch
+  TankList_TEST.castEventsSeen = function() return castEventsSeen end
   TankList_TEST.panel, TankList_TEST.draw = panel, draw
   TankList_TEST.paintNames = paintNames
   TankList_TEST.slash = function(msg) SlashCmdList.TANKLIST(msg) end
   TankList_TEST.setdb = function(t) db = t end end
 f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("SPELLS_CHANGED")
 f:RegisterEvent("PLAYER_REGEN_DISABLED"); f:RegisterEvent("PLAYER_REGEN_ENABLED")
+f:RegisterEvent("NAME_PLATE_UNIT_ADDED"); f:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+f:RegisterEvent("PLAYER_TARGET_CHANGED"); f:RegisterEvent("PLAYER_ENTERING_WORLD")
+local function seedAll()
+  seedCast("target")
+  for i = 1, 40 do seedCast("nameplate" .. i) end
+end
 f:SetScript("OnEvent", function(_, ev, name)
+  if ev == "NAME_PLATE_UNIT_ADDED" or ev == "NAME_PLATE_UNIT_REMOVED" then
+    -- The token is documented without secret restrictions; check anyway.
+    local unit = not secret(name) and type(name) == "string" and castWatch[name] and name
+    if not unit then seedAll()
+    elseif ev == "NAME_PLATE_UNIT_ADDED" then seedCast(unit)
+    else castState[unit] = nil end
+    if debugLast then trace(("%s %s state=%s"):format(ev, show(name), tostring(unit and castState[unit]))) end
+    return
+  end
+  if ev == "PLAYER_TARGET_CHANGED" then
+    seedCast("target")
+    if debugLast then trace(("%s state=%s"):format(ev, tostring(castState.target))) end
+    return
+  end
+  if ev == "PLAYER_ENTERING_WORLD" then seedAll(); return end
   if ev == "SPELLS_CHANGED" then known = nil; return end
   if ev == "PLAYER_REGEN_DISABLED" or ev == "PLAYER_REGEN_ENABLED" then
     if db then
       if ev == "PLAYER_REGEN_DISABLED" then
-        resizing = nil
+        -- Still before the lockdown: protected sizing/moving calls are allowed here.
+        finishResize()
         if moving then f:GetScript("OnDragStop")(f) end
       end
-      updateGrip()
+      updateGrip(ev == "PLAYER_REGEN_DISABLED")
     end
     return
   end
@@ -783,7 +945,6 @@ f:SetScript("OnEvent", function(_, ev, name)
   updateGrip()
 end)
 
-local function show(v) if secret(v) then return "SECRET" end return tostring(v) end
 SLASH_TANKLIST1 = "/tl"
 SlashCmdList.TANKLIST = function(msg)
   local cmd, arg = msg:match("^(%S*)%s*(.*)$")
@@ -800,6 +961,23 @@ SlashCmdList.TANKLIST = function(msg)
     local a = arg:lower():gsub("%s+$", "")
     local m = ({tank = "tank", dd = "dd", dps = "dd", heal = "dd", healer = "dd", heiler = "dd", auto = "auto"})[a]
     if m then setMode(m) else print(L.MODE_SET:format(modeLabel())); print(L.MODE_HELP) end
+  elseif cmd == "debug" and arg == "off" then
+    trace("debug off")
+    debugLast = nil
+    print(L.DEBUG_OFF)
+  elseif cmd == "debug" and arg ~= "threat" then
+    if not debugLast then
+      db.debugLog = {entries = {}, next = 1, size = LOG_SIZE}
+      debugLast = {}
+      local version, build, _, interface
+      if GetBuildInfo then version, build, _, interface = GetBuildInfo() end
+      local addonVersion = C_AddOns and C_AddOns.GetAddOnMetadata("TankList", "Version")
+      trace(("addon=%s client=%s build=%s interface=%s"):format(show(addonVersion), show(version), show(build), show(interface)))
+    end
+    local state = resizeState()
+    trace("snapshot " .. state)
+    print(L.DEBUG_ON)
+    print(state)
   elseif cmd == "debug" then
     local n = 0
     for i = 1, 40 do

@@ -1,3 +1,8 @@
+# TankList 1.5.1
+
+- Repariert: Nach `/tl unlock` lässt sich das Fenster unten rechts wieder größer ziehen, und die Gegnerzauber erscheinen jetzt wirklich in der Zeile. Wenn bei euch etwas nicht geht: bitte `/tl debug` eingeben, normal spielen, `/reload` und die Datei `TankList.lua` aus `WTF/…/SavedVariables` an uns schicken.
+- Fixed: after `/tl unlock` you can drag the bottom-right corner again, and enemy casts now really show in the rows. If something does not work for you, please type `/tl debug`, play normally, `/reload` and send the file `TankList.lua` from `WTF/…/SavedVariables` to us.
+
 # TankList 1.5.0
 
 - In der Gegnerzeile siehst du jetzt beim Tanken und als DD oder Heiler den Zauber mit Fortschritt und Unterbrechbarkeit, soweit WoW die Daten freigibt.

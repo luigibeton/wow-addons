@@ -1,6 +1,7 @@
 -- Test der reinen Logik von TankList mit nachgebauter WoW-API (Forever / 12.0 Secrets).
 -- Aufruf: lua TankList/tests/test_logic.lua TankList/TankList.lua neu   (auch luajit)
 local file, label = arg[1], arg[2]
+local unpack = table.unpack or unpack
 local SECRET_MT = {}
 for _, k in ipairs{"__lt","__le","__add","__sub","__mul","__div","__concat","__index","__newindex","__call","__len","__unm"} do
   SECRET_MT[k] = function() error("operation on secret value", 2) end
@@ -49,10 +50,47 @@ function UnitThreatSituation(g, t) local r = th(g, t)
 function IsInRaid() return false end
 function IsInGroup() return true end
 function GetNumSubgroupMembers() return 2 end
--- Frame-Stubs
+-- Frame-Stubs, gebunden an Blizzards Forever-Dokumentation 1.60.1 (wow-ui-source, Zweig
+-- forever, Commit e52e9b10ac9a, Blizzard_APIDocumentationGenerated/*.lua):
+-- * Geheime Argumente nimmt aus Addon-Code (tainted) nur ein Setter mit
+--   SecretArguments = "AllowedWhenTainted" an; alle anderen Methoden werfen einen Fehler.
+-- * IsProtectedFunction: auf geschützten Frames (sichere Vorlage oder deren Eltern) im Kampf
+--   blockiert (ADDON_ACTION_BLOCKED).
+local ALLOWED_WHEN_TAINTED = { -- SimpleFontString/SimpleStatusBar/SimpleRegion/SimpleFrame-API
+  SetText = true, SetValue = true, SetMinMaxValues = true, SetStatusBarColor = true,
+  SetAlpha = true, SetAlphaFromBoolean = true, SetVertexColorFromBoolean = true,
+}
+local PROTECTED = { -- SimpleFrame-API, SimpleScriptRegion(Resizing)-API
+  StartSizing = true, StartMoving = true, StopMovingOrSizing = true, SetFrameLevel = true,
+  EnableMouse = true, ClearAllPoints = true, SetPoint = true, SetSize = true, SetWidth = true,
+  SetHeight = true,
+}
+local combat = false
+function InCombatLockdown() return combat end
 local frameMethods = {}
-local function frame()
-  return setmetatable({scripts = {}}, {__index = function(_, k) return frameMethods[k] or function() end end})
+local function guard(self, k, f)
+  return function(obj, ...)
+    for i = 1, select("#", ...) do
+      if issecretvalue((select(i, ...))) and not ALLOWED_WHEN_TAINTED[k] then
+        error(k .. ": secret argument not allowed from addon code", 2)
+      end
+    end
+    if PROTECTED[k] and combat and rawget(obj, "protected") then error("ADDON_ACTION_BLOCKED " .. k, 2) end
+    return f(obj, ...)
+  end
+end
+local allFrames = {}
+local function frame(_, _, parent, template)
+  local fr = setmetatable({scripts = {}, units = {}, events = {}}, {__index = function(self, k)
+    return guard(self, k, frameMethods[k] or function() end)
+  end})
+  if type(parent) == "table" and parent ~= UIParent then fr.parent = parent end
+  if type(template) == "string" and template:find("Secure") then
+    local p = fr
+    while p do p.protected = true; p = rawget(p, "parent") end
+  end
+  allFrames[#allFrames + 1] = fr
+  return fr
 end
 function frameMethods:SetScript(event, callback) self.scripts[event] = callback end
 function frameMethods:GetScript(event) return self.scripts[event] end
@@ -61,8 +99,32 @@ function frameMethods:SetWidth(w) self.width = w end
 function frameMethods:SetHeight(h) self.height = h end
 function frameMethods:SetClipsChildren(clips) self.clips = clips end
 function frameMethods:SetMaxLines(lines) self.lines = lines end
-function frameMethods:GetWidth() return self.width end
-function frameMethods:GetHeight() return self.height end
+function frameMethods:GetWidth() return rawget(self, "width") or 0 end
+function frameMethods:GetHeight() return rawget(self, "height") or 0 end
+function frameMethods:SetFrameLevel(level) self.level = level end
+function frameMethods:GetFrameLevel()
+  local parent = rawget(self, "parent")
+  return rawget(self, "level") or (parent and parent:GetFrameLevel() + 1) or 1
+end
+function frameMethods:GetFrameStrata() return "MEDIUM" end
+function frameMethods:EnableMouse(enabled) self.mouse = enabled end
+function frameMethods:IsMouseEnabled() return self.mouse == true end
+function frameMethods:IsVisible() return self.visible == true end
+function frameMethods:SetScale(scale) self.scale = scale end
+function frameMethods:GetScale() return rawget(self, "scale") or 1 end
+function frameMethods:SetResizable(resizable) self.resizable = resizable end
+function frameMethods:IsResizable() return self.resizable end
+function frameMethods:SetResizeBounds(minWidth, minHeight, maxWidth, maxHeight)
+  self.bounds = {minWidth, minHeight, maxWidth, maxHeight}
+end
+function frameMethods:GetResizeBounds() return unpack(self.bounds) end
+-- StartSizing(resizePoint FramePoint nilable, alwaysStartFromMouse bool default false)
+function frameMethods:StartSizing(point, alwaysStartFromMouse)
+  assert(self.resizable, "StartSizing on a frame that is not resizable")
+  assert(point == "BOTTOMRIGHT" and alwaysStartFromMouse == nil)
+  self.sizing = true
+end
+function frameMethods:StopMovingOrSizing() self.sizing = false end
 function frameMethods:SetPoint(...) self.point = {...} end
 function frameMethods:GetPoint() return unpack(self.point) end
 function frameMethods:GetLeft() return 100 end
@@ -72,6 +134,7 @@ function frameMethods:GetFont() return "Fonts/mock.ttf", 10 end
 function frameMethods:SetFont(_, size) self.fontSize = size end
 function frameMethods:SetText(value) self.text = value end
 function frameMethods:SetValue(value) self.value = value end
+function frameMethods:SetMinMaxValues(low, high) self.min, self.max = low, high end
 function frameMethods:GetStringWidth()
   assert(not issecretvalue(self.text))
   local _, chars = self.text:gsub("[^\128-\191]", "")
@@ -79,12 +142,57 @@ function frameMethods:GetStringWidth()
 end
 function frameMethods:Hide() self.visible = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end
 function frameMethods:Show() self.visible = true end
+function frameMethods:RegisterEvent(ev) self.events[ev] = true end
+function frameMethods:RegisterUnitEvent(ev, unit1, unit2)
+  self.units[ev] = {[unit1] = true}
+  if unit2 then self.units[ev][unit2] = true end
+end
 frameMethods.CreateTexture, frameMethods.CreateFontString = frame, frame
 CreateFrame = frame
 UIParent = frame(); SlashCmdList = {}
-local combat, cursorX, cursorY = false, 0, 0
-function InCombatLockdown() return combat end
-function GetCursorPosition() return cursorX, cursorY end
+
+-- Cast-API nach UnitDocumentation.lua (Forever 1.60.1): Rückgaben in dokumentierter
+-- Reihenfolge, NeverSecret-Felder bleiben lesbar. SecretWhenUnitSpellCastRestricted
+-- (SecretPredicatesDocumentation.lua): geheim für jede Unit außer Spieler und Begleiter,
+-- außer der Zauber ist als nie geheim markiert.
+local CAST_RETURNS = {"name", "displayName", "textureID", "startTimeMs", "endTimeMs",
+  "isTradeskill*", "castID", "notInterruptible", "castingSpellID", "castBarID*", "delayTimeMs*"}
+local CHANNEL_RETURNS = {"name", "displayName", "textureID", "startTimeMs", "endTimeMs",
+  "isTradeskill*", "notInterruptible", "spellID", "isEmpowered*", "numEmpowerStages*", "castBarID*"}
+local function castRestricted(unit, c) return not (unit == "player" or unit == "pet" or c.neverSecret) end
+local function castReturns(unit, kind, names)
+  local c = W.casts and W.casts[unit]
+  if not c or c.kind ~= kind then return end
+  local data = {name = c.name, displayName = c.name, textureID = 136197, startTimeMs = c.start,
+    endTimeMs = c.finish, isTradeskill = false, castID = "Cast-3-0-0-0-123-0", notInterruptible = c.blocked,
+    castingSpellID = 123, spellID = 123, castBarID = 1, delayTimeMs = 0, isEmpowered = false, numEmpowerStages = 0}
+  local out = {}
+  for i, field in ipairs(names) do
+    local never = field:sub(-1) == "*"
+    local v = data[field:gsub("%*$", "")]
+    if not never and castRestricted(unit, c) then v = mk() end
+    out[i] = v
+  end
+  return unpack(out, 1, #names)
+end
+function UnitCastingInfo(unit) return castReturns(unit, "cast", CAST_RETURNS) end
+function UnitChannelInfo(unit) return castReturns(unit, "channel", CHANNEL_RETURNS) end
+-- UNIT_SPELLCAST_* payload: unitTarget, castGUID, spellID, castBarID (castBarID NeverSecret).
+local function fire(ev, unit)
+  local c = W.casts and W.casts[unit] or {}
+  local restricted = castRestricted(unit, c)
+  for _, fr in ipairs(allFrames) do
+    local handler = fr.scripts.OnEvent
+    if handler and ((fr.units[ev] and fr.units[ev][unit]) or fr.events[ev]) then
+      if ev:find("^UNIT_SPELLCAST") then
+        handler(fr, ev, unit, restricted and mk() or "Cast-3", restricted and mk() or 123, 1)
+      else
+        handler(fr, ev, unit)
+      end
+    end
+  end
+end
+
 function GetTime() return 0 end
 function UnitHealthMax() return 100 end
 function UnitHealth() return 60 end
@@ -290,23 +398,33 @@ if T.classify then
 
   local window, grip = T.window, T.grip
   local function event(name) window:GetScript("OnEvent")(window, name, "TankList") end
-  local function drag(name) grip:GetScript(name)(grip) end
+  local function mouse(name) grip:GetScript(name)(grip, "LeftButton") end
+  -- The client sizes the frame and calls OnSizeChanged; the mock does the same.
+  local function sizeTo(w2, h2) window:SetSize(w2, h2); window:GetScript("OnSizeChanged")(window, w2, h2) end
   TankListDB = {scale = 2}
   event("ADDON_LOADED")
   local row = T.rows[1]
   local w, h = window:GetWidth(), window:GetHeight()
   local oldFont, oldLead, oldPitch = row.stage.fontSize, row.track.width, -T.rows[2].point[3]
-  drag("OnDragStart")
-  cursorX, cursorY = 400, -720
-  drag("OnDragStop")
-  check("Fenster: skaliertes Ziehen speichert Breite und Höhe", TankListDB.width == w + 200 and TankListDB.height == h + 360)
+  check("Fenster: resizable mit SetResizeBounds (Forever 1.60.1)",
+    window:IsResizable() and window.bounds[1] == 304 and window.bounds[3] == 640)
+  check("Fenster: sichtbarer 16x16-Griff mit Maus über allen Zeilenebenen", grip:IsVisible() and grip:IsMouseEnabled()
+    and grip.width == 16 and grip.height == 16 and grip:GetFrameLevel() > row.bar:GetFrameLevel() + 2)
+  mouse("OnMouseDown")
+  check("Fenster: OnMouseDown startet StartSizing(\"BOTTOMRIGHT\") am Fenster", window.sizing == true
+    and window.point[1] == "TOPLEFT")
+  sizeTo(w + 200, h + 360)
+  check("Fenster: Zeilen folgen live beim Ziehen", row.stage.fontSize > oldFont and window:GetWidth() == w + 200)
+  mouse("OnMouseUp")
+  check("Fenster: OnMouseUp beendet mit StopMovingOrSizing und speichert Breite und Höhe",
+    not window.sizing and TankListDB.width == w + 200 and TankListDB.height == h + 360)
   check("Fenster: Schrift, Balken und Zeilenhöhe wachsen", row.stage.fontSize > oldFont and row.track.width > oldLead and -T.rows[2].point[3] > oldPitch)
   check("Fenster: Stufentext und Balken liegen nebeneinander", row.stage.point[2] + row.stage.width < row.track.point[2])
   event("ADDON_LOADED")
   check("Fenster: gespeicherte Größe nach Laden", window:GetWidth() == w + 200 and window:GetHeight() == h + 360)
-  drag("OnDragStart")
-  cursorX, cursorY = -3000, 3000
-  drag("OnDragStop")
+  mouse("OnMouseDown")
+  sizeTo(window.bounds[1], window.bounds[2])
+  mouse("OnMouseUp")
   check("Fenster: Mindestbreite und automatische Höhe", window:GetWidth() == 304 and window:GetHeight() == h and TankListDB.height == nil)
   local function displayedRight(text, name, column)
     -- Approximate raw glyph widths; the clip frame is the hard pixel limit.
@@ -332,53 +450,115 @@ if T.classify then
   W.tgt.nameplate1 = "party1"
   T.draw()
   check("Fenster: eine Gegnerzeile braucht keinen Leerraum", T.panel:GetHeight() == h)
-  if rawget(row, "cast") then
-    local cast, channel
-    function UnitCastingInfo(unit)
-      assert(unit == "nameplate1")
-      if cast then return val(cast.name), nil, nil, val(cast.start), val(cast.finish), false, "castID", val(cast.blocked) end
-    end
-    function UnitChannelInfo(unit)
-      assert(unit == "nameplate1")
-      if channel then return val(channel.name), nil, nil, val(channel.start), val(channel.finish), false, val(channel.blocked), 123 end
-    end
-    cast = {name = "Überlanger Frostzauber", start = -500, finish = 1500, blocked = false}
-    for _, m in ipairs{"tank", "dd"} do
-      TankListDB.mode = m
-      T.draw()
-      check(m .. ": Gegnerzauber gekürzt, unterbrechbar und zu 25 % gewirkt",
-        row.cast.visible and not row.stage.visible and row.castName.text:match("…$") and
-        row.castMark.text == "+" and row.castProgress.value == 0.25 and row.castProgress.visible)
-      check(m .. ": Platz für Gegner, Aggroziel, Zauber und Bedrohungsbalken",
-        row.name.width > 0 and row.whoColumn.point[2] + row.who.width < row.cast.point[2] and
-        row.cast.point[2] + row.cast.width < row.track.point[2])
-    end
-    cast = nil
-    channel = {name = "Blizzard", start = -500, finish = 1500, blocked = true}
+  check("Leere klickbare Zeilen nehmen keine Mausklicks an (Griff, Spielwelt)",
+    row:IsMouseEnabled() and not T.rows[2]:IsMouseEnabled() and not T.rows[10]:IsMouseEnabled())
+
+  -- Enemy casts: events per unit token, values per documented signature.
+  local function now(ms) GetTime = function() return ms / 1000 end end
+  check("Zauber: Unit-Events je Nameplate und Ziel registriert",
+    T.castWatch.nameplate1.units.UNIT_SPELLCAST_START.nameplate1 and T.castWatch.nameplate40.units.UNIT_SPELLCAST_CHANNEL_STOP.nameplate40
+    and T.castWatch.target.units.UNIT_SPELLCAST_INTERRUPTED.target)
+  W.casts = {nameplate1 = {kind = "cast", name = "Überlanger Frostzauber", start = 1000, finish = 3000, blocked = false}}
+  now(1500)
+  T.draw()
+  check("Ohne bisheriges Cast-Event: Abfrage-Fallback zeigt den Zauber",
+    not T.castEventsSeen() and row.cast.visible and T.castState.nameplate1 == "cast")
+  fire("UNIT_SPELLCAST_START", "nameplate1")
+  W.casts.nameplate2 = {kind = "cast", name = "Schattenblitz", start = 1000, finish = 3000}
+  W.units.nameplate2 = {guid = "Creature-0-2", enemy = true}
+  W.tgt.nameplate2 = "party1"
+  T.draw()
+  check("Nach dem ersten Cast-Event steuern nur Events Start und Ende",
+    T.castEventsSeen() and not T.rows[2].cast.visible)
+  W.units.nameplate2, W.tgt.nameplate2, W.casts.nameplate2 = nil, nil, nil
+  for _, m in ipairs{"tank", "dd"} do
+    TankListDB.mode = m
     T.draw()
-    check("Kanalisierung: nicht unterbrechbar, 75 % verbleibend",
-      row.castName.text == "Blizzard" and row.castMark.text == "×" and row.castProgress.value == 0.75)
-    channel.blocked, channel.start = "SECRET", "SECRET"
-    T.draw()
-    check("Geheime Details: neutral und ohne Fortschritt",
-      row.cast.visible and row.castMark.text == "?" and not row.castProgress.visible)
-    channel.blocked, channel.start, channel.finish = nil, 500, 500
-    T.draw()
-    check("Fehlendes Flag und ungültiges Zeitintervall bleiben neutral",
-      row.cast.visible and row.castMark.text == "?" and not row.castProgress.visible)
-    channel.start, channel.finish = -1000, 0
-    T.draw()
-    check("Abgelaufen: Bedrohungsstufe und volle Namensbreite wieder da",
-      not row.cast.visible and row.stage.visible and row.name.width == row.shortNameWidth)
-    channel.start, channel.finish = -500, 1500
-    cast = {name = "SECRET"}
-    T.draw()
-    check("Geheimer Zaubername: keine Anzeige und kein Ersatz durch Kanalisierung", not row.cast.visible)
-    UnitCastingInfo = function() error("restricted unit token") end
-    T.draw()
-    check("Gesperrter Unit-Token: übrige Zeile wird gezeichnet", not row.cast.visible and row.stage.visible)
-    UnitCastingInfo, UnitChannelInfo = nil, nil
+    check(m .. ": geheimer Gegnerzauber (Forever: immer geheim) wird vom Client dargestellt",
+      row.cast.visible and not row.stage.visible and issecretvalue(row.castName.text))
+    check(m .. ": Fortschritt über SetMinMaxValues/SetValue mit geheimen Zeiten",
+      row.castProgress.visible and issecretvalue(row.castProgress.min) and issecretvalue(row.castProgress.max)
+      and row.castProgress.value == 1500)
+    check(m .. ": geheime Unterbrechbarkeit bleibt neutral", row.castMark.text == "?")
+    check(m .. ": Platz für Gegner, Aggroziel, Zauber und Bedrohungsbalken",
+      row.name.width > 0 and row.whoColumn.point[2] + row.who.width < row.cast.point[2] and
+      row.cast.point[2] + row.cast.width < row.track.point[2])
   end
+  W.casts.nameplate1 = nil
+  fire("UNIT_SPELLCAST_STOP", "nameplate1")
+  T.draw()
+  check("UNIT_SPELLCAST_STOP: Bedrohungsstufe und volle Namensbreite wieder da",
+    not row.cast.visible and row.stage.visible and row.name.width == row.shortNameWidth)
+  W.casts.nameplate1 = {kind = "cast", name = "Überlanger Frostzauber", start = 1000, finish = 3000, blocked = false, neverSecret = true}
+  fire("UNIT_SPELLCAST_START", "nameplate1")
+  T.draw()
+  check("Nie geheimer Zauber: gekürzt, unterbrechbar, Fortschritt lesbar",
+    row.castName.text:match("…$") and row.castMark.text == "+" and row.castProgress.min == 1000
+    and row.castProgress.max == 3000 and row.castProgress.value == 1500)
+  fire("UNIT_SPELLCAST_INTERRUPTED", "nameplate1")
+  T.draw()
+  check("UNIT_SPELLCAST_INTERRUPTED beendet die Anzeige, auch wenn die API noch antwortet", not row.cast.visible)
+  W.casts.nameplate1 = {kind = "channel", name = "Blizzard", start = 1000, finish = 3000, blocked = true, neverSecret = true}
+  fire("UNIT_SPELLCAST_CHANNEL_START", "nameplate1")
+  T.draw()
+  check("Kanalisierung: Position 7 notInterruptible, nicht unterbrechbar",
+    row.castName.text == "Blizzard" and row.castMark.text == "×" and row.castProgress.visible)
+  fire("UNIT_SPELLCAST_STOP", "nameplate1")
+  T.draw()
+  check("UNIT_SPELLCAST_STOP beendet keine Kanalisierung", row.cast.visible)
+  W.casts.nameplate1.blocked = nil
+  T.draw()
+  check("Fehlendes Flag bleibt neutral", row.castMark.text == "?")
+  now(3500)
+  T.draw()
+  check("Lesbar abgelaufen: keine Anzeige", not row.cast.visible)
+  now(1500)
+  W.casts.nameplate1 = nil
+  T.draw()
+  check("Leere API-Antwort trotz Status: verpasstes Ende wird vergessen",
+    not row.cast.visible and T.castState.nameplate1 == nil)
+  W.casts.nameplate1 = {kind = "channel", name = "Arkane Salve", start = 1000, finish = 3000}
+  fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+  fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+  T.draw()
+  check("NAME_PLATE_UNIT_ADDED übernimmt laufende (geheime) Kanalisierung",
+    row.cast.visible and issecretvalue(row.castName.text) and T.castState.nameplate1 == "channel")
+  fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+  check("NAME_PLATE_UNIT_REMOVED vergisst den Zauber", T.castState.nameplate1 == nil)
+  W.casts.target = {kind = "cast", name = "Feuerball", start = 1000, finish = 3000}
+  W.units.target = W.units.nameplate1
+  fire("PLAYER_TARGET_CHANGED")
+  check("PLAYER_TARGET_CHANGED übernimmt den Zauber des neuen Ziels", T.castState.target == "cast")
+  fire("UNIT_SPELLCAST_CHANNEL_START", "nameplate1")
+
+  local oldPrint = print
+  print = function() end
+  T.slash("debug")
+  window:GetScript("OnUpdate")(window, 0.15)
+  print = oldPrint
+  local log = TankListDB.debugLog
+  local snapshots = table.concat(log.entries, "\n")
+  check("Debug: Rohwerte je Unit in dokumentierter Reihenfolge, geheim nur als Marker",
+    snapshots:find("nameplate1 listed=true state=channel events=true cast%[true%] channel%[true,secret,secret,secret,secret,secret,false,secret,secret,false,0,1%]")
+    and snapshots:find("target listed=false state=cast events=true cast%[true,secret,secret,secret,secret,secret,false,secret,secret,secret,1,0%]"))
+  for _ = 1, 500 do fire("UNIT_SPELLCAST_START", "nameplate1") end
+  check("Debug: begrenzter Ringpuffer, Event-Payload maskiert",
+    #log.entries == 400 and log.entries[1]:find("UNIT_SPELLCAST_START nameplate1 state=cast payload=nameplate1,secret,secret,1", 1, true))
+  print = function() end
+  T.slash("debug off")
+  fire("UNIT_SPELLCAST_START", "nameplate1")
+  print = oldPrint
+  check("Debug aus: nichts mehr protokolliert", log.entries[(log.next - 2) % 400 + 1]:find("debug off$"))
+  local realCast = UnitCastingInfo
+  UnitCastingInfo = function() error("restricted unit token") end
+  fire("UNIT_SPELLCAST_START", "nameplate1")
+  T.draw()
+  check("Gesperrter Unit-Token: übrige Zeile wird gezeichnet", not row.cast.visible and row.stage.visible)
+  UnitCastingInfo = realCast
+  W.casts = nil
+  fire("UNIT_SPELLCAST_STOP", "nameplate1")
+  GetTime = function() return 0 end
+
   for i = 2, 5 do
     local token = "nameplate" .. i
     W.units[token] = {guid = "Creature-0-" .. i, enemy = true}
@@ -388,24 +568,27 @@ if T.classify then
   check("Fenster: wächst automatisch auf fünf Gegnerzeilen", T.panel:GetHeight() == h + 4 * 18)
   print = function() end
   T.slash("lock")
-  drag("OnDragStart")
-  cursorX, cursorY = 0, 0
-  drag("OnDragStop")
+  mouse("OnMouseDown")
+  mouse("OnMouseUp")
   print = realPrint
-  check("Fenster: gesperrter Griff verändert Größe nicht", grip.visible == false and window:GetWidth() == 304)
+  check("Fenster: gesperrter Griff verändert Größe nicht", grip.visible == false and not window.sizing and window:GetWidth() == 304)
   print = function() end
   T.slash("unlock")
   print = realPrint
-  drag("OnDragStart")
-  combat = true
+  mouse("OnMouseDown")
+  sizeTo(400, h + 4 * 18)
+  -- PLAYER_REGEN_DISABLED runs before the lockdown: stop sizing there, then combat starts.
   event("PLAYER_REGEN_DISABLED")
+  combat = true
+  check("Fenster: Kampfbeginn beendet Ziehen und behält die Größe",
+    grip.visible == false and not window.sizing and TankListDB.width == 400)
   W.units.nameplate6 = {guid = "Creature-0-6", enemy = true}
   W.tgt.nameplate6 = "party1"
-  T.draw()
-  check("Fenster: Kampfnachzügler wächst nur im Hintergrund", T.panel:GetHeight() == h + 5 * 18 and window:GetHeight() == h + 4 * 18)
-  cursorX, cursorY = 500, -500
-  drag("OnDragStop")
-  check("Fenster: Kampfbeginn bricht Ziehen ab", grip.visible == false and window:GetWidth() == 304)
+  local ok, err = pcall(T.draw)
+  check("Fenster: Kampfnachzügler wächst nur im Hintergrund, keine geschützten Aufrufe",
+    ok and T.panel:GetHeight() == h + 5 * 18 and window:GetHeight() == h + 4 * 18 or print(err))
+  mouse("OnMouseDown")
+  check("Fenster: im Kampf kein StartSizing", not window.sizing)
   combat = false
   event("PLAYER_REGEN_ENABLED")
   check("Fenster: Griff nach dem Kampf wieder sichtbar", grip.visible == true)

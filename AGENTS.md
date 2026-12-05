@@ -6,3 +6,7 @@
 - **Wächter (CI):** Commits und annotierte Tags nur mit Autor/Committer/Tagger
   `351628527+luigibeton@users.noreply.github.com`; keine Secrets (gitleaks). Sonst ist der Workflow
   `Waechter` rot und `release.yml` baut nicht. Details: [COMPLIANCE.md](COMPLIANCE.md), Abschnitt „Wächter“.
+- **WoW-Client:** Kein Agent startet, bedient, beendet oder automatisiert den WoW-Client, auch zum Testen
+  und per Screenshot-Klickerei. Auf dem PC dürfen Agenten nur unsere Addon-Ordner und SavedVariables
+  lesen oder schreiben, installierte Versionen prüfen und Logs lesen. Das ist nur bei geschlossenem
+  WoW oder auf Wunsch des Owners erlaubt.
