@@ -133,3 +133,23 @@ func RemoveOldAutostart() []string {
 	}
 	return done
 }
+
+// osVersion for feedback reports, e.g. "macOS 14.2.1".
+func osVersion() string {
+	switch runtime.GOOS {
+	case "darwin":
+		if b, err := exec.Command("sw_vers", "-productVersion").Output(); err == nil {
+			return "macOS " + strings.TrimSpace(string(b))
+		}
+		return "macOS"
+	case "linux":
+		if b, err := os.ReadFile("/etc/os-release"); err == nil {
+			for _, l := range strings.Split(string(b), "\n") {
+				if v, ok := strings.CutPrefix(l, "PRETTY_NAME="); ok {
+					return strings.Trim(v, `"`)
+				}
+			}
+		}
+	}
+	return runtime.GOOS
+}

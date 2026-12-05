@@ -1,0 +1,12 @@
+name = "questbond-feedback"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+workers_dev = true
+
+# Reports, screenshots, allow list, blocks, nonces and counters (see README.md).
+# The id is filled in at the first deploy: npx wrangler kv namespace create FEEDBACK
+[[kv_namespaces]]
+binding = "FEEDBACK"
+id = "KV_ID_BEIM_ERSTEN_DEPLOY_EINTRAGEN"
+
+# READ_TOKEN is a Worker secret (npx wrangler secret put READ_TOKEN), never in this file.

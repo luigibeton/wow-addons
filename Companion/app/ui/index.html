@@ -67,6 +67,31 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
   border-radius: 50%; animation: r .8s linear infinite; vertical-align: -2px; }
 @keyframes r { to { transform: rotate(360deg); } }
 .empty { padding: 18px; color: var(--muted); }
+.overlay { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.45); display: grid; place-items: start center;
+  padding: 24px 16px; overflow-y: auto; }
+.dialog { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; width: min(720px, 100%);
+  padding: 18px 20px 20px; display: grid; gap: 14px; }
+.dialog h2 { font-size: 17px; margin: 0; }
+.dialog .field { display: grid; gap: 6px; }
+.dialog .k { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.dialog textarea, .dialog select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 10px; width: 100%; }
+.dialog textarea { min-height: 120px; resize: vertical; }
+.kinds { display: flex; gap: 16px; flex-wrap: wrap; }
+.kinds label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.att { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 2px; }
+.att label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.att .size { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
+.att pre { max-height: 260px; overflow: auto; font: 12px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  background: var(--bg); border-radius: 6px; padding: 8px; }
+.shot { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.shot img { max-height: 90px; max-width: 160px; border-radius: 6px; border: 1px solid var(--line); }
+.drop { border: 1px dashed var(--line); border-radius: 8px; padding: 10px; color: var(--muted); font-size: 12.5px; }
+.buttons { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.err { color: var(--bad); }
+.review { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 6px 12px; }
+.review .v { white-space: pre-wrap; overflow-wrap: anywhere; }
+.fbnum { font: 700 26px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .06em; user-select: all; }
 @media (max-width: 620px) {
   header, main { padding-left: 16px; padding-right: 16px; }
   .addon { grid-template-columns: 1fr; } .addon .actions { grid-row: auto; grid-column: 1; }
@@ -82,6 +107,7 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
     <div class="sub" id="sub"></div>
   </div>
   <div class="spacer"></div>
+  <button id="feedback" hidden></button>
   <button id="check"></button>
   <button class="primary" id="updateAll"></button>
 </header>
@@ -121,6 +147,47 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
     <div class="row"><label class="switch"><input type="checkbox" id="autostart"><span data-t="autostart"></span></label></div>
   </section>
 </main>
+
+<div class="overlay" id="fb" hidden>
+  <div class="dialog" id="fbForm">
+    <h2 data-t="fbTitle"></h2>
+    <div class="field"><span class="k" data-t="fbKind"></span>
+      <div class="kinds">
+        <label><input type="radio" name="fbKind" value="bug" checked><span data-t="fbBug"></span></label>
+        <label><input type="radio" name="fbKind" value="wish"><span data-t="fbWish"></span></label>
+        <label><input type="radio" name="fbKind" value="other"><span data-t="fbOther"></span></label>
+      </div>
+    </div>
+    <label class="field"><span class="k" data-t="fbAddon"></span><select id="fbAddon"></select></label>
+    <label class="field"><span class="k" data-t="fbText"></span><textarea id="fbText" maxlength="8000"></textarea></label>
+    <div class="field"><span class="k" data-t="fbShot"></span>
+      <div class="shot"><button id="fbPick"></button><input type="file" id="fbFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+        <img id="fbImg" hidden alt=""><span id="fbShotName" class="muted"></span><button id="fbShotDel" hidden></button></div>
+      <div class="drop" data-t="fbPaste"></div>
+    </div>
+    <div class="field"><span class="k" data-t="fbAtt"></span><span class="muted" data-t="fbAttWhy"></span>
+      <div id="fbAtts" style="display:grid;gap:6px"></div>
+    </div>
+    <div class="err" id="fbErr1"></div>
+    <div class="buttons"><button id="fbCancel"></button><button class="primary" id="fbNext"></button></div>
+  </div>
+
+  <div class="dialog" id="fbReview" hidden>
+    <h2 data-t="fbReviewTitle"></h2>
+    <div class="muted" data-t="fbReviewWhy"></div>
+    <div class="review" id="fbSummary"></div>
+    <div class="err" id="fbErr2"></div>
+    <div class="buttons"><button id="fbBack"></button><button class="primary" id="fbSend"></button></div>
+  </div>
+
+  <div class="dialog" id="fbDone" hidden>
+    <h2 data-t="fbDoneTitle"></h2>
+    <div data-t="fbDoneText"></div>
+    <div class="fbnum" id="fbNum"></div>
+    <div class="muted" data-t="fbDoneHint"></div>
+    <div class="buttons"><button id="fbCopy"></button><button class="primary" id="fbClose"></button></div>
+  </div>
+</div>
 <script>
 "use strict";
 const T = {
@@ -145,7 +212,19 @@ const T = {
     noQB: "Questbond installieren, um mit Freunden abzugleichen.",
     firstStart: "Noch kein Addon installiert. Der Launcher installiert nichts von selbst: Klick bei einem Addon auf „Installieren“.",
     takeover: "Questbond ersetzt {0}",
-    takeoverWhy: "Du hattest {0}, den Vorgänger von Questbond. Deshalb hat der Launcher Questbond automatisch installiert und entfernt {0}. Das ist der einzige Fall, in dem er ein Addon von selbst installiert."
+    takeoverWhy: "Du hattest {0}, den Vorgänger von Questbond. Deshalb hat der Launcher Questbond automatisch installiert und entfernt {0}. Das ist der einzige Fall, in dem er ein Addon von selbst installiert.",
+    feedback: "Feedback senden", fbTitle: "Feedback senden", fbKind: "Art", fbBug: "Fehler", fbWish: "Wunsch", fbOther: "Sonstiges",
+    fbAddon: "Betrifft", fbLauncher: "Launcher", fbGeneral: "Allgemein", fbText: "Was ist passiert? Was hast du erwartet?",
+    fbShot: "Screenshot (optional)", fbPick: "Bild wählen …", fbShotDel: "Entfernen",
+    fbPaste: "Oder ein Bild mit Strg+V (Mac: Cmd+V) einfügen. Der Launcher macht selbst keine Bildschirmfotos.",
+    fbAtt: "Anhänge", fbAttWhy: "Diese Dateien helfen beim Finden des Fehlers. Haken weg = wird nicht gesendet. Gruppencodes, Schlüssel und Tokens sind schon herausgefiltert.",
+    fbShow: "Inhalt anzeigen", fbCancel: "Abbrechen", fbNext: "Weiter: prüfen",
+    fbReviewTitle: "Das wird gesendet", fbReviewWhy: "Erst mit „Senden“ geht die Meldung an den Feedback-Server von Questbond. Ohne Klick wird nichts gesendet.",
+    fbBack: "Zurück", fbSend: "Senden", fbSending: "Sende …", fbNone: "keine",
+    fbTextLabel: "Text", fbSystem: "Launcher / System", fbShotLabel: "Screenshot", fbTotal: "Gesamt",
+    fbCodeCut: "{0}× Gruppencode aus deinem Text entfernt",
+    fbDoneTitle: "Danke, angekommen!", fbDoneText: "Deine Feedback-Nummer:", fbDoneHint: "Nenn die Nummer, wenn du später darüber schreibst.",
+    fbCopy: "Nummer kopieren", fbClose: "Schließen", fbTooBig: "Bild zu groß (höchstens 5 MB).", fbNoImage: "Nur PNG, JPEG, WebP oder GIF."
   },
   en: {
     check: "Check for updates", updateAll: "Update all", pickWoW: "Change …",
@@ -168,7 +247,19 @@ const T = {
     noQB: "Install Questbond to sync with your friends.",
     firstStart: "No addon installed yet. The launcher installs nothing by itself: click “Install” on an addon.",
     takeover: "Questbond replaces {0}",
-    takeoverWhy: "You had {0}, the predecessor of Questbond. So the launcher installed Questbond automatically and removes {0}. This is the only case in which it installs an addon by itself."
+    takeoverWhy: "You had {0}, the predecessor of Questbond. So the launcher installed Questbond automatically and removes {0}. This is the only case in which it installs an addon by itself.",
+    feedback: "Send feedback", fbTitle: "Send feedback", fbKind: "Kind", fbBug: "Bug", fbWish: "Wish", fbOther: "Other",
+    fbAddon: "About", fbLauncher: "Launcher", fbGeneral: "General", fbText: "What happened? What did you expect?",
+    fbShot: "Screenshot (optional)", fbPick: "Choose image …", fbShotDel: "Remove",
+    fbPaste: "Or paste an image with Ctrl+V (Mac: Cmd+V). The launcher never takes screenshots by itself.",
+    fbAtt: "Attachments", fbAttWhy: "These files help to find the bug. Untick = not sent. Group codes, keys and tokens are already filtered out.",
+    fbShow: "Show content", fbCancel: "Cancel", fbNext: "Next: review",
+    fbReviewTitle: "This will be sent", fbReviewWhy: "Only “Send” sends the report to Questbond's feedback server. Without a click nothing is sent.",
+    fbBack: "Back", fbSend: "Send", fbSending: "Sending …", fbNone: "none",
+    fbTextLabel: "Text", fbSystem: "Launcher / system", fbShotLabel: "Screenshot", fbTotal: "Total",
+    fbCodeCut: "{0}× group code removed from your text",
+    fbDoneTitle: "Thanks, it arrived!", fbDoneText: "Your feedback number:", fbDoneHint: "Mention the number when you write about it later.",
+    fbCopy: "Copy number", fbClose: "Close", fbTooBig: "Image too large (at most 5 MB).", fbNoImage: "Only PNG, JPEG, WebP or GIF."
   }
 };
 const lang = (navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
@@ -179,7 +270,8 @@ const token = new URLSearchParams(location.search).get("t") || "";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
-for (const id of ["check", "updateAll", "pickWoW", "copyCode", "changeCode", "syncNow", "openLog", "installQB"]) $(id).textContent = t(id);
+for (const id of ["check", "updateAll", "pickWoW", "copyCode", "changeCode", "syncNow", "openLog", "installQB",
+  "feedback", "fbPick", "fbShotDel", "fbCancel", "fbNext", "fbBack", "fbSend", "fbCopy", "fbClose"]) $(id).textContent = t(id);
 
 function when(ts) {
   if (!ts || ts.startsWith("0001")) return t("none");
@@ -255,6 +347,8 @@ function render(s) {
   }).join("") : `<div class="empty">${busy ? `<span class="spin"></span> ${t("checking")}` : t("noCat")}</div>`;
   for (const btn of document.querySelectorAll("button[data-op]")) btn.disabled = busy || !s.wowOk;
 
+  $("feedback").hidden = !s.feedback;
+  lastState = s;
   const qbCat = s.addons.some(a => a.name === "Questbond");
   $("noQB").hidden = s.questbond;
   $("installQB").hidden = !qbCat;
@@ -281,6 +375,102 @@ document.addEventListener("click", e => {
   if (e.target.closest("button[data-dismiss-takeover]")) return act("dismiss-takeover");
   if (e.target.closest("button[data-restart]")) return act("restart");
 });
+
+// ---- Feedback senden: form -> review (shows exactly what goes out) -> click "Senden" -> number.
+// Nothing is sent before the click on "Senden" (fbSend); preview and prepare only read and build.
+let lastState = null, fbPreview = null, fbReady = null, fbShot = null;
+const fbSize = n => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
+async function fbPost(path, body) {
+  const r = await fetch(path, {method: "POST", headers: {"X-Token": token, "Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const txt = await r.text();
+  if (!r.ok) throw new Error(txt.trim() || r.status);
+  return JSON.parse(txt);
+}
+function fbStep(id) { for (const s of ["fbForm", "fbReview", "fbDone"]) $(s).hidden = s !== id; }
+function fbSetShot(file) {
+  $("fbErr1").textContent = "";
+  if (!file) { fbShot = null; $("fbImg").hidden = true; $("fbShotDel").hidden = true; $("fbShotName").textContent = ""; return; }
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) { $("fbErr1").textContent = t("fbNoImage"); return; }
+  if (file.size > 5 * 1048576) { $("fbErr1").textContent = t("fbTooBig"); return; }
+  const rd = new FileReader();
+  rd.onload = () => {
+    const url = String(rd.result);
+    fbShot = {name: file.name || "screenshot.png", type: file.type, data: url.slice(url.indexOf(",") + 1), size: file.size};
+    $("fbImg").src = url; $("fbImg").hidden = false; $("fbShotDel").hidden = false;
+    $("fbShotName").textContent = fbShot.name + " · " + fbSize(file.size);
+  };
+  rd.readAsDataURL(file);
+}
+async function fbOpen() {
+  fbReady = null; fbSetShot(null);
+  $("fbText").value = ""; $("fbErr1").textContent = ""; $("fbErr2").textContent = "";
+  const opts = [...(lastState ? lastState.addons : []).map(a => [a.name, a.title]), ["Launcher", t("fbLauncher")], ["", t("fbGeneral")]];
+  $("fbAddon").innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
+  $("fbAtts").innerHTML = `<span class="spin"></span>`;
+  fbStep("fbForm"); $("fb").hidden = false; $("fbText").focus();
+  try {
+    fbPreview = await fbPost("/api/feedback/preview", {});
+    $("fbAtts").innerHTML = fbPreview.items.map((it, i) => `<div class="att">
+      <label><input type="checkbox" data-att="${esc(it.id)}" checked><span>${esc(it.title)}</span>
+        <span class="size">${esc(it.name)} · ${fbSize(it.size)}${it.note ? " · " + esc(it.note) : ""}</span></label>
+      <details><summary>${t("fbShow")}</summary><pre>${esc(it.text)}</pre></details></div>`).join("");
+  } catch (e) { $("fbAtts").innerHTML = ""; $("fbErr1").textContent = e.message; }
+}
+function fbCloseAll() { $("fb").hidden = true; fbReady = null; fbShot = null; }
+$("feedback").onclick = fbOpen;
+$("fbCancel").onclick = fbCloseAll;
+$("fbClose").onclick = fbCloseAll;
+$("fbPick").onclick = () => $("fbFile").click();
+$("fbFile").onchange = e => { fbSetShot(e.target.files[0]); e.target.value = ""; };
+$("fbShotDel").onclick = () => fbSetShot(null);
+document.addEventListener("paste", e => {
+  if ($("fb").hidden || $("fbForm").hidden) return;
+  for (const it of (e.clipboardData && e.clipboardData.items) || []) {
+    if (it.kind === "file" && it.type.startsWith("image/")) { e.preventDefault(); fbSetShot(it.getAsFile()); return; }
+  }
+});
+$("fbBack").onclick = () => { fbReady = null; fbStep("fbForm"); };
+$("fbCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("fbNum").textContent); $("fbCopy").textContent = t("copied"); }
+  catch (e) { getSelection().selectAllChildren($("fbNum")); }
+};
+$("fbNext").onclick = async () => {
+  $("fbErr1").textContent = "";
+  if (!fbPreview) return;
+  const include = [...document.querySelectorAll("input[data-att]")].filter(c => c.checked).map(c => c.dataset.att);
+  const form = {preview: fbPreview.id, kind: document.querySelector("input[name=fbKind]:checked").value, addon: $("fbAddon").value,
+    text: $("fbText").value, include, shot: fbShot ? {name: fbShot.name, type: fbShot.type, data: fbShot.data} : null};
+  $("fbNext").disabled = true;
+  try { fbReady = await fbPost("/api/feedback/prepare", form); }
+  catch (e) { $("fbErr1").textContent = e.message; return; }
+  finally { $("fbNext").disabled = false; }
+  const addon = $("fbAddon").selectedOptions[0] ? $("fbAddon").selectedOptions[0].textContent : "";
+  const row = (k, v) => `<div class="k">${esc(k)}</div><div class="v">${v}</div>`;
+  $("fbSummary").innerHTML =
+    row(t("fbKind"), esc(t({bug: "fbBug", wish: "fbWish", other: "fbOther"}[fbReady.kind]))) +
+    row(t("fbAddon"), esc(addon)) +
+    row(t("fbTextLabel"), esc(fbReady.text || "–") + (fbReady.textRemoved ? `<br><span class="muted">${esc(t("fbCodeCut", fbReady.textRemoved))}</span>` : "")) +
+    row(t("fbSystem"), esc("Launcher " + fbReady.launcher + " · " + fbReady.os)) +
+    row(t("fbAtt"), fbReady.attachments.length ? fbReady.attachments.map(a => esc(a.name) + ` <span class="muted">(${fbSize(a.size)})</span>`).join("<br>") : esc(t("fbNone"))) +
+    row(t("fbShotLabel"), fbReady.shot ? `<img src="${$("fbImg").src}" style="max-height:120px;max-width:100%;border-radius:6px"><br>${esc(fbReady.shot.name)} (${fbSize(fbReady.shot.size)})` : esc(t("fbNone"))) +
+    row(t("fbTotal"), fbSize(fbReady.bytes));
+  $("fbErr2").textContent = "";
+  fbStep("fbReview");
+};
+$("fbSend").onclick = async () => {
+  if (!fbReady) return;
+  $("fbSend").disabled = true; $("fbBack").disabled = true; $("fbSend").textContent = t("fbSending");
+  try {
+    const r = await fetch("/api/feedback/send", {method: "POST", headers: {"X-Token": token, "Content-Type": "application/json"}, body: JSON.stringify({ready: fbReady.id})});
+    const txt = await r.text();
+    if (!r.ok) throw new Error(txt.trim() || r.status);
+    fbReady = null;
+    $("fbNum").textContent = JSON.parse(txt).id;
+    $("fbCopy").textContent = t("fbCopy");
+    fbStep("fbDone");
+  } catch (e) { $("fbErr2").textContent = e.message; }
+  finally { $("fbSend").disabled = false; $("fbBack").disabled = false; $("fbSend").textContent = t("fbSend"); }
+};
 
 let last = "";
 async function refresh() {

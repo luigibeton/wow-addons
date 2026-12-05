@@ -1,0 +1,202 @@
+// Unit tests for the feedback worker with an in-memory KV. Node 18+: node --test test/
+// The group codes here are throwaway codes made up for the tests, never a real group's code.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { webcrypto, createHash, randomBytes } from "node:crypto";
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
+const { handle, LIMITS, canonical, sign } = await import("../src/index.js");
+const { deriveFeedback } = await import("../tools/derive.mjs");
+
+const CODE = "GS-AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-HHHH"; // throwaway, allowed in the tests
+const OTHER = "GS-ZZZZ-YYYY-XXXX-WWWW-VVVV-TTTT-SSSS-RRRR"; // throwaway, valid but not allowed
+const TOKEN = "test-read-token-0123456789";
+const DEV = "d".repeat(32);
+const NOW = 1_800_000_000_000;
+
+function memKV() {
+  const m = new Map();
+  return {
+    m,
+    get: async (k, type) => {
+      if (!m.has(k)) return null;
+      const v = m.get(k).v;
+      return type === "json" ? JSON.parse(v) : type === "arrayBuffer" ? v : v;
+    },
+    getWithMetadata: async (k) => (m.has(k) ? { value: m.get(k).v, metadata: m.get(k).meta } : null),
+    put: async (k, v, o = {}) => { m.set(k, { v, meta: o.metadata }); },
+    delete: async (k) => { m.delete(k); },
+    list: async ({ prefix }) => ({ keys: [...m.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name, metadata: m.get(name).meta })), list_complete: true }),
+  };
+}
+
+async function setup() {
+  const env = { FEEDBACK: memKV(), READ_TOKEN: TOKEN };
+  const g = await deriveFeedback(CODE);
+  await env.FEEDBACK.put("allow:" + g.group, JSON.stringify({ key: g.key }));
+  return env;
+}
+
+// signed: a request exactly as the launcher builds it.
+async function signed(code, path, body, { now = NOW, nonce = randomBytes(16).toString("hex"), device = DEV } = {}) {
+  const { group, key } = await deriveFeedback(code);
+  const raw = body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body);
+  const time = String(Math.floor(now / 1000));
+  const hash = createHash("sha256").update(raw).digest("hex");
+  const sig = await sign(key, canonical(path, group, device, time, nonce, hash));
+  return new Request("https://x" + path, {
+    method: "POST", body: raw,
+    headers: { "x-qb-group": group, "x-qb-device": device, "x-qb-time": time, "x-qb-nonce": nonce, "x-qb-sig": sig },
+  });
+}
+
+const report = (over = {}) => ({
+  v: 1, kind: "bug", addon: "TankList", text: "Zauber fehlt", launcher: "0.9.0", os: "darwin/arm64 14.2",
+  attachments: [{ name: "tanklist-debug-konto1.txt", text: "12.345 debug on\n12.400 UNIT_SPELLCAST_START nameplate1" }],
+  ...over,
+});
+const admin = (path, method = "GET", body) => new Request("https://x" + path, {
+  method, body: body && JSON.stringify(body), headers: { authorization: "Bearer " + TOKEN },
+});
+
+test("a signed report of an allowed group is stored with all attachments and a number", async () => {
+  const env = await setup();
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const r = await handle(await signed(CODE, "/v1/feedback", report({ shot: { name: "shot.png", type: "image/png", data: png.toString("base64") } })), env, NOW);
+  assert.equal(r.status, 200);
+  const { id } = await r.json();
+  assert.match(id, /^FB-[0-9A-Z]{6}$/);
+  const got = await (await handle(admin("/v1/admin/feedback/" + id), env, NOW)).json();
+  assert.equal(got.text, "Zauber fehlt");
+  assert.equal(got.attachments[0].text, "12.345 debug on\n12.400 UNIT_SPELLCAST_START nameplate1");
+  assert.deepEqual(got.shot, { name: "shot.png", type: "image/png", size: png.length });
+  const shot = await handle(admin(`/v1/admin/feedback/${id}/shot`), env, NOW);
+  assert.equal(shot.headers.get("content-type"), "image/png");
+  assert.deepEqual(Buffer.from(await shot.arrayBuffer()), png);
+  const list = await (await handle(admin("/v1/admin/feedback"), env, NOW)).json();
+  assert.deepEqual(list.items.map((i) => i.id), [id]);
+});
+
+test("hello: 204 for the allowed group, the same bare 403 for everyone else", async () => {
+  const env = await setup();
+  assert.equal((await handle(await signed(CODE, "/v1/hello"), env, NOW)).status, 204);
+  const other = await handle(await signed(OTHER, "/v1/hello"), env, NOW);
+  assert.equal(other.status, 403);
+  assert.equal(await other.text(), "", "no explaining text for strangers");
+});
+
+test("a report without group code (no signature) is rejected", async () => {
+  const env = await setup();
+  const r = await handle(new Request("https://x/v1/feedback", { method: "POST", body: JSON.stringify(report()) }), env, NOW);
+  assert.equal(r.status, 403);
+  assert.equal(await r.text(), "");
+  assert.equal([...env.FEEDBACK.m.keys()].filter((k) => k.startsWith("f:")).length, 0);
+});
+
+test("a report with a foreign (valid, not allowed) group code is rejected", async () => {
+  const env = await setup();
+  const r = await handle(await signed(OTHER, "/v1/feedback", report()), env, NOW);
+  assert.equal(r.status, 403);
+  assert.equal(await r.text(), "");
+});
+
+test("a forged signature (allowed group id, wrong key) is rejected", async () => {
+  const env = await setup();
+  const req = await signed(CODE, "/v1/feedback", report());
+  const h = new Headers(req.headers);
+  h.set("x-qb-sig", "0".repeat(64));
+  assert.equal((await handle(new Request(req.url, { method: "POST", headers: h, body: JSON.stringify(report()) }), env, NOW)).status, 403);
+  // body changed after signing
+  const req2 = await signed(CODE, "/v1/feedback", report());
+  assert.equal((await handle(new Request(req2.url, { method: "POST", headers: req2.headers, body: JSON.stringify(report({ text: "anders" })) }), env, NOW)).status, 403);
+  // a signature of /v1/hello does not work for /v1/feedback
+  const hello = await signed(CODE, "/v1/hello", report());
+  assert.equal((await handle(new Request("https://x/v1/feedback", { method: "POST", headers: hello.headers, body: JSON.stringify(report()) }), env, NOW)).status, 403);
+});
+
+test("a replayed report is rejected (same nonce), an old one too (time window)", async () => {
+  const env = await setup();
+  const nonce = "a".repeat(32);
+  assert.equal((await handle(await signed(CODE, "/v1/feedback", report(), { nonce }), env, NOW)).status, 200);
+  assert.equal((await handle(await signed(CODE, "/v1/feedback", report(), { nonce }), env, NOW + 1000)).status, 403);
+  const late = await signed(CODE, "/v1/feedback", report(), { now: NOW - (LIMITS.skewSeconds + 5) * 1000 });
+  assert.equal((await handle(late, env, NOW)).status, 403);
+  const early = await signed(CODE, "/v1/feedback", report(), { now: NOW + (LIMITS.skewSeconds + 5) * 1000 });
+  assert.equal((await handle(early, env, NOW)).status, 403);
+  assert.equal([...env.FEEDBACK.m.keys()].filter((k) => k.startsWith("f:")).length, 1);
+});
+
+test("oversized reports are rejected", async () => {
+  const env = await setup();
+  const big = (over) => signed(CODE, "/v1/feedback", report(over));
+  assert.equal((await handle(await big({ text: "x".repeat(LIMITS.maxText + 1) }), env, NOW)).status, 413);
+  assert.equal((await handle(await big({ attachments: [{ name: "a.txt", text: "x".repeat(LIMITS.maxAttachment + 1) }] }), env, NOW)).status, 413);
+  const many = Array.from({ length: 4 }, (_, i) => ({ name: `a${i}.txt`, text: "x".repeat(LIMITS.maxAttachment) }));
+  assert.equal((await handle(await big({ attachments: many }), env, NOW)).status, 413);
+  const shot = Buffer.alloc(LIMITS.maxShot + 10).toString("base64");
+  assert.equal((await handle(await big({ shot: { name: "s.png", type: "image/png", data: shot } }), env, NOW)).status, 413);
+  // a body over the hard limit is dropped before anything else, with the bare 403
+  const huge = await signed(CODE, "/v1/feedback", "x".repeat(LIMITS.maxBody + 1));
+  const r = await handle(huge, env, NOW);
+  assert.equal(r.status, 403);
+  assert.equal([...env.FEEDBACK.m.keys()].filter((k) => k.startsWith("f:")).length, 0);
+});
+
+test("reports per device and day are limited", async () => {
+  const env = await setup();
+  let last;
+  for (let i = 0; i <= LIMITS.perDeviceDay; i++) last = await handle(await signed(CODE, "/v1/feedback", report()), env, NOW + i);
+  assert.equal(last.status, 429);
+  const otherDevice = await handle(await signed(CODE, "/v1/feedback", report(), { device: "e".repeat(32) }), env, NOW);
+  assert.equal(otherDevice.status, 200);
+  const nextDay = await handle(await signed(CODE, "/v1/feedback", report(), { now: NOW + 86400e3 }), env, NOW + 86400e3);
+  assert.equal(nextDay.status, 200);
+});
+
+test("blocking a device or the group, without a release", async () => {
+  const env = await setup();
+  const { group } = await deriveFeedback(CODE);
+  assert.equal((await handle(admin("/v1/admin/block", "POST", { kind: "device", id: DEV, on: true }), env, NOW)).status, 200);
+  assert.equal((await handle(await signed(CODE, "/v1/feedback", report()), env, NOW)).status, 403);
+  assert.equal((await handle(await signed(CODE, "/v1/feedback", report(), { device: "e".repeat(32) }), env, NOW)).status, 200);
+  await handle(admin("/v1/admin/block", "POST", { kind: "device", id: DEV, on: false }), env, NOW);
+  assert.equal((await handle(await signed(CODE, "/v1/feedback", report()), env, NOW)).status, 200);
+  await handle(admin("/v1/admin/block", "POST", { kind: "group", id: group, on: true }), env, NOW);
+  assert.equal((await handle(await signed(CODE, "/v1/hello"), env, NOW)).status, 403);
+});
+
+test("changing the code: allow the new group, remove the old one", async () => {
+  const env = await setup();
+  const old = await deriveFeedback(CODE), neu = await deriveFeedback(OTHER);
+  assert.equal((await handle(admin("/v1/admin/allow", "POST", { group: neu.group, key: neu.key }), env, NOW)).status, 200);
+  assert.equal((await handle(admin("/v1/admin/allow/" + old.group, "DELETE"), env, NOW)).status, 200);
+  assert.equal((await handle(await signed(OTHER, "/v1/hello"), env, NOW)).status, 204);
+  assert.equal((await handle(await signed(CODE, "/v1/hello"), env, NOW)).status, 403);
+});
+
+test("admin endpoints need the read token", async () => {
+  const env = await setup();
+  const r = (auth) => new Request("https://x/v1/admin/feedback", { headers: auth ? { authorization: auth } : {} });
+  assert.equal((await handle(r(), env, NOW)).status, 403);
+  assert.equal((await handle(r("Bearer wrong-token-0123456789"), env, NOW)).status, 403);
+  assert.equal((await handle(r("Bearer " + TOKEN), env, NOW)).status, 200);
+  assert.equal((await handle(r("Bearer "), { FEEDBACK: memKV() }, NOW)).status, 403, "no READ_TOKEN set: closed");
+});
+
+test("validation of group members' reports", async () => {
+  const env = await setup();
+  const send = async (over) => (await handle(await signed(CODE, "/v1/feedback", report(over)), env, NOW)).status;
+  assert.equal(await send({ kind: "spam" }), 400);
+  assert.equal(await send({ attachments: [{ name: "../x", text: "" }] }), 400);
+  assert.equal(await send({ shot: { name: "s.svg", type: "image/svg+xml", data: "AAAA" } }), 400);
+  assert.equal(await send({ text: "", attachments: [] }), 400);
+  assert.equal((await handle(await signed(CODE, "/v1/feedback", "not json"), env, NOW)).status, 400);
+});
+
+test("derivation matches the launcher (fixed vector of a throwaway code)", async () => {
+  const d = await deriveFeedback(CODE);
+  assert.equal(d.group, VECTOR.group);
+  assert.equal(d.key, VECTOR.mac);
+});
+
+// Same values in Companion/app/feedback_test.go (TestFeedbackKeyVector).
+const VECTOR = { group: "dd3e516da0591198170ac51e8f6b48c4", mac: "4d2205c57685892e4f2f87bd820c7a71ce18077df29cf2a7bf9c9917cc9cbcaf" };

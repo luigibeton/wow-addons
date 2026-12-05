@@ -74,6 +74,8 @@ type Launcher struct {
 	relCache *ReleaseCache   // ETag of the releases API (Refresh every 5 minutes)
 	lastRef  time.Time       // last catalog refresh (throttles the refresh on opening the window)
 
+	fb feedbackState // "Feedback senden" (feedback.go, launcher_feedback.go)
+
 	token string
 	url   string
 }
@@ -104,6 +106,7 @@ func (l *Launcher) set(f func()) {
 func (l *Launcher) Check() []string {
 	l.op.Lock()
 	defer l.op.Unlock()
+	l.CheckFeedbackSoon()
 	l.set(func() { l.busy = "*" })
 	defer l.set(func() { l.busy = "" })
 	u := l.updater()
@@ -308,6 +311,8 @@ type launcherState struct {
 	Code       string        `json:"code"` // masked
 	Sync       SyncStatus    `json:"sync"`
 	Addons     []AddonStatus `json:"addons"`
+	// Feedback: the group code is on the feedback worker's allow list, the button is shown.
+	Feedback bool `json:"feedback"`
 }
 
 func maskCode(code string) string {
@@ -323,7 +328,8 @@ func (l *Launcher) State() launcherState {
 	s := launcherState{Version: Version, WoW: cfg.WoW, WoWOk: IsWoWDir(cfg.WoW), Checked: l.checked,
 		CatErr: l.catErr, Busy: l.busy, Notice: l.notice, News: l.news, AppReady: l.appReady,
 		AutoUpdate: cfg.autoUpdate(), Code: maskCode(cfg.Code), Cleaned: append([]string{}, l.cleaned...),
-		Takeover: l.takeover, Questbond: QuestbondInstalled(cfg.WoW)}
+		Takeover: l.takeover, Questbond: QuestbondInstalled(cfg.WoW),
+		Feedback: l.fb.allowed && l.fb.code == cfg.Code}
 	c := l.cat
 	fresh := l.fresh
 	l.mu.Unlock()
@@ -404,6 +410,7 @@ func (l *Launcher) Handler() http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	l.feedbackRoutes(mux)
 	mux.Handle("/", files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, _ := net.SplitHostPort(r.Host)
@@ -421,7 +428,8 @@ func (l *Launcher) Handler() http.Handler {
 			return
 		}
 		if r.URL.Path == "/" {
-			l.RefreshSoon() // the window opens: show new addons without "Check for updates"
+			l.RefreshSoon()       // the window opens: show new addons without "Check for updates"
+			l.CheckFeedbackSoon() // and whether this group may send feedback
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'")

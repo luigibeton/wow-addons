@@ -26,6 +26,11 @@ DEUTSCH
 7. Poker (Tavern Hold'em, nur Spielchips, spielt mit eurer Questbond-Gruppe): /poker öffnet das
    Fenster, „Tisch eröffnen“ lädt alle Online-Freunde der Gruppe ein (Häkchen weg = nicht einladen),
    die anderen klicken „Mitspielen“ oder im Fenster bei „Tisch von …“ auf „Beitreten“.
+8. Fehler oder Wunsch: im Launcher-Fenster oben „Feedback senden“. Text schreiben, optional ein
+   Bild wählen oder mit Strg+V einfügen. Angehängt werden Versionen, Betriebssystem und die
+   gespeicherten Daten unserer Addons (bei TankList auch der /tl debug-Mitschnitt); jeden Anhang
+   kannst du ansehen und abwählen, Gruppencodes und Schlüssel sind schon entfernt. Erst „Senden“
+   im Prüfschritt schickt etwas, danach bekommst du eine Feedback-Nummer.
 
 Wer Hearthbound oder GruppenStand hatte: Den Launcher vor dem ersten Login mit Questbond starten.
 Er übernimmt Gruppencode und Gruppenliste, installiert Questbond als Ersatz für das alte Addon (der
@@ -54,6 +59,11 @@ ENGLISH
 7. Poker (Tavern Hold'em, play chips only, plays with your Questbond group): /poker opens the window,
    "Open a table" invites everyone of the group who is online (untick to leave someone out); the
    others click "Join" in the invitation or next to "… 's table" in the window.
+8. Bug or wish: "Send feedback" at the top of the launcher window. Write what happened, optionally
+   choose an image or paste one with Ctrl+V. Versions, OS and the saved data of our addons (for
+   TankList also the /tl debug log) are attached; you can view and untick each one, group codes
+   and keys are already removed. Only "Send" in the review step sends anything; you then get a
+   feedback number.
 
 If you had Hearthbound or GruppenStand: start the launcher before your first login with Questbond.
 It takes over the group code and group list, installs Questbond in place of the old addon (the only

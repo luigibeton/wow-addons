@@ -40,6 +40,17 @@ type Config struct {
 	// AddonsInit: set by 0.7.0-0.7.1 after their first start (which installed everything); only
 	// read so that an updated launcher does not open its window like at a first start.
 	AddonsInit bool `json:"addonsInit,omitempty"`
+	// Device: random id of this installation, made at the first feedback (rate limit per device).
+	Device string `json:"device,omitempty"`
+	// FeedbackServer: the feedback worker ("" = DefaultFeedbackServer).
+	FeedbackServer string `json:"feedbackServer,omitempty"`
+}
+
+func (c Config) feedbackServer() string {
+	if c.FeedbackServer != "" {
+		return c.FeedbackServer
+	}
+	return DefaultFeedbackServer
 }
 
 func (c Config) autoUpdate() bool { return c.AutoUpdate == nil || *c.AutoUpdate }
@@ -135,6 +146,7 @@ func main() {
 		relAPI   = flag.String("release-api", DefaultReleaseAPI, "GitHub-API-URL des neuesten Release")
 		serve    = flag.String("serve", "", "nur die Launcher-Seite auf dieser Adresse (z. B. 127.0.0.1:8765), ohne Infobereich")
 		token    = flag.String("token", "", "mit -serve: fester Zugangsschlüssel (Tests, Screenshots)")
+		fbSrv    = flag.String("feedback-server", "", "URL des Feedback-Servers (Tests)")
 	)
 	flag.Parse()
 	interactive := !*once
@@ -154,6 +166,9 @@ func main() {
 	}
 	if *codeFlag != "" {
 		cfg.Code, dirty = *codeFlag, true
+	}
+	if *fbSrv != "" {
+		cfg.FeedbackServer, dirty = *fbSrv, true
 	}
 	if *newCode {
 		cfg.Code, dirty = NewGroupCode(), true

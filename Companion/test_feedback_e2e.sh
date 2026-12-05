@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# End-to-end of "Feedback senden": real launcher (-serve) against the real worker code
+# (Companion/feedback/src/index.js, in-memory KV on 127.0.0.1), with a throwaway group code.
+#   1. allowed group: the button is there; opening the form and the review send nothing;
+#      only the click on "Senden" (POST /api/feedback/send) stores exactly one report;
+#      it has all attachments, the /tl debug log readable, the screenshot, no group code;
+#   2. a foreign (valid, not allowed) group code: no button, the API refuses.
+# Needs go, node 18+, python3, curl.
+set -euo pipefail
+cd "$(dirname "$0")"
+ROOT=$(pwd)
+TMP=$(mktemp -d)
+PIDS=()
+trap 'for p in "${PIDS[@]}"; do kill $p 2>/dev/null || true; done; rm -rf "$TMP"' EXIT
+fail=0
+ok() { echo "OK   $*"; }
+bad() { echo "FAIL $*"; fail=1; }
+field() { python3 -c "import json,sys; s=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
+code() { python3 -c "import secrets; a='0123456789ABCDEFGHJKMNPQRSTVWXYZ'; s=''.join(secrets.choice(a) for _ in range(32)); print('GS-'+'-'.join(s[i:i+4] for i in range(0,32,4)))"; }
+
+CODE=$(code)   # throwaway, only for this run
+OTHER=$(code)  # valid, never allowed
+READ="e2e-read-token-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+freeport() { python3 -c "import socket; s=socket.socket(); s.bind(('127.0.0.1',0)); print(s.getsockname()[1])"; }
+WPORT=$(freeport); PA=$(freeport); PB=$(freeport)
+node feedback/tools/local-server.mjs $WPORT "$CODE" "$READ" >"$TMP/worker.log" 2>&1 &
+PIDS+=($!); disown
+for _ in $(seq 1 30); do curl -m 2 -sf "http://127.0.0.1:$WPORT/health" >/dev/null && break; sleep 0.3; done
+curl -m 2 -sf "http://127.0.0.1:$WPORT/health" >/dev/null || { cat "$TMP/worker.log"; echo "worker did not start"; exit 1; }
+admin() { curl -m 20 -sf -H "Authorization: Bearer $READ" "http://127.0.0.1:$WPORT/v1/admin/$1"; }
+reports() { admin feedback | field 'len(s["items"])'; }
+
+(cd app && go build -o "$TMP/gsc" .)
+
+# Fake WoW folder: our SavedVariables (TankList with a /tl debug log) and one foreign addon.
+W="$TMP/w/_forever_"; SV="$W/WTF/Account/E2EACCOUNT/SavedVariables"
+mkdir -p "$W/Interface/AddOns/TankList" "$SV"
+printf '## Interface: 16001\n## Title: TankList\n## Version: 1.5.2\n' > "$W/Interface/AddOns/TankList/TankList.toc"
+cat > "$SV/TankList.lua" <<EOF
+TankListDB = {
+["debugLog"] = {
+["entries"] = {
+"105.250 UNIT_SPELLCAST_START nameplate2 state=cast",
+"100.000 debug on",
+"101.500 target Kobold castInfo=secret,secret,nil",
+},
+["next"] = 2,
+["size"] = 400,
+},
+["groupCode"] = "$CODE",
+}
+EOF
+printf 'WeakAurasSaved = { ["x"] = "FOREIGN-ADDON-DATA" }\n' > "$SV/WeakAuras.lua"
+
+start() { # <name> <code> <port>
+  "$TMP/gsc" -config "$TMP/$1.json" -wow "$W" -code "$2" -release-api "http://127.0.0.1:1/latest" \
+    -feedback-server "http://127.0.0.1:$WPORT" -serve "127.0.0.1:$3" -token e2e >"$TMP/$1.log" 2>&1 &
+  PIDS+=($!); disown
+  for _ in $(seq 1 40); do curl -m 20 -sf -H "X-Token: e2e" "http://127.0.0.1:$3/api/state" >/dev/null 2>&1 && break; sleep 0.25; done
+  curl -m 20 -sf "http://127.0.0.1:$3/?t=e2e" >/dev/null # the window opens
+}
+api() { curl -m 20 -sS -H "X-Token: e2e" -H "Content-Type: application/json" -X POST -d "$2" "http://127.0.0.1:$1/api/feedback/$3"; }
+
+echo "== 1. Zugelassene Gruppe"
+start a "$CODE" $PA
+for _ in $(seq 1 40); do s=$(curl -m 20 -sf -H "X-Token: e2e" http://127.0.0.1:$PA/api/state); [ "$(field 's["feedback"]' <<<"$s")" = True ] && break; sleep 0.25; done
+[ "$(field 's["feedback"]' <<<"$s")" = True ] && ok "Knopf 'Feedback senden' sichtbar" || bad "kein Knopf: $s"
+pv=$(api $PA '{}' preview)
+ids=$(field '",".join(i["id"] for i in s["items"])' <<<"$pv")
+[ "$ids" = "versions,os,debug:1,sv:1:TankList" ] && ok "Anhänge: $ids" || bad "Anhänge: $ids"
+grep -q "FOREIGN-ADDON-DATA\|E2EACCOUNT\|$CODE" <<<"$pv" && bad "fremde Daten, Kontoname oder Code in der Vorschau" || ok "nur unsere SavedVariables, kein Kontoname, kein Code"
+PNG=$(python3 -c "import base64; print(base64.b64encode(b'\x89PNG\r\n\x1a\n'+bytes(range(64))).decode())")
+form=$(python3 -c "import json,sys; print(json.dumps({'preview':sys.argv[1],'kind':'bug','addon':'TankList','text':'Gegnerzauber fehlt','include':['versions','os','debug:1','sv:1:TankList'],'shot':{'name':'bild.png','data':sys.argv[2]}}))" \
+  "$(field 's["id"]' <<<"$pv")" "$PNG")
+rd=$(api $PA "$form" prepare)
+sleep 1
+[ "$(reports)" = 0 ] && ok "Formular und Prüfschritt senden nichts" || bad "ohne Klick gesendet"
+sent=$(api $PA "{\"ready\":\"$(field 's["id"]' <<<"$rd")\"}" send)
+id=$(field 's["id"]' <<<"$sent")
+[[ "$id" =~ ^FB-[0-9A-Z]{6}$ ]] && ok "Klick auf Senden: Feedback-Nummer $id" || bad "Senden: $sent"
+[ "$(reports)" = 1 ] && ok "genau eine Meldung angekommen" || bad "Meldungen: $(reports)"
+again=$(api $PA "{\"ready\":\"$(field 's["id"]' <<<"$rd")\"}" send || true)
+[ "$(reports)" = 1 ] && ok "zweiter Klick sendet nicht doppelt" || bad "doppelt gesendet: $again"
+rep=$(admin "feedback/$id")
+[ "$(field '[a["name"] for a in s["attachments"]]' <<<"$rep")" = "['versions.txt', 'system.txt', 'konto1-tanklist-debug.txt', 'konto1-TankList.lua']" ] \
+  && ok "alle Anhänge angekommen" || bad "Anhänge: $rep"
+dbg=$(field 's["attachments"][2]["text"]' <<<"$rep")
+grep -q $'100.000 debug on\n101.500 target Kobold castInfo=secret,secret,nil\n105.250 UNIT_SPELLCAST_START' <<<"$dbg" \
+  && ok "/tl debug-Mitschnitt lesbar, älteste zuerst" || bad "Mitschnitt: $dbg"
+grep -q "$CODE" <<<"$rep" && bad "Gruppencode in der Meldung" || ok "kein Gruppencode in der Meldung"
+admin "feedback/$id/shot" | cmp -s - <(base64 -d <<<"$PNG" 2>/dev/null || base64 -D <<<"$PNG") && ok "Screenshot unverändert" || bad "Screenshot"
+grep -q "Gegnerzauber fehlt" "$TMP/a.log" && bad "Inhalt im Launcher-Log" || ok "Log ohne Inhalt"
+
+echo "== 2. Fremder Gruppencode"
+start b "$OTHER" $PB
+sleep 2
+s=$(curl -m 20 -sf -H "X-Token: e2e" http://127.0.0.1:$PB/api/state)
+[ "$(field 's["feedback"]' <<<"$s")" = False ] && ok "kein Knopf für fremde Gruppe" || bad "Knopf für fremde Gruppe"
+st=$(curl -m 20 -s -o /dev/null -w '%{http_code}' -H "X-Token: e2e" -H "Content-Type: application/json" -X POST -d '{}' http://127.0.0.1:$PB/api/feedback/preview)
+[ "$st" = 403 ] && ok "API verweigert" || bad "API: $st"
+[ "$(reports)" = 1 ] && ok "nichts Neues angekommen" || bad "Meldungen: $(reports)"
+
+exit $fail

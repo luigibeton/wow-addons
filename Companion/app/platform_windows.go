@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -181,4 +182,10 @@ func RemoveOldAutostart() []string {
 		}
 	}
 	return done
+}
+
+// osVersion for feedback reports, e.g. "Windows 10.0.22631" (RtlGetVersion, no console).
+func osVersion() string {
+	v := windows.RtlGetVersion()
+	return fmt.Sprintf("Windows %d.%d.%d", v.MajorVersion, v.MinorVersion, v.BuildNumber)
 }

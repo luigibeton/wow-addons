@@ -1,7 +1,8 @@
 # Questbond Launcher (Companion) – Design
 
 Das ausführliche Design steht in [Questbond/DESIGN.md](../Questbond/DESIGN.md), Abschnitte 6
-(Begleit-App) und 10 bis 14 (Launcher). Anleitung für Spieler: [ANLEITUNG.txt](ANLEITUNG.txt).
+(Begleit-App) und 10 bis 14 (Launcher), „Feedback senden“ in Abschnitt 19 (Server:
+[feedback/README.md](feedback/README.md)). Anleitung für Spieler: [ANLEITUNG.txt](ANLEITUNG.txt).
 
 ## Nutzungsbedingungen
 

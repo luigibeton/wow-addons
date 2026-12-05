@@ -809,3 +809,90 @@ sondern den Owner fragen.
   netto (Punkte und Reihenfolge, Abschnittsköpfe im Tracker, Fenster ohne Wörter, Reihenfolge im
   Fenster, Freund ohne Stand: kein Punkt, zählt nicht, Tooltip „kein Stand“, Zahl ab 6 Freunden).
 - Im Spiel prüfen: Textur `TempPortraitAlphaMask` auf Forever vorhanden und als Punkt lesbar.
+
+## 19. Feedback senden (Launcher, Stufe 1)
+Owner 05.12.: Hauptweg für Rückmeldungen der Freunde, jede Meldung mit Beleg aus dem echten
+Spiel. Nachtrag: Der Launcher ist öffentlich, senden dürfen nur Mitglieder unserer Gruppe.
+Stufe 2 (Rückkanal) und ein Knopf im plaerrerlord kommen später.
+
+**Recherche** (05.12.), übernommen bzw. bewusst nicht:
+- VS Code „Report Issue“ ([issue reporter](https://github.com/microsoft/vscode/tree/main/src/vs/workbench/contrib/issue)):
+  Systemdaten und Erweiterungsliste als einzeln abwählbare, vorher einsehbare Blöcke. Übernommen:
+  jeder Anhang mit Haken und „Inhalt anzeigen“. Nicht übernommen: Senden über das GitHub-Konto
+  des Nutzers (die Freunde haben keins).
+- Sentry User Feedback ([Doku](https://docs.sentry.io/product/user-feedback/)): Screenshot als
+  optionaler Anhang, vom Nutzer gewählt. Übernommen: Datei wählen oder einfügen, kein
+  automatisches Bildschirmfoto (auch wegen COMPLIANCE.md Punkt 4).
+- AWS Signature V4 ([Doku](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv.html)):
+  kanonische Anfrage mit Pfad, Zeit und Hash des Inhalts, HMAC, Zeitfenster. Übernommen in
+  vereinfachter Form (eine Zeile je Feld, Nonce statt Header-Liste).
+- Cloudflare KV ([Grenzen](https://developers.cloudflare.com/kv/platform/limits/),
+  [Konsistenz](https://developers.cloudflare.com/kv/concepts/how-kv-works/)): Wert bis 25 MiB,
+  TTL ab 60 s, Schreiben wird an anderen Standorten erst nach bis zu 60 s sichtbar. Folge: der
+  Screenshot (höchstens 5 MB) passt in KV, R2 ist nicht nötig; die Nonce-Sperre ist am selben
+  Standort sofort, weltweit nur nach etwa einer Minute dicht (zusammen mit dem Zeitfenster
+  hingenommen).
+- Cloudflare [Worker-Secrets](https://developers.cloudflare.com/workers/configuration/secrets/):
+  Lese-Token nur als Secret, nie in `wrangler.toml`.
+
+**Ablauf im Fenster** (`ui/index.html`, `launcher_feedback.go`):
+1. Knopf „Feedback senden“ oben rechts, nur wenn der Worker die Gruppe kennt (signiertes
+   `POST /v1/hello` → 204). Geprüft beim Öffnen des Fensters und bei „Nach Updates suchen“,
+   höchstens alle 10 Minuten, sofort nach einem Codewechsel. Fehler oder fremder Code: kein Knopf.
+2. Formular: Art (Fehler/Wunsch/Sonstiges), Addon (Katalog, „Launcher“, „Allgemein“), Text
+   (8000 Zeichen), Screenshot optional (Datei wählen oder Strg/Cmd+V, PNG/JPEG/WebP/GIF, 5 MB).
+   Anhänge (`POST /api/feedback/preview`, liest nur, sendet nichts), jeder mit Haken und Inhalt:
+   `versions.txt` (Launcher, neuester Release, TOC-Versionen von Questbond, QuestbondData,
+   TankList, TavernHoldem, Interface), `system.txt` (Betriebssystem, Architektur), je WoW-Konto
+   `kontoN-<Addon>.lua` für Questbond, TankList, TavernHoldem und `kontoN-tanklist-debug.txt`.
+3. „Weiter: prüfen“ (`POST /api/feedback/prepare`, sendet nichts) baut den genauen Inhalt und
+   zeigt ihn: Art, Addon, Text nach dem Filter, Launcher/System, Anhänge mit Größe, Bild, Gesamtgröße.
+4. „Senden“ (`POST /api/feedback/send`) ist der einzige Weg zum Worker; er schickt genau den
+   geprüften Inhalt, jeden vorbereiteten höchstens einmal (Doppelklick sendet nicht doppelt,
+   ein Fehler lässt „Senden“ erneut zu).
+5. Bestätigung bleibt stehen, bis man sie schließt: „Danke, angekommen!“ mit Feedback-Nummer
+   `FB-XXXXXX` und „Nummer kopieren“. Das Launcher-Log enthält nur die Nummer, nie den Inhalt.
+
+**Datenschutz** (`feedback.go`):
+- Gelesen werden nur `WTF/Account/<Konto>/SavedVariables/{Questbond,TankList,TavernHoldem}.lua`
+  und die TOC-Dateien unserer Addon-Ordner. Kontoordner und Pfade gehen nicht mit (Konten heißen
+  „Konto 1“, „Konto 2“ in Namensreihenfolge).
+- Die SavedVariables werden geparst und neu geschrieben, nie roh gesendet: Werte von Schlüsseln mit
+  `code`, `token`, `secret`, `passw`, `auth`, `session`, `cookie`, `apikey` oder Endung `key`
+  werden `"[entfernt]"` (ganze Teiltabellen mit), Gruppencodes in jedem Text (Form `GS-…` und der
+  eigene Code in jeder Schreibweise) werden `[Gruppencode entfernt]`, auch im Freitext. Eine
+  unlesbare Datei geht nur als Hinweis mit, ohne Inhalt und ohne Parser-Meldung. Ein Charakter,
+  dessen Name einem Schlüsselmuster gleicht (z. B. „Codex“), verliert dabei seine Daten; das ist
+  gewollt (lieber zu viel entfernt).
+- Charakternamen gehen nur mit, soweit sie in unseren SavedVariables stehen.
+- Der /tl-debug-Ringpuffer (`TankListDB.debugLog`, 400 Einträge) wird als eigene Textdatei
+  geschrieben, älteste Zeile zuerst (ab `next`, dann von vorn); in der Lua-Kopie steht an seiner
+  Stelle ein Verweis.
+
+**Nur unsere Gruppe** (Signatur, gleiche Ableitung in `feedback.go` und
+`Companion/feedback/tools/derive.mjs`, fester Testvektor in beiden Tests):
+- Gruppenkennung = HKDF(Code, Salz `GruppenStand/sync/v1`, `"feedback-id"`)[:16] hex,
+  Schlüssel = HKDF(…, `"feedback"`). Getrennt von den Sync-Schlüsseln (`group-id`, `content`,
+  `char-id`): wer den Feedback-Schlüssel hat, kann keine Quest-Stände lesen.
+- Kopfzeilen `X-QB-Group`, `X-QB-Device` (zufällige Gerätekennung, `device` in der Konfiguration),
+  `X-QB-Time`, `X-QB-Nonce`, `X-QB-Sig` = HMAC-SHA256(Schlüssel,
+  `qbfb1\n<Pfad>\n<Gruppe>\n<Gerät>\n<Zeit>\n<Nonce>\n<SHA-256 des Inhalts>`).
+- Der Worker kennt den Schlüssel nur für Gruppen auf seiner Zulassungsliste (KV `allow:<Gruppe>`),
+  die der Owner mit `tools/allow-group.mjs` füllt; ein selbst erzeugter Code reicht nicht. Der
+  Code selbst steht nie im Repo, in Tests (nur Wegwerf-Codes) oder Logs.
+- Zeitfenster ±5 Minuten, jede Nonce nur einmal (KV, 15 Minuten), Grenzen je Gruppe und Gerät
+  (Anzahl je Tag, Text, Anhänge, Bild). Alles vor der geprüften Signatur bekommt ein leeres 403.
+  Sperren von Gerät oder Gruppe über KV bzw. den Admin-Endpunkt mit Lese-Token, ohne Release.
+  Code-Wechsel nach einem Leck: [Companion/feedback/README.md](../Companion/feedback/README.md).
+
+**Server** `questbond-feedback` (`Companion/feedback`, Muster wie `gruppenstand-sync`): Meldung
+als JSON in KV `f:<Nummer>`, Bild als Bytes in `s:<Nummer>`, ein Jahr TTL. Lesen nur über
+`/v1/admin/…` mit `Authorization: Bearer <READ_TOKEN>` (Worker-Secret, vom Owner gesetzt).
+Keine KI, keine Verarbeitung der Inhalte.
+
+**Tests:** `feedback_test.go` (Testvektor, Filter, Debug-Log-Reihenfolge, nur unsere Dateien, kein
+Kontoname/Pfad/Code, ohne Klick nichts gesendet, kein Doppelversand, kein Knopf für fremde oder
+ungültige Codes, Grenzen, Senden nur aus dem Klick-Handler), `Companion/feedback/test`
+(ohne Code, fremder Code, gefälschte Signatur, Wiederholung, Zeitfenster, übergroß, Ratenlimit,
+Sperren, Code-Wechsel, Lese-Token), `Companion/test_feedback_e2e.sh` (echter Launcher gegen den
+Worker-Code mit Wegwerf-Code: Anhänge, lesbarer Mitschnitt, Bild, kein Code, fremde Gruppe).

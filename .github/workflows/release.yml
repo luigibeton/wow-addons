@@ -45,6 +45,11 @@ jobs:
       - name: Server tests
         working-directory: Companion/server
         run: node --test test/
+      - name: Feedback worker tests
+        working-directory: Companion/feedback
+        run: node --test test/
+      - name: Feedback E2E (real launcher against the worker code, throwaway group code)
+        run: Companion/test_feedback_e2e.sh
       - name: Lua tests (all addons; Tavern Hold'em with its regressions)
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q luajit
