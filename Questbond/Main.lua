@@ -20,7 +20,9 @@ local function newLog() return {entries = {}, next = 1, size = LOG_SIZE} end
 function ns.Trace(text, always)
   if not db or not (ns.debug or always) then return end
   local log = db.debugLog
-  if type(log) ~= "table" or type(log.entries) ~= "table" or type(log.next) ~= "number" then
+  local n = type(log) == "table" and log.next
+  if type(log) ~= "table" or type(log.entries) ~= "table" or type(n) ~= "number"
+    or n ~= math.floor(n) or n < 1 or n > LOG_SIZE then   -- also NaN and fractions (edited file)
     log = newLog(); db.debugLog = log
   end
   log.entries[log.next] = ("%.3f %s"):format(GetTime and GetTime() or 0, text)

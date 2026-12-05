@@ -959,13 +959,17 @@ Worker-Code mit Wegwerf-Code: Anhänge, lesbarer Mitschnitt, Bild, kein Code, fr
      Questdetails zeigen (`QuestsByZone.lua:33–97`, aufgerufen in Zeile 115; die Quest wird in
      allen Kategorien der Zone gesucht). Kennt die Journey die Zone nicht, wird die alte Auswahl
      gelöscht, dann zeigt der Reiter die Zone des Spielers (`QuestsByZoneTab.lua:98–129`).
+     Achtung: `presetZone` schreibt dabei innerhalb des `pcall` direkt in Questies privaten
+     Zustand `lastZoneSelection` (kein öffentlicher Aufruf). Ändert Questie diese Struktur, fängt
+     der `pcall` Fehler ab, eine falsche Vorwahl aber nicht; der Mitschnitt hält die Vorwahl fest.
   3. geht beides nicht (kein Questie, lädt noch, kein Weg) und ist die Quest nicht angenommen:
      Weltkarte auf der Zone des Questgebers, mit Kartenpunkt an seinem Standort (`Q.ShowOnMap`).
      Nur über den Client wie Questie auf Forever: `C_Map.OpenWorldMap(uiMapID)`, nie
      `WorldMapFrame:SetMapID` (Questie `Modules/QuestieCompat.lua:301–320`: das würde die Karte
      für die Sitzung tainten); Kartenpunkt mit `C_Map.CanSetUserWaypointOnMap` und
      `C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(uiMapID, x/100, y/100))`, alle drei
-     in der Forever-API vorhanden ([C_Map](https://wowaddons.gg/forever-api/C_Map)). uiMapID aus
+     in der Forever-API vorhanden ([C_Map](https://wowaddons.gg/forever-api/C_Map)). Erst die Karte,
+     dann der Kartenpunkt: schlägt `OpenWorldMap` fehl („noapi“), wird kein Punkt gesetzt. uiMapID aus
      Questies `ZoneDB:GetUiMapIdByAreaId` (`Database/Zones/zoneDB.lua:142`), sonst die Karte des
      Spielers, wenn er in der Zone steht. Nicht im Kampf. Für angenommene Quests nicht: Questie
      selbst öffnet dafür auf Forever das Questlog über den Client (`Modules/Tracker/TrackerUtils.lua:86–96`).
@@ -973,18 +977,21 @@ Worker-Code mit Wegwerf-Code: Anhänge, lesbarer Mitschnitt, Bild, kein Code, fr
      Weg (mit Versionsnummer), Fehler von Questie (Text), im Kampf.
 - **Startort im Tooltip** (nicht angenommene Quests): „Start: <NPC> in <Zone> (x, y)“ aus
   QuestieDB (`startedBy` → `NpcDB`/`ObjectDB`, erster Fundort in der Hauptzone aus `spawns`,
-  Koordinaten 0–100 wie in Questie, `T.StartText`). Angenommene Quests behalten „Abgabe: …“.
+  Koordinaten 0–100 wie in Questie, nur übernommen, wenn x und y beide in 0–100 liegen,
+  `T.StartText`). Angenommene Quests behalten „Abgabe: …“.
 - **/qb debug [an|aus]** schreibt in `QuestbondDB.debugLog` (Ringpuffer 200, Einträge
-  „<GetTime> <Text>“): beim Einschalten Addon-, Client- und Questie-Version sowie die gefundenen
+  „<GetTime> <Text>“; ist die Schreibposition `next` keine ganze Zahl in 1–200, beginnt ein neues
+  Protokoll): beim Einschalten Addon-, Client- und Questie-Version sowie die gefundenen
   Teile (`loader`, `addon`, `started`, `openSource`, `tabGroup`, QuestieDB). Jeder Klick auf eine
   Quest wird auch ohne Debug festgehalten: Zone, Quest, Ergebnis-Code, gefundene Teile, beim
   Kartenweg Startort, Koordinaten, uiMapID und ob der Kartenpunkt gesetzt wurde.
   Auf die Platte kommt das bei /reload oder Ausloggen; „Feedback senden“ im Launcher nimmt
   `QuestbondDB` ganz mit.
-- **Tests:** `test_sim.lua` +23 (Release-Weg mit Vorwahl von Zone und Quest, schon offen,
+- **Tests:** `test_sim.lua` +30 (Release-Weg mit Vorwahl von Zone und Quest, schon offen,
   unbekannte Zone, `master`-Weg, nicht geladen, lädt noch, kein Weg, Fehler, Kampf, Klick im
-  Fenster, Start-Tooltip mit Koordinaten, Kartenweg mit und ohne Kartenpunkt, angenommene Quest
-  ohne Karte, Kampf, /qb debug an/aus mit Kopfzeile, Ringpuffer).
+  Fenster, Start-Tooltip mit Koordinaten, Kartenweg mit und ohne Kartenpunkt, Karte schlägt fehl ohne
+  stehenden Punkt, angenommene Quest ohne Karte, Kampf, /qb debug an/aus mit Kopfzeile, Ringpuffer,
+  kaputte Schreibposition 0/201/1,5/−3/NaN/Text).
 - **Im Spiel prüfen:** Owner: `/qb debug`, auf eine Quest im Tracker und im Fenster klicken,
   `/qb debug aus`, `/reload`, dann im Launcher „Feedback senden“.
 

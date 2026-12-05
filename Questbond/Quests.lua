@@ -359,7 +359,8 @@ local function place(db, id)
   local x, y
   local at = area and type(spawns) == "table" and spawns[area]
   local first = type(at) == "table" and at[1]
-  if type(first) == "table" and type(first[1]) == "number" and type(first[2]) == "number" and first[1] >= 0 then
+  if type(first) == "table" and type(first[1]) == "number" and type(first[2]) == "number"
+    and first[1] >= 0 and first[1] <= 100 and first[2] >= 0 and first[2] <= 100 then
     x, y = first[1], first[2]
   end
   return (open(name) and name ~= "") and name or nil, area, x, y
@@ -417,6 +418,8 @@ function Q.ShowOnMap(area, x, y)
   if not (C_Map and C_Map.OpenWorldMap) then return false, "noapi" end
   local ui = uiMapOfArea(area)
   if not ui then return false, "nomap" end
+  -- Map first: the pin is set only once the map opened, so a failure leaves no stray pin.
+  if not pcall(C_Map.OpenWorldMap, ui) then return false, "noapi", ui end
   local pin = false
   if x and y and C_Map.SetUserWaypoint and C_Map.CanSetUserWaypointOnMap
     and UiMapPoint and UiMapPoint.CreateFromCoordinates then
@@ -426,8 +429,6 @@ function Q.ShowOnMap(area, x, y)
     end)
     pin = ok and open(res) and res == true
   end
-  local ok = pcall(C_Map.OpenWorldMap, ui)
-  if not ok then return false, "noapi", ui end
   return true, pin and "map+pin" or "map", ui
 end
 

@@ -788,13 +788,20 @@ local _, oq = fakeQuestie(FA, "old")
 oq.private = {}
 FA.env.QuestieLoader._modules.ZoneDB = {GetUiMapIdByAreaId = function(_, a) return a == EL and MAP_EL or nil end}
 clickRow(FA, 704)
-check("start: no way into Questie -> world map with pin at the starter", table.concat(mapCalls, ",") == "pin:" .. MAP_EL .. ":0.50:0.50,open:" .. MAP_EL
+check("start: no way into Questie -> world map with pin at the starter", table.concat(mapCalls, ",") == "open:" .. MAP_EL .. ",pin:" .. MAP_EL .. ":0.50:0.50"
   and lastPrint(FA):find("world map opened at the start: Starter Stan in Elwynn Forest (50.0, 50.0)", 1, true) ~= nil)
 check("start: map click recorded", logText(FA):find("start map quest=704 area=" .. EL .. " x=50 y=50 -> map+pin ui=" .. MAP_EL, 1, true) ~= nil)
 mapCalls = {}
 FA.env.C_Map.CanSetUserWaypointOnMap = function() return false end
 clickRow(FA, 704)
 check("start: pin not allowed there -> map only", table.concat(mapCalls, ",") == "open:" .. MAP_EL)
+mapCalls = {}
+FA.env.C_Map.CanSetUserWaypointOnMap = function(ui) return ui == MAP_EL end
+local openMap = FA.env.C_Map.OpenWorldMap
+FA.env.C_Map.OpenWorldMap = function() error("no map") end
+clickRow(FA, 704)
+check("start: map fails -> no pin left behind", #mapCalls == 0 and logText(FA):find("-> noapi ui=" .. MAP_EL, 1, true) ~= nil)
+FA.env.C_Map.OpenWorldMap = openMap
 mapCalls = {}
 clickRow(FA, 702)
 check("start: quest in my log -> no map, message", #mapCalls == 0 and lastPrint(FA):find("(12.18.0)", 1, true) ~= nil)
@@ -816,6 +823,14 @@ for _ = 1, 250 do FA.ns.Trace("x", true) end
 local nlog = 0
 for _ in pairs(FA.ns.db.debugLog.entries) do nlog = nlog + 1 end
 check("debug log is a ring buffer of 200", nlog == 200)
+-- a broken write position (edited or damaged SavedVariables) starts a fresh log
+for _, bad in ipairs({0, 201, 1.5, -3, 0 / 0, "7"}) do
+  FA.ns.db.debugLog.next = bad
+  FA.ns.Trace("after " .. tostring(bad), true)
+  local lg = FA.ns.db.debugLog
+  check("debug log: bad next " .. tostring(bad) .. " -> reset", lg.next == 2 and lg.entries[1]:find("after " .. tostring(bad), 1, true)
+    and lg.entries[2] == nil)
+end
 
 -- without Questie: a hint, no error
 check("tracker without Questie", A.ns.Tracker.Last().status == "NEED_QUESTIE")
