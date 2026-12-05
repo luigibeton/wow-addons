@@ -104,13 +104,18 @@ def main():
     browser, url = sys.argv[1], sys.argv[2]
     shots = sys.argv[3] if len(sys.argv) > 3 else ""
     W, H = 940, 760  # the launcher window's start size (window_windows.go)
-    prof = tempfile.mkdtemp(prefix="ui-check-")
+    # An own, empty browser profile: a fresh temp folder, or UI_CHECK_PROFILE (kept afterwards).
+    prof = os.environ.get("UI_CHECK_PROFILE") or tempfile.mkdtemp(prefix="ui-check-")
+    os.makedirs(prof, exist_ok=True)
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
     s.close()
     proc = subprocess.Popen([browser, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={prof}",
                              "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--lang=de-DE",
+                             # no extensions: a browser with a bundled one (Helium) reloaded the
+                             # tab about 2 s after the first load and lost the clicks
+                             "--disable-extensions", "--disable-component-extensions-with-background-pages",
                              f"--window-size={W},{H}", "about:blank"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     fail = 0
@@ -196,8 +201,13 @@ def main():
 
         if not wait("!document.getElementById('feedback').hidden", "Knopf 'Feedback senden'"):
             return 1
+        js("window.__errors = []; addEventListener('error', e => __errors.push(String(e.message))); "
+           "addEventListener('unhandledrejection', e => __errors.push(String(e.reason))); true")
         click("#feedback")
         if not wait("document.querySelector('#fbAtts button[data-show]') !== null", "Anhangsliste"):
+            print("     Zustand: " + str(js("""JSON.stringify({fb: document.getElementById('fb').hidden,
+                err: document.getElementById('fbErr1').textContent, atts: document.getElementById('fbAtts').innerHTML.slice(0, 200),
+                knopf: document.getElementById("feedback").outerHTML, fehler: window.__errors, t0: performance.timeOrigin, nav: performance.getEntriesByType("navigation").map(n => n.type), url: location.href})""")))
             return 1
         titles = js("[...document.querySelectorAll('#fbAtts .att')].map(a => a.querySelector('label span').textContent)")
         idx = next((i for i, t in enumerate(titles) if "SavedVariables Questbond" in t), -1)
@@ -246,6 +256,8 @@ def main():
         wait("document.querySelector('#fbAtts button[data-show]') !== null", "Anhangsliste (drittes Öffnen)")
         click("#fbCancel")
         (ok if js("document.getElementById('fb').hidden") and js(CENTER) == "Seite" else bad)("'Abbrechen' schließt")
+
+        form_check(c, js, wait, click, ok, bad, shot, W)
         return fail
     finally:
         proc.terminate()
@@ -253,7 +265,80 @@ def main():
             proc.wait(10)
         except subprocess.TimeoutExpired:
             proc.kill()
-        shutil.rmtree(prof, ignore_errors=True)
+        if not os.environ.get("UI_CHECK_PROFILE"):
+            shutil.rmtree(prof, ignore_errors=True)
+
+
+def form_check(c, js, wait, click, ok, bad, shot, W):
+    """Launcher 0.8.16: three short fields instead of one free text, labels by kind, an empty form
+    is refused, the review shows the fields. With UI_CHECK_QUESTION=<FB number> the follow-up
+    question about it is answered by clicks and sent (the dot, the question text, the link)."""
+    question = os.environ.get("UI_CHECK_QUESTION", "")
+
+    def typ(sel, text):
+        click(sel)
+        c.call("Input.insertText", text=text)
+
+    def labels():
+        return js("[1,2,3].map(i => document.getElementById('fbL' + i).textContent)")
+
+    if question:
+        if wait("!document.getElementById('feedbackDot').hidden", "Punkt am Knopf (offene Rückfrage)", 10):
+            ok("Punkt am Knopf 'Feedback senden': Rückfrage offen")
+    click("#feedback")
+    wait("document.querySelector('#fbAtts button[data-show]') !== null", "Formular")
+    (ok if js("!document.getElementById('fbText')") else bad)("kein einzelnes Freitextfeld mehr")
+    def tx(k):  # the page's own text table, so the check holds in both languages
+        return js(f"T[lang][{json.dumps(k)}]")
+    ok(f"Sprache des Fensters: {js('lang')}")
+    got = labels()
+    (ok if got == tx("f_bug") and (js("lang") != "de" or got[0] == "Was hast du gemacht?") else bad)(f"Fehler: drei Fragen {got}")
+    geo = js("""[1,2,3].map(i => { const e = document.getElementById('fbF' + i), r = e.getBoundingClientRect();
+        return [Math.round(r.height), Math.round(r.width), e.maxLength, e.placeholder.length > 0]; })""")
+    (ok if all(h <= 70 and w >= 300 and m == 1000 and p for h, w, m, p in geo) else bad)(
+        f"Felder kurz (Höhe, Breite, maxlength, Beispiel): {geo}")
+    w = js("[document.getElementById('fbForm').scrollWidth, document.getElementById('fbForm').clientWidth]")
+    (ok if w[0] <= w[1] + 1 else bad)(f"Formular ohne Überbreite ({w[0]} von {w[1]} px)")
+    click(".kinds label:has(input[value=wish])")
+    got = labels()
+    (ok if got == tx("f_wish") and (js("lang") != "de" or got == ["Was willst du tun?", "Was soll passieren?", "Wozu?"]) else bad)(f"Wunsch: drei Fragen {got}")
+    click(".kinds label:has(input[value=bug])")
+    (ok if labels() == tx("f_bug") else bad)("zurück auf Fehler: Fragen wieder für Fehler")
+    click("#fbNext")
+    err = js("document.getElementById('fbErr1').textContent")
+    (ok if err == tx("fbNeedField") and not js("document.getElementById('fbForm').hidden") else bad)(f"leeres Formular abgewiesen: {err!r}")
+
+    if question:
+        qtext = js("document.getElementById('fbQuestions').textContent")
+        (ok if question in qtext and js("t('q_jedes_mal')") in qtext else bad)(f"Rückfrage mit fester Frage und Nummer: {qtext.strip()[:120]!r}")
+        click("#fbQuestions button[data-answer]")
+        atext = js("document.getElementById('fbQuestions').textContent")
+        (ok if tx("fbAnswering") in atext and question in atext else bad)("Antwortmodus zeigt Nummer und Frage")
+    typ("#fbF1", "Nochmal in die Todesminen")
+    typ("#fbF2", "Kobolde in der Liste")
+    typ("#fbF3", "Ja, jedes Mal im Dungeon")
+    shot("feedback-formular.png")
+    click("#fbNext")
+    if not wait("!document.getElementById('fbReview').hidden", "Prüfschritt", 10):
+        return
+    summary = js("document.getElementById('fbSummary').innerText")
+    f = tx("f_bug")
+    want = [f[0], "Nochmal in die Todesminen", f[1], "Kobolde in der Liste",
+            f[2], "Ja, jedes Mal im Dungeon"] + ([tx("fbAnswerLabel"), question, js("t('q_jedes_mal')")] if question else [])
+    missing = [x for x in want if x not in summary]
+    (ok if not missing else bad)(f"Prüfschritt zeigt die drei Felder{' und die Rückfrage' if question else ''} {missing or ''}")
+    shot("feedback-pruefen.png")
+    if not question:
+        click("#fbBack")
+        click("#fbCancel")
+        return
+    click("#fbSend")
+    if wait("!document.getElementById('fbDone').hidden", "Bestätigung nach 'Senden'", 20):
+        num = js("document.getElementById('fbNum').textContent")
+        (ok if num.startswith("FB-") and num != question else bad)(f"Antwort gesendet: {num}")
+    click("#fbClose")
+    if wait("document.getElementById('feedbackDot').hidden", "Punkt verschwindet nach der Antwort", 10):
+        ok("Punkt am Knopf weg, Rückfrage beantwortet")
 
 
 if __name__ == "__main__":

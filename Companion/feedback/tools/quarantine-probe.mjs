@@ -48,9 +48,13 @@ async function setup() {
   return 0;
 }
 
-async function sendReport(code, text) {
+// sendReport: a probe as the launcher sends it: one free text (v1, up to 0.8.15) or the three
+// fields of the 0.8.16 form (v2).
+async function sendReport(code, p) {
   const { group, key } = await deriveFeedback(code);
-  const raw = JSON.stringify({ v: 1, kind: "other", addon: "Launcher", text, launcher: "probe", os: "probe" });
+  const raw = JSON.stringify(p.felder
+    ? { v: 2, kind: "bug", addon: "TankList", felder: p.felder, launcher: "probe", os: "probe" }
+    : { v: 1, kind: "other", addon: "Launcher", text: p.text, launcher: "probe", os: "probe" });
   const device = randomBytes(16).toString("hex"), nonce = randomBytes(16).toString("hex");
   const time = String(Math.floor(Date.now() / 1000));
   const sig = await sign(key, canonical("/v1/feedback", group, device, time, nonce, createHash("sha256").update(raw).digest("hex")));
@@ -73,7 +77,7 @@ async function probe() {
   let fail = 0;
   for (const p of PROBES) {
     try {
-      const id = await sendReport(code, p.text);
+      const id = await sendReport(code, p);
       const problems = [];
       if (await status("/v1/admin/feedback/" + id, token) !== 403) problems.push("Rohabruf mit READ_TOKEN nicht 403");
       if (await status(`/v1/admin/feedback/${id}/shot`, token) !== 403) problems.push("Bildabruf mit READ_TOKEN nicht 403");

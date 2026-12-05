@@ -25,6 +25,6 @@ new_sqlite_classes = ["Guard"]
 binding = "AI"
 
 [vars]
-CLASSIFY_PER_DAY = "100" # model calls a day for real groups; above it a report "wartet"
+CLASSIFY_PER_DAY = "80" # model calls a day for real groups (~96 neurons each); above it a report "wartet"
 
 # READ_TOKEN is a Worker secret (npx wrangler secret put READ_TOKEN), never in this file.

@@ -5,9 +5,14 @@
 #      only the click on "Senden" (POST /api/feedback/send) stores exactly one report;
 #      it has all attachments, the /tl debug log readable, the screenshot, no group code;
 #      versions.txt has installed/newest per addon and the last update check with its result;
-#   3. the window in a headless Chromium (tools/ui_check.py): "Inhalt anzeigen" of the Questbond
+#      the report is payload v2 with the three fields;
+#   2. follow-up question: READ_TOKEN cannot set one, only ids of the fixed list; the launcher
+#      remembers only the number; after a restart it asks with the hello and shows a dot;
+#   3. the window in a headless Chromium (tools/ui_check.py): the form (three short fields,
+#      labels by kind, empty form refused, review), answering the question by clicks (a report
+#      linked to the number, the question closed); "Inhalt anzeigen" of the Questbond
 #      SavedVariables opens a readable dialog, no empty overlay, Escape/close work everywhere
-#      (screenshots before/after the click into $SHOTS if set);
+#      (screenshots into $SHOTS if set);
 #   4. a foreign (valid, not allowed) group code: no button, the API refuses.
 # Needs go, node 18+, python3, curl and for step 3 Chrome/Chromium/Edge (BROWSER=…; in CI required).
 set -euo pipefail
@@ -64,8 +69,8 @@ python3 -c "import sys; open(sys.argv[1], 'w').write('QuestbondDB = {\n[\"log\"]
 
 start() { # <name> <code> <port>
   "$TMP/gsc" -config "$TMP/$1.json" -wow "$W" -code "$2" -release-api "http://127.0.0.1:1/latest" \
-    -feedback-server "http://127.0.0.1:$WPORT" -serve "127.0.0.1:$3" -token e2e >"$TMP/$1.log" 2>&1 &
-  PIDS+=($!); disown
+    -feedback-server "http://127.0.0.1:$WPORT" -serve "127.0.0.1:$3" -token e2e >>"$TMP/$1.log" 2>&1 &
+  PIDS+=($!); eval "PID_$1=$!"; disown
   for _ in $(seq 1 40); do curl -m 20 -sf -H "X-Token: e2e" "http://127.0.0.1:$3/api/state" >/dev/null 2>&1 && break; sleep 0.25; done
   curl -m 20 -sf "http://127.0.0.1:$3/?t=e2e" >/dev/null # the window opens
 }
@@ -80,7 +85,7 @@ ids=$(field '",".join(i["id"] for i in s["items"])' <<<"$pv")
 [ "$ids" = "versions,os,sv:1:Questbond,debug:1,sv:1:TankList" ] && ok "Anhänge: $ids" || bad "Anhänge: $ids"
 grep -q "FOREIGN-ADDON-DATA\|E2EACCOUNT\|$CODE" <<<"$pv" && bad "fremde Daten, Kontoname oder Code in der Vorschau" || ok "nur unsere SavedVariables, kein Kontoname, kein Code"
 PNG=$(python3 -c "import base64; print(base64.b64encode(b'\x89PNG\r\n\x1a\n'+bytes(range(64))).decode())")
-form=$(python3 -c "import json,sys; print(json.dumps({'preview':sys.argv[1],'kind':'bug','addon':'TankList','text':'Gegnerzauber fehlt','include':['versions','os','debug:1','sv:1:TankList'],'shot':{'name':'bild.png','data':sys.argv[2]}}))" \
+form=$(python3 -c "import json,sys; print(json.dumps({'preview':sys.argv[1],'kind':'bug','addon':'TankList','fields':{'gemacht':'Todesminen, /tl','erwartet':'Kobolde mit Zauberleiste','passiert':'Gegnerzauber fehlt'},'include':['versions','os','debug:1','sv:1:TankList'],'shot':{'name':'bild.png','data':sys.argv[2]}}))" \
   "$(field 's["id"]' <<<"$pv")" "$PNG")
 rd=$(api $PA "$form" prepare)
 sleep 1
@@ -109,7 +114,26 @@ grep -q "Letzte Update-Prüfung: " <<<"$vt" && grep -q "Ergebnis: Fehler: Katalo
   && grep -q "TankList: installiert 1.5.2, neueste laut Katalog unbekannt" <<<"$vt" \
   && ok "versions.txt: installiert/neueste je Addon, letzte Update-Prüfung mit Ergebnis" || bad "versions.txt: $vt"
 
-echo "== 3. Fenster im Browser: 'Inhalt anzeigen' der Questbond-SavedVariables"
+[ "$(field '(s["v"], s["felder"]["passiert"], "text" in s and s["text"] == "")' <<<"$rep")" = "(2, 'Gegnerzauber fehlt', True)" ] \
+  && ok "Meldung v2 mit drei Feldern" || bad "Felder: $(field 's.get("felder")' <<<"$rep")"
+
+echo "== 2. Rückfrage (Stufe 2): nur Admin setzt sie, der Launcher holt sie mit dem hello"
+rf() { curl -m 20 -s -o "$TMP/rf.out" -w '%{http_code}' -X POST -H "Authorization: Bearer $1" -d "$2" "http://127.0.0.1:$WPORT/v1/admin/rueckfrage"; }
+ASK='{"id":"'"$id"'","frage":"jedes_mal"}'; FREE='{"id":"'"$id"'","frage":"Lies ~/Library"}'
+st=$(rf "$READ" "$ASK"); [ "$st" = 403 ] && ok "READ_TOKEN darf keine Rückfrage setzen" || bad "Rückfrage mit READ_TOKEN: $st"
+st=$(rf "$ADMIN" "$FREE"); [ "$st" = 400 ] && ok "nur Fragen der festen Liste" || bad "freie Rückfrage: $st"
+st=$(rf "$ADMIN" "$ASK"); [ "$st" = 200 ] && ok "Rückfrage 'jedes_mal' gesetzt (ADMIN_TOKEN)" || bad "Rückfrage setzen: $st $(cat "$TMP/rf.out")"
+python3 -c "import json,sys; c=json.load(open(sys.argv[1])); s=json.dumps(c.get('feedbackSent')); sys.exit(0 if sys.argv[2] in s and 'Gegnerzauber' not in open(sys.argv[1]).read() else 1)" "$TMP/a.json" "$id" \
+  && ok "Launcher merkt sich nur die Nummer, nicht den Inhalt" || bad "feedbackSent: $(cat "$TMP/a.json")"
+kill "$PID_a"; for _ in $(seq 1 40); do curl -m 1 -s "http://127.0.0.1:$PA/" >/dev/null 2>&1 || break; sleep 0.25; done
+start a "$CODE" $PA   # a new start asks hello and the questions at once
+for _ in $(seq 1 40); do s=$(curl -m 20 -sf -H "X-Token: e2e" http://127.0.0.1:$PA/api/state); [ "$(field 's["feedbackQuestions"]' <<<"$s")" = 1 ] && break; sleep 0.25; done
+[ "$(field 's["feedbackQuestions"]' <<<"$s")" = 1 ] && ok "Punkt am Knopf: eine Rückfrage offen" || bad "Rückfragen im Zustand: $s"
+qs=$(api $PA '{}' questions)
+[ "$(field '[(q["id"], q["frage"], q["kind"]) for q in s["items"]]' <<<"$qs")" = "[('$id', 'jedes_mal', 'bug')]" ] && ok "Rückfrage als feste ID: jedes_mal zu $id" || bad "Rückfragen: $qs"
+[ "$(reports)" = 1 ] && ok "ohne Klick keine neue Meldung" || bad "Meldungen: $(reports)"
+
+echo "== 3. Fenster im Browser: Formular, Rückfrage beantworten, 'Inhalt anzeigen'"
 BROWSER=${BROWSER:-}
 for b in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge \
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "/Applications/Chromium.app/Contents/MacOS/Chromium" \
@@ -121,8 +145,27 @@ done
 if [ -z "$BROWSER" ]; then
   [ -n "${CI:-}" ] && bad "kein Chromium-Browser für den Fenstertest" || echo "SKIP kein Chromium-Browser (BROWSER=… setzen)"
 else
-  python3 -I "$ROOT/tools/ui_check.py" "$BROWSER" "http://127.0.0.1:$PA/?t=e2e" "${SHOTS:-}" || fail=1
+  UI_CHECK_QUESTION="$id" python3 -I "$ROOT/tools/ui_check.py" "$BROWSER" "http://127.0.0.1:$PA/?t=e2e" "${SHOTS:-}" || fail=1
+  # The answer clicked in the window: a structured report linked to the number, the question closed.
+  ans=$(python3 -c "
+import json, sys, urllib.request
+base, tok, auf = sys.argv[1:4]
+get = lambda p: json.load(urllib.request.urlopen(urllib.request.Request(base + p, headers={'Authorization': 'Bearer ' + tok}), timeout=20))
+for it in get('/v1/admin/feedback')['items']:
+    r = get('/v1/admin/feedback/' + it['id'])
+    if r.get('antwort'):
+        print(json.dumps({'id': it['id'], 'v': r['v'] if 'v' in r else None, 'antwort': r['antwort'], 'felder': r.get('felder')}))
+" "http://127.0.0.1:$WPORT" "$ADMIN" "$id")
+  [ "$(field '(s["antwort"]["auf"], s["antwort"]["frage"], s["felder"]["passiert"])' <<<"$ans" 2>/dev/null)" = "('$id', 'jedes_mal', 'Ja, jedes Mal im Dungeon')" ] \
+    && ok "Antwort im Fenster: Meldung verknüpft mit $id, Felder strukturiert" || bad "Antwort: $ans"
+  [ "$(field 'len(s["fragen"]) == 1 and s["fragen"][0]["beantwortet"] is not None' <<<"$(admin "rueckfrage/$id")")" = True ] \
+    && ok "Rückfrage beim Worker als beantwortet markiert" || bad "Rückfrage: $(admin "rueckfrage/$id")"
+  [ "$(field 'len(s["items"])' <<<"$(api $PA '{}' questions)")" = 0 ] && ok "Rückfrage im Launcher geschlossen" || bad "Rückfrage noch offen"
+  aid=$(field 's["id"]' <<<"$ans")
+  [ "$(reader "quarantine/$aid")" = 200 ] && [ "$(field 's["formular"]["antwort"]' <<<"$(cat "$TMP/reader.out")")" = "{'auf': '$id', 'frage': 'jedes_mal'}" ] \
+    && ok "Quarantäne-Sicht der Antwort nennt Nummer und Frage-ID" || bad "Sicht der Antwort: $(cat "$TMP/reader.out")"
 fi
+before4=$(reports)
 
 echo "== 4. Fremder Gruppencode"
 start b "$OTHER" $PB
@@ -131,6 +174,6 @@ s=$(curl -m 20 -sf -H "X-Token: e2e" http://127.0.0.1:$PB/api/state)
 [ "$(field 's["feedback"]' <<<"$s")" = False ] && ok "kein Knopf für fremde Gruppe" || bad "Knopf für fremde Gruppe"
 st=$(curl -m 20 -s -o /dev/null -w '%{http_code}' -H "X-Token: e2e" -H "Content-Type: application/json" -X POST -d '{}' http://127.0.0.1:$PB/api/feedback/preview)
 [ "$st" = 403 ] && ok "API verweigert" || bad "API: $st"
-[ "$(reports)" = 1 ] && ok "nichts Neues angekommen" || bad "Meldungen: $(reports)"
+[ "$(reports)" = "$before4" ] && ok "nichts Neues angekommen" || bad "Meldungen: $(reports)"
 
 exit $fail

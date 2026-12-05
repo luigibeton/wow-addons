@@ -87,8 +87,25 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
 .dialog textarea, .dialog select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
   border-radius: 8px; padding: 8px 10px; width: 100%; }
 .dialog textarea { min-height: 120px; resize: vertical; }
-.kinds { display: flex; gap: 16px; flex-wrap: wrap; }
-.kinds label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+/* The three short fields (0.8.16): two lines each, grow by hand if needed. */
+.dialog textarea.short { min-height: 0; height: 3.4em; line-height: 1.4; }
+.dialog .field .k { display: flex; justify-content: space-between; gap: 8px; }
+.dialog .field .k .n { font-weight: 400; font-variant-numeric: tabular-nums; }
+.kinds { display: inline-flex; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; width: max-content; max-width: 100%; }
+.kinds label { display: flex; gap: 6px; align-items: center; cursor: pointer; padding: 5px 14px; }
+.kinds label + label { border-left: 1px solid var(--line); }
+.kinds input { position: absolute; opacity: 0; pointer-events: none; }
+.kinds label:has(input:checked) { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.kinds label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -3px; }
+.formrow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: end; }
+@media (max-width: 620px) { .formrow { grid-template-columns: minmax(0, 1fr); } }
+/* Follow-up questions: fixed texts of the launcher, chosen by id. */
+.qs { display: grid; gap: 6px; }
+.q { border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
+.q .t { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.q .num { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; color: var(--muted); }
+.q.answer { background: var(--chip); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-left: 7px; vertical-align: 1px; }
 .att { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; gap: 8px 12px;
   align-items: center; flex-wrap: wrap; }
 .att label { display: flex; gap: 8px; align-items: center; cursor: pointer; flex: 1 1 260px; min-width: 0; }
@@ -118,7 +135,7 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
     <div class="sub" id="sub"></div>
   </div>
   <div class="spacer"></div>
-  <button id="feedback" hidden></button>
+  <button id="feedback" hidden><span id="feedbackLabel"></span><span class="dot" id="feedbackDot" aria-hidden="true" hidden></span></button>
   <button id="check"></button>
   <button class="primary" id="updateAll"></button>
 </header>
@@ -162,15 +179,21 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
 <div class="overlay" id="fb" hidden>
   <div class="dialog" id="fbForm">
     <h2 data-t="fbTitle"></h2>
-    <div class="field"><span class="k" data-t="fbKind"></span>
-      <div class="kinds">
-        <label><input type="radio" name="fbKind" value="bug" checked><span data-t="fbBug"></span></label>
-        <label><input type="radio" name="fbKind" value="wish"><span data-t="fbWish"></span></label>
-        <label><input type="radio" name="fbKind" value="other"><span data-t="fbOther"></span></label>
+    <div class="qs" id="fbQuestions" hidden></div>
+    <div class="formrow">
+      <div class="field"><span class="k" data-t="fbKind"></span>
+        <div class="kinds" role="radiogroup">
+          <label><input type="radio" name="fbKind" value="bug" checked><span data-t="fbBug"></span></label>
+          <label><input type="radio" name="fbKind" value="wish"><span data-t="fbWish"></span></label>
+          <label><input type="radio" name="fbKind" value="other"><span data-t="fbOther"></span></label>
+        </div>
       </div>
+      <label class="field"><span class="k" data-t="fbAddon"></span><select id="fbAddon"></select></label>
     </div>
-    <label class="field"><span class="k" data-t="fbAddon"></span><select id="fbAddon"></select></label>
-    <label class="field"><span class="k" data-t="fbText"></span><textarea id="fbText" maxlength="8000"></textarea></label>
+    <!-- Three short fields (0.8.16); the labels follow the kind (fbLabels). -->
+    <label class="field"><span class="k"><span id="fbL1"></span><span class="n muted" id="fbN1"></span></span><textarea class="short" id="fbF1" data-f="gemacht" rows="2" maxlength="1000"></textarea></label>
+    <label class="field"><span class="k"><span id="fbL2"></span><span class="n muted" id="fbN2"></span></span><textarea class="short" id="fbF2" data-f="erwartet" rows="2" maxlength="1000"></textarea></label>
+    <label class="field"><span class="k"><span id="fbL3"></span><span class="n muted" id="fbN3"></span></span><textarea class="short" id="fbF3" data-f="passiert" rows="2" maxlength="1000"></textarea></label>
     <div class="field"><span class="k" data-t="fbShot"></span>
       <div class="shot"><button id="fbPick"></button><input type="file" id="fbFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
         <img id="fbImg" hidden alt=""><span id="fbShotName" class="muted"></span><button id="fbShotDel" hidden></button></div>
@@ -234,14 +257,26 @@ const T = {
     takeover: "Questbond ersetzt {0}",
     takeoverWhy: "Du hattest {0}, den Vorgänger von Questbond. Deshalb hat der Launcher Questbond automatisch installiert und entfernt {0}. Das ist der einzige Fall, in dem er ein Addon von selbst installiert.",
     feedback: "Feedback senden", fbTitle: "Feedback senden", fbKind: "Art", fbBug: "Fehler", fbWish: "Wunsch", fbOther: "Sonstiges",
-    fbAddon: "Betrifft", fbLauncher: "Launcher", fbGeneral: "Allgemein", fbText: "Was ist passiert? Was hast du erwartet?",
+    fbAddon: "Betrifft", fbLauncher: "Launcher", fbGeneral: "Allgemein",
+    f_bug: ["Was hast du gemacht?", "Was hast du erwartet?", "Was ist passiert?"],
+    p_bug: ["z. B. In die Todesminen, /tl eingetippt, Kobolde gepullt", "z. B. Die Kobolde stehen mit Zauberleiste in der Liste", "z. B. Liste bleibt leer, jedes Mal"],
+    f_wish: ["Was willst du tun?", "Was soll passieren?", "Wozu?"],
+    p_wish: ["z. B. Viele Gegner gleichzeitig tanken", "z. B. Wer den Heiler angreift, steht oben und blinkt", "z. B. Damit ich schneller spotte"],
+    fbQTitle: "Rückfrage zu deiner Meldung", fbAnswer: "Antworten", fbAnswering: "Deine Antwort auf", fbAnswerCancel: "Keine Antwort",
+    fbAnswerLabel: "Antwort auf", fbDot: "Rückfrage offen",
+    q_funktion_genau: "Was genau soll die Funktion tun?",
+    q_jedes_mal: "Tritt es jedes Mal auf?",
+    q_tl_debug: "Bitte /tl debug einschalten, nochmal spielen und dann mit dem Anhang „TankList /tl debug-Mitschnitt“ antworten.",
+    q_screenshot: "Screenshot fehlt: bitte ein Bild anhängen.",
+    q_geloest: "Gelöst in Version {0}. Bitte aktualisieren; falls es noch auftritt, antworte hier.",
+    fbNeedField: "Bitte fülle mindestens ein Feld aus.",
     fbShot: "Screenshot (optional)", fbPick: "Bild wählen …", fbShotDel: "Entfernen",
     fbPaste: "Oder ein Bild mit Strg+V (Mac: Cmd+V) einfügen. Der Launcher macht selbst keine Bildschirmfotos.",
     fbAtt: "Anhänge", fbAttWhy: "Diese Dateien helfen beim Finden des Fehlers. Haken weg = wird nicht gesendet. Gruppencodes, Schlüssel und Tokens sind schon herausgefiltert.",
     fbShow: "Inhalt anzeigen", fbCancel: "Abbrechen", fbNext: "Weiter: prüfen",
     fbReviewTitle: "Das wird gesendet", fbReviewWhy: "Erst mit „Senden“ geht die Meldung an den Feedback-Server von Questbond. Ohne Klick wird nichts gesendet.",
     fbBack: "Zurück", fbSend: "Senden", fbSending: "Sende …", fbNone: "keine",
-    fbTextLabel: "Text", fbSystem: "Launcher / System", fbShotLabel: "Screenshot", fbTotal: "Gesamt",
+    fbSystem: "Launcher / System", fbShotLabel: "Screenshot", fbTotal: "Gesamt",
     fbCodeCut: "{0}× Gruppencode aus deinem Text entfernt",
     fbDoneTitle: "Danke, angekommen!", fbDoneText: "Deine Feedback-Nummer:", fbDoneHint: "Nenn die Nummer, wenn du später darüber schreibst.",
     fbCopy: "Nummer kopieren", fbClose: "Schließen", fbTooBig: "Bild zu groß (höchstens 5 MB).", fbNoImage: "Nur PNG, JPEG, WebP oder GIF."
@@ -269,14 +304,26 @@ const T = {
     takeover: "Questbond replaces {0}",
     takeoverWhy: "You had {0}, the predecessor of Questbond. So the launcher installed Questbond automatically and removes {0}. This is the only case in which it installs an addon by itself.",
     feedback: "Send feedback", fbTitle: "Send feedback", fbKind: "Kind", fbBug: "Bug", fbWish: "Wish", fbOther: "Other",
-    fbAddon: "About", fbLauncher: "Launcher", fbGeneral: "General", fbText: "What happened? What did you expect?",
+    fbAddon: "About", fbLauncher: "Launcher", fbGeneral: "General",
+    f_bug: ["What did you do?", "What did you expect?", "What happened?"],
+    p_bug: ["e.g. Entered the Deadmines, typed /tl, pulled kobolds", "e.g. The kobolds show up with a cast bar", "e.g. The list stays empty, every time"],
+    f_wish: ["What do you want to do?", "What should happen?", "What for?"],
+    p_wish: ["e.g. Tank many enemies at once", "e.g. Whoever attacks the healer is on top and flashes", "e.g. So I can taunt faster"],
+    fbQTitle: "Follow-up question about your report", fbAnswer: "Answer", fbAnswering: "Your answer to", fbAnswerCancel: "No answer",
+    fbAnswerLabel: "Answer to", fbDot: "Open question",
+    q_funktion_genau: "What exactly should the feature do?",
+    q_jedes_mal: "Does it happen every time?",
+    q_tl_debug: "Please turn on /tl debug, play again and answer with the attachment “TankList /tl debug-Mitschnitt”.",
+    q_screenshot: "Screenshot missing: please attach an image.",
+    q_geloest: "Solved in version {0}. Please update; if it still happens, answer here.",
+    fbNeedField: "Please fill in at least one field.",
     fbShot: "Screenshot (optional)", fbPick: "Choose image …", fbShotDel: "Remove",
     fbPaste: "Or paste an image with Ctrl+V (Mac: Cmd+V). The launcher never takes screenshots by itself.",
     fbAtt: "Attachments", fbAttWhy: "These files help to find the bug. Untick = not sent. Group codes, keys and tokens are already filtered out.",
     fbShow: "Show content", fbCancel: "Cancel", fbNext: "Next: review",
     fbReviewTitle: "This will be sent", fbReviewWhy: "Only “Send” sends the report to Questbond's feedback server. Without a click nothing is sent.",
     fbBack: "Back", fbSend: "Send", fbSending: "Sending …", fbNone: "none",
-    fbTextLabel: "Text", fbSystem: "Launcher / system", fbShotLabel: "Screenshot", fbTotal: "Total",
+    fbSystem: "Launcher / system", fbShotLabel: "Screenshot", fbTotal: "Total",
     fbCodeCut: "{0}× group code removed from your text",
     fbDoneTitle: "Thanks, it arrived!", fbDoneText: "Your feedback number:", fbDoneHint: "Mention the number when you write about it later.",
     fbCopy: "Copy number", fbClose: "Close", fbTooBig: "Image too large (at most 5 MB).", fbNoImage: "Only PNG, JPEG, WebP or GIF."
@@ -291,7 +338,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 
 document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
 for (const id of ["check", "updateAll", "pickWoW", "copyCode", "changeCode", "syncNow", "openLog", "installQB",
-  "feedback", "fbPick", "fbShotDel", "fbCancel", "fbNext", "fbBack", "fbSend", "fbCopy", "fbClose"]) $(id).textContent = t(id);
+  "fbPick", "fbShotDel", "fbCancel", "fbNext", "fbBack", "fbSend", "fbCopy", "fbClose"]) $(id).textContent = t(id);
+$("feedbackLabel").textContent = t("feedback");
 $("fbViewClose").textContent = t("fbClose");
 
 function when(ts) {
@@ -369,6 +417,11 @@ function render(s) {
   for (const btn of document.querySelectorAll("button[data-op]")) btn.disabled = busy || !s.wowOk;
 
   $("feedback").hidden = !s.feedback;
+  // A dot shows an open follow-up question; answering is only by click.
+  const dot = s.feedback && s.feedbackQuestions > 0;
+  // Only shown or hidden, never rebuilt: a click at that moment must not get lost.
+  $("feedbackDot").hidden = !dot;
+  $("feedback").title = dot ? t("fbDot") : "";
   lastState = s;
   const qbCat = s.addons.some(a => a.name === "Questbond");
   $("noQB").hidden = s.questbond;
@@ -422,13 +475,54 @@ function fbSetShot(file) {
   };
   rd.readAsDataURL(file);
 }
+// The three fields: same keys for every kind, the questions differ for a wish.
+const fbFields = ["fbF1", "fbF2", "fbF3"];
+function fbKind() { return document.querySelector("input[name=fbKind]:checked").value; }
+function fbLabels() {
+  const k = fbKind() === "wish" ? "wish" : "bug";
+  fbFields.forEach((id, i) => { $("fbL" + (i + 1)).textContent = T[lang]["f_" + k][i]; $(id).placeholder = T[lang]["p_" + k][i]; });
+}
+function fbCount() { fbFields.forEach((id, i) => { const n = $(id).value.length; $("fbN" + (i + 1)).textContent = n > 800 ? n + " / 1000" : ""; }); }
+document.querySelectorAll("input[name=fbKind]").forEach(r => r.addEventListener("change", fbLabels));
+fbFields.forEach(id => $(id).addEventListener("input", fbCount));
+// Follow-up questions: the server sends only ids; the text is ours (q_<id>), unknown ids are dropped.
+let fbQuestions = [], fbAnswer = null;
+const fbQText = q => t("q_" + q.frage, q.version);
+function fbRenderQuestions() {
+  const box = $("fbQuestions");
+  const known = fbQuestions.filter(q => T[lang]["q_" + q.frage]);
+  if (fbAnswer) {
+    box.innerHTML = `<div class="q answer"><div class="t"><b>${esc(t("fbAnswering"))}</b> <span class="num">${esc(fbAnswer.auf)}</span><br>${esc(fbQText(fbAnswer))}</div>
+      <button type="button" data-unanswer>${esc(t("fbAnswerCancel"))}</button></div>`;
+  } else {
+    box.innerHTML = known.map((q, i) => `<div class="q"><div class="t"><b>${esc(t("fbQTitle"))}</b> <span class="num">${esc(q.id)}</span><br>${esc(fbQText(q))}</div>
+      <button type="button" data-answer="${i}">${esc(t("fbAnswer"))}</button></div>`).join("");
+  }
+  box.hidden = !box.innerHTML;
+}
+$("fbQuestions").addEventListener("click", e => {
+  const a = e.target.closest("button[data-answer]");
+  if (a) {
+    const q = fbQuestions.filter(q => T[lang]["q_" + q.frage])[+a.dataset.answer];
+    fbAnswer = {auf: q.id, frage: q.frage, version: q.version};
+    const kind = document.querySelector(`input[name=fbKind][value="${q.kind === "wish" ? "wish" : q.kind === "other" ? "other" : "bug"}"]`);
+    if (kind) kind.checked = true;
+    if ([...$("fbAddon").options].some(o => o.value === q.addon)) $("fbAddon").value = q.addon;
+    fbLabels(); fbRenderQuestions(); $("fbF1").focus();
+  }
+  if (e.target.closest("button[data-unanswer]")) { fbAnswer = null; fbRenderQuestions(); }
+});
 async function fbOpen() {
-  fbReady = null; fbSetShot(null);
-  $("fbText").value = ""; $("fbErr1").textContent = ""; $("fbErr2").textContent = "";
+  fbReady = null; fbSetShot(null); fbAnswer = null; fbQuestions = [];
+  fbFields.forEach(id => $(id).value = ""); fbCount();
+  document.querySelector("input[name=fbKind][value=bug]").checked = true; fbLabels();
+  $("fbErr1").textContent = ""; $("fbErr2").textContent = "";
   const opts = [...(lastState ? lastState.addons : []).map(a => [a.name, a.title]), ["Launcher", t("fbLauncher")], ["", t("fbGeneral")]];
   $("fbAddon").innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
   $("fbAtts").innerHTML = `<span class="spin"></span>`;
-  fbStep("fbForm"); $("fb").hidden = false; $("fbText").focus();
+  fbRenderQuestions();
+  fbStep("fbForm"); $("fb").hidden = false; $("fbF1").focus();
+  fbPost("/api/feedback/questions", {}).then(r => { fbQuestions = r.items || []; fbRenderQuestions(); }).catch(() => {});
   try {
     fbPreview = await fbPost("/api/feedback/preview", {});
     $("fbAtts").innerHTML = fbPreview.items.map((it, i) => `<div class="att">
@@ -492,8 +586,11 @@ $("fbNext").onclick = async () => {
   $("fbErr1").textContent = "";
   if (!fbPreview) return;
   const include = [...document.querySelectorAll("input[data-att]")].filter(c => c.checked).map(c => c.dataset.att);
-  const form = {preview: fbPreview.id, kind: document.querySelector("input[name=fbKind]:checked").value, addon: $("fbAddon").value,
-    text: $("fbText").value, include, shot: fbShot ? {name: fbShot.name, type: fbShot.type, data: fbShot.data} : null};
+  const fields = {gemacht: $("fbF1").value, erwartet: $("fbF2").value, passiert: $("fbF3").value};
+  if (!fbShot && !Object.values(fields).some(v => v.trim())) { $("fbErr1").textContent = t("fbNeedField"); $("fbF1").focus(); return; }
+  const form = {preview: fbPreview.id, kind: fbKind(), addon: $("fbAddon").value, fields,
+    answer: fbAnswer ? {auf: fbAnswer.auf, frage: fbAnswer.frage} : null,
+    include, shot: fbShot ? {name: fbShot.name, type: fbShot.type, data: fbShot.data} : null};
   $("fbNext").disabled = true;
   try { fbReady = await fbPost("/api/feedback/prepare", form); }
   catch (e) { $("fbErr1").textContent = e.message; return; }
@@ -503,7 +600,9 @@ $("fbNext").onclick = async () => {
   $("fbSummary").innerHTML =
     row(t("fbKind"), esc(t({bug: "fbBug", wish: "fbWish", other: "fbOther"}[fbReady.kind]))) +
     row(t("fbAddon"), esc(addon)) +
-    row(t("fbTextLabel"), esc(fbReady.text || "–") + (fbReady.textRemoved ? `<br><span class="muted">${esc(t("fbCodeCut", fbReady.textRemoved))}</span>` : "")) +
+    (fbReady.answer ? row(t("fbAnswerLabel"), esc(fbReady.answer.auf) + "<br>" + esc(fbQText(fbAnswer || fbReady.answer))) : "") +
+    ["gemacht", "erwartet", "passiert"].map((k, i) => row(T[lang][fbReady.kind === "wish" ? "f_wish" : "f_bug"][i], esc(fbReady.fields[k] || "–"))).join("") +
+    (fbReady.textRemoved ? row("", `<span class="muted">${esc(t("fbCodeCut", fbReady.textRemoved))}</span>`) : "") +
     row(t("fbSystem"), esc("Launcher " + fbReady.launcher + " · " + fbReady.os)) +
     row(t("fbAtt"), fbReady.attachments.length ? fbReady.attachments.map(a => esc(a.name) + ` <span class="muted">(${fbSize(a.size)})</span>`).join("<br>") : esc(t("fbNone"))) +
     row(t("fbShotLabel"), fbReady.shot ? `<img src="${$("fbImg").src}" style="max-height:120px;max-width:100%;border-radius:6px"><br>${esc(fbReady.shot.name)} (${fbSize(fbReady.shot.size)})` : esc(t("fbNone"))) +

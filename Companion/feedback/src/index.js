@@ -15,6 +15,10 @@
 //
 //   POST /v1/hello      signed, empty body   -> 204 (group allowed, not blocked) | 403
 //   POST /v1/feedback   signed, JSON report  -> {id: "FB-XXXX-XXXX-XXXX-XXXX"}
+//                       (v1: one free text; v2: three short fields, optionally the answer to a
+//                       follow-up question)
+//   POST /v1/rueckfragen signed, {ids: [own report numbers, ≤ 20]} -> {items: [{id, fragen:
+//                       [{frage: <id of the fixed list>, version}]}]}, only the own group's open ones
 // Authorization: Bearer <token>, two Worker secrets with separate rights.
 // READ_TOKEN (support bot, reads strangers' texts) gets only the quarantine view, see src/quarantine.js:
 //   GET    /v1/admin/quarantine[?cursor=]     -> {items: [{id, t, kind, probe}], cursor}
@@ -26,17 +30,24 @@
 //   POST   /v1/admin/allow  {group, key, note, probe} -> allow a group (probe: the daily probe group)
 //   DELETE /v1/admin/allow/<group>            -> remove a group
 //   POST   /v1/admin/block  {kind: "group"|"device", id, on} -> block / unblock
+//   POST   /v1/admin/rueckfrage {id, frage, version?}  -> ask a fixed follow-up question
+//   GET    /v1/admin/rueckfrage/<id>          -> the questions of a report (answered or not)
+//   DELETE /v1/admin/rueckfrage/<id>          -> withdraw all questions of a report
 //
 // Receiving uses no AI and does no processing: reports are stored as data. Text and attachments
 // live in KV ("f:<id>"), the screenshot as bytes in KV ("s:<id>"). The quarantine view is made
 // when it is first read and cached ("q:<id>"). Reports of the probe group live one day.
 
-import { view as quarantineView, QUARANTINE } from "./quarantine.js";
+import { view as quarantineView, QUARANTINE, FELDER, RUECKFRAGEN, VERSION } from "./quarantine.js";
 
 export const LIMITS = {
   maxBody: 12 * 1024 * 1024,       // bytes of one request (same as fbMaxBody in the launcher)
   maxHello: 1024,                  // bytes of a /v1/hello body (empty)
-  maxText: 8000,                   // characters of the message
+  maxQuestionsBody: 4096,          // bytes of a /v1/rueckfragen body (only report numbers)
+  maxQuestionIds: 20,              // report numbers per /v1/rueckfragen request
+  maxQuestionsPerReport: 8,        // follow-up questions per report
+  maxText: 8000,                   // characters of the message (payload v1, launcher up to 0.8.15)
+  maxField: 1000,                  // characters of each of the three fields (payload v2, fbMaxField)
   maxAttachments: 32,
   maxAttachment: 1024 * 1024,      // characters of one text attachment
   maxAttachmentsTotal: 3 * 1024 * 1024,
@@ -233,12 +244,31 @@ function b64bytes(s) {
 }
 
 // validate: the report a group member sent. Returns {report, shot} or {error, status}.
+// Payload v1 (launcher up to 0.8.15): one free "text". Payload v2 (0.8.16): "felder" with exactly
+// the three short fields, "text" empty or absent, optionally "antwort" {auf, frage} to a
+// follow-up question of the same group.
 function validate(r) {
-  if (!r || typeof r !== "object" || r.v !== 1) return { error: "bad", status: 400 };
+  if (!r || typeof r !== "object" || (r.v !== 1 && r.v !== 2)) return { error: "bad", status: 400 };
   if (!KINDS.has(r.kind)) return { error: "bad kind", status: 400 };
   const str = (v, max) => typeof v === "string" && v.length <= max;
   if (!str(r.addon, 40) || !str(r.launcher, 40) || !str(r.os, 120)) return { error: "bad", status: 400 };
   if (r.rid !== undefined && !(typeof r.rid === "string" && HEX32.test(r.rid))) return { error: "bad", status: 400 };
+  let felder = null, antwort = null;
+  if (r.v === 2) {
+    if (r.text === undefined) r.text = "";
+    const f = r.felder;
+    if (!f || typeof f !== "object" || Array.isArray(f) || Object.keys(f).sort().join(",") !== [...FELDER].sort().join(",")) return { error: "bad fields", status: 400 };
+    for (const k of FELDER) {
+      if (typeof f[k] !== "string") return { error: "bad fields", status: 400 };
+      if ([...f[k]].length > LIMITS.maxField) return { error: "too large", status: 413 };
+    }
+    felder = { gemacht: f.gemacht, erwartet: f.erwartet, passiert: f.passiert };
+    if (r.antwort !== undefined && r.antwort !== null) {
+      const a = r.antwort;
+      if (!a || typeof a !== "object" || !ID.test(a.auf || "") || !RUECKFRAGEN.includes(a.frage)) return { error: "bad answer", status: 400 };
+      antwort = { auf: a.auf, frage: a.frage };
+    }
+  } else if (r.felder !== undefined || r.antwort !== undefined) return { error: "bad", status: 400 };
   if (typeof r.text !== "string" || [...r.text].length > LIMITS.maxText) return { error: "too large", status: 413 };
   const atts = r.attachments === undefined ? [] : r.attachments;
   if (!Array.isArray(atts) || atts.length > LIMITS.maxAttachments) return { error: "too large", status: 413 };
@@ -249,7 +279,8 @@ function validate(r) {
     total += a.text.length;
   }
   if (total > LIMITS.maxAttachmentsTotal) return { error: "too large", status: 413 };
-  if (!r.text.trim() && !atts.length && !r.shot) return { error: "empty", status: 400 };
+  const said = r.text.trim() || (felder && FELDER.some((k) => felder[k].trim()));
+  if (!said && !atts.length && !r.shot) return { error: "empty", status: 400 };
   let shot = null;
   if (r.shot !== undefined && r.shot !== null) {
     const s = r.shot;
@@ -262,7 +293,50 @@ function validate(r) {
     kind: r.kind, addon: r.addon, text: r.text, launcher: r.launcher, os: r.os,
     attachments: atts.map((a) => ({ name: a.name, size: a.text.length, text: a.text })),
   };
+  report.v = r.v;
+  if (felder) report.felder = felder;
+  if (antwort) report.antwort = antwort;
   return { report, shot };
+}
+
+// ---------------------------------------------------------------------------------------
+// Follow-up questions (stage 2). KV "r:<FB-…>" = {group, fragen: [{frage, version, t,
+// beantwortet}]}; set only with ADMIN_TOKEN, ids from the fixed list RUECKFRAGEN, a version only
+// by pattern. The launcher asks with its own report numbers (signed like /v1/hello) and gets
+// only open questions of its own group, as ids: no free text ever goes from the server to it.
+// ---------------------------------------------------------------------------------------
+
+async function questionsFor(request, env, nowMs) {
+  const auth = await authenticate(request, env, "/v1/rueckfragen", nowMs, LIMITS.maxQuestionsBody);
+  if (!auth) return reject();
+  let b;
+  try { b = JSON.parse(new TextDecoder().decode(auth.body)); } catch { return json(400, { error: "bad json" }); }
+  const ids = b && Array.isArray(b.ids) ? b.ids : null;
+  if (!ids || ids.length > LIMITS.maxQuestionIds || !ids.every((x) => typeof x === "string" && ID.test(x))) return json(400, { error: "bad" });
+  const items = [];
+  for (const id of [...new Set(ids)]) {
+    const r = await env.FEEDBACK.get("r:" + id, "json");
+    if (!r || r.group !== auth.group) continue; // a number of another group looks like one without questions
+    const open = (r.fragen || []).filter((q) => !q.beantwortet && RUECKFRAGEN.includes(q.frage))
+      .map((q) => ({ frage: q.frage, version: typeof q.version === "string" && VERSION.test(q.version) ? q.version : null }));
+    if (open.length) items.push({ id, fragen: open });
+  }
+  return json(200, { items });
+}
+
+// askedOf: the question record when this group was asked this question about that report
+// (an answer to anything else is refused), else null.
+async function askedOf(env, group, antwort) {
+  const r = await env.FEEDBACK.get("r:" + antwort.auf, "json");
+  return r && r.group === group && (r.fragen || []).some((x) => x.frage === antwort.frage) ? r : null;
+}
+
+// markAnswered: the answer marks the open question answered (keeps the record's lifetime).
+async function markAnswered(env, r, antwort, id) {
+  const q = r.fragen.find((x) => x.frage === antwort.frage && !x.beantwortet);
+  if (!q) return;
+  q.beantwortet = id;
+  await env.FEEDBACK.put("r:" + antwort.auf, JSON.stringify(r), { expirationTtl: r.ttl || LIMITS.ttlSeconds });
 }
 
 async function receive(request, env, nowMs) {
@@ -272,6 +346,8 @@ async function receive(request, env, nowMs) {
   try { body = JSON.parse(new TextDecoder().decode(auth.body)); } catch { return json(400, { error: "bad json" }); }
   const v = validate(body);
   if (v.error) return json(v.status, { error: v.error });
+  const asked = v.report.antwort ? await askedOf(env, auth.group, v.report.antwort) : null;
+  if (v.report.antwort && !asked) return json(400, { error: "bad answer" });
   const day = new Date(nowMs).toISOString().slice(0, 10);
   const t = Math.floor(nowMs / 1000);
   // A number not used by any report of any group (80 bits make a repeat practically impossible;
@@ -305,6 +381,7 @@ async function receive(request, env, nowMs) {
   await env.FEEDBACK.put("f:" + id, JSON.stringify(rec), {
     expirationTtl: ttl, metadata: { t, kind: rec.kind, addon: rec.addon, ...(auth.probe ? { probe: true } : {}) },
   });
+  if (asked) await markAnswered(env, asked, rec.antwort, id);
   return json(200, { id });
 }
 
@@ -379,6 +456,35 @@ async function admin(request, env, parts, url, nowMs) {
     }
     return json(405, { error: "method" });
   }
+  // Follow-up questions: ids from the fixed list only, "geloest" with a version by pattern.
+  if (parts[2] === "rueckfrage") {
+    if (m === "POST" && parts.length === 3) {
+      let b; try { b = await request.json(); } catch { return json(400, { error: "bad json" }); }
+      if (!b || !ID.test(b.id || "") || !RUECKFRAGEN.includes(b.frage)) return json(400, { error: "bad" });
+      const version = b.version === undefined || b.version === null ? null : b.version;
+      if (version !== null && !(typeof version === "string" && version.length <= 20 && VERSION.test(version))) return json(400, { error: "bad version" });
+      if ((b.frage === "geloest") !== (version !== null)) return json(400, { error: "version only and always with geloest" });
+      const meta = await kv.getWithMetadata("f:" + b.id);
+      const rec = meta && meta.value ? JSON.parse(meta.value) : null;
+      if (!rec) return json(404, { error: "not found" });
+      const ttl = rec.probe === true ? QUARANTINE.probeTtl : LIMITS.ttlSeconds;
+      const r = (await kv.get("r:" + b.id, "json")) || { group: rec.group, ttl, fragen: [] };
+      if (!r.fragen.some((q) => q.frage === b.frage && q.version === version && !q.beantwortet)) {
+        if (r.fragen.length >= LIMITS.maxQuestionsPerReport) return json(400, { error: "too many questions" });
+        r.fragen.push({ frage: b.frage, version, t: Math.floor(nowMs / 1000), beantwortet: null });
+      }
+      await kv.put("r:" + b.id, JSON.stringify(r), { expirationTtl: ttl });
+      return json(200, { ok: true, fragen: r.fragen });
+    }
+    if (parts.length === 4 && ID.test(parts[3])) {
+      if (m === "GET") {
+        const r = await kv.get("r:" + parts[3], "json");
+        return json(200, { id: parts[3], fragen: r ? r.fragen : [] });
+      }
+      if (m === "DELETE") { await kv.delete("r:" + parts[3]); return json(200, { ok: true }); }
+    }
+    return json(405, { error: "method" });
+  }
   if (parts[2] === "block" && m === "POST" && parts.length === 3) {
     let b; try { b = await request.json(); } catch { return json(400, { error: "bad json" }); }
     if (!["group", "device"].includes(b.kind) || !HEX32.test(b.id || "")) return json(400, { error: "bad" });
@@ -400,6 +506,7 @@ export async function handle(request, env, nowMs = Date.now()) {
     return (await authenticate(request, env, "/v1/hello", nowMs, LIMITS.maxHello)) ? new Response(null, { status: 204 }) : reject();
   }
   if (parts[1] === "feedback") return receive(request, env, nowMs);
+  if (parts[1] === "rueckfragen") return questionsFor(request, env, nowMs);
   return reject();
 }
 

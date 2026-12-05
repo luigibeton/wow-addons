@@ -352,6 +352,8 @@ type launcherState struct {
 	Addons     []AddonStatus `json:"addons"`
 	// Feedback: the group code is on the feedback worker's allow list, the button is shown.
 	Feedback bool `json:"feedback"`
+	// FeedbackQuestions: number of open follow-up questions (a dot on the button).
+	FeedbackQuestions int `json:"feedbackQuestions"`
 }
 
 func maskCode(code string) string {
@@ -369,6 +371,9 @@ func (l *Launcher) State() launcherState {
 		AutoUpdate: cfg.autoUpdate(), Code: maskCode(cfg.Code), Cleaned: append([]string{}, l.cleaned...),
 		Takeover: l.takeover, Questbond: QuestbondInstalled(cfg.WoW),
 		Feedback: l.fb.allowed && l.fb.code == cfg.Code}
+	if s.Feedback {
+		s.FeedbackQuestions = len(l.fb.questions)
+	}
 	c := l.cat
 	fresh := l.fresh
 	l.mu.Unlock()

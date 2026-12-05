@@ -108,7 +108,7 @@ func TestDebugLogCodeAcrossEntries(t *testing.T) {
 }
 
 func TestAddonFieldFiltered(t *testing.T) {
-	r, err := BuildFeedback(FeedbackForm{Kind: "bug", Addon: "TankList " + throwaway, Text: "x"}, nil, throwaway)
+	r, err := BuildFeedback(FeedbackForm{Kind: "bug", Addon: "TankList " + throwaway, Fields: FeedbackFields{Passiert: "x"}}, nil, throwaway)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestTooLargeIsSaidClearly(t *testing.T) {
 	for _, id := range []string{"a", "b", "c", "d"} {
 		big = append(big, fbItem(id, id, id+".txt", strings.Repeat("x", 1<<20)))
 	}
-	_, err := BuildFeedback(FeedbackForm{Kind: "bug", Text: "x", Include: []string{"a", "b", "c", "d"}}, big, "")
+	_, err := BuildFeedback(FeedbackForm{Kind: "bug", Fields: FeedbackFields{Passiert: "x"}, Include: []string{"a", "b", "c", "d"}}, big, "")
 	if err == nil || !strings.Contains(err.Error(), "zu groß") {
 		t.Fatalf("attachments over 3 MB: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestTooLargeIsSaidClearly(t *testing.T) {
 	for _, id := range []string{"c", "d", "e"} {
 		ctrl = append(ctrl, fbItem(id, id, id+".txt", strings.Repeat("\x01", 1000<<10)))
 	}
-	_, err = BuildFeedback(FeedbackForm{Kind: "bug", Text: "x", Include: []string{"c", "d", "e"}}, ctrl, "")
+	_, err = BuildFeedback(FeedbackForm{Kind: "bug", Fields: FeedbackFields{Passiert: "x"}, Include: []string{"c", "d", "e"}}, ctrl, "")
 	if err == nil || !strings.Contains(err.Error(), "Meldung zu groß") {
 		t.Fatalf("body over %d MB: %v", fbMaxBody>>20, err)
 	}
@@ -150,7 +150,7 @@ func TestFeedbackRetryAfterLostAnswerIsIdempotent(t *testing.T) {
 	l.CheckFeedbackSoon()
 	waitFeedbackCheck(t, l)
 	pid, _ := l.FeedbackPreview()
-	r, err := l.FeedbackPrepare(FeedbackForm{Preview: pid, Kind: "bug", Text: "Absturz"})
+	r, err := l.FeedbackPrepare(FeedbackForm{Preview: pid, Kind: "bug", Fields: FeedbackFields{Passiert: "Absturz"}})
 	if err != nil {
 		t.Fatal(err)
 	}
