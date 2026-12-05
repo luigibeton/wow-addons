@@ -31,7 +31,7 @@ local SOUND_WARN = {"ALARM_CLOCK_WARNING_2", 12867}
 
 local frame, felt, header, statusText, topStatus, potText, banner, lastText, handName, waitText
 local seats, boardCards, myCards = {}, {}, {}
-local bFold, bCall, bRaise, bHalf, bPot, bAllin, bHost, bBack, bInvite, amount, slider
+local bFold, bCall, bRaise, bHalf, bPot, bAllin, bHost, bBack, bInvite, bLeave, amount, slider
 local lobby
 local LOBBY_TABLES, LOBBY_MEMBERS = 4, 8
 
@@ -307,6 +307,8 @@ local function createTable()
   bBack:SetPoint("LEFT", bHost, "RIGHT", 4, 0)
   bInvite = button(frame, L.INVITE_BTN, 112, 20, function() Game.Invite() end)
   bInvite:SetPoint("TOPRIGHT", -10, -26)
+  bLeave = button(frame, L.LEAVE_BTN, 100, 20, function() Game.Leave() end)
+  bLeave:SetPoint("TOPLEFT", 10, -26)
 
   -- smooth time bar
   local acc = 0
@@ -326,11 +328,24 @@ local function createLobby()
     local fs = lobby:CreateFontString(nil, "OVERLAY", template); fs:SetPoint("TOPLEFT", x, y); fs:SetJustifyH("LEFT")
     return fs
   end
-  lobby.tablesTitle = text("GameFontNormal", 20, -10); lobby.tablesTitle:SetText(L.LOBBY_TABLES)
-  lobby.none = text("GameFontDisableSmall", 20, -32)
+  -- Way 1: practice against the AI (works alone, without the group)
+  lobby.practiceTitle = text("GameFontNormal", 20, -10); lobby.practiceTitle:SetText(L.PRACTICE_TITLE)
+  lobby.levels = {}
+  for k, level in ipairs({"easy", "medium", "hard"}) do
+    local b = CreateFrame("Button", nil, lobby, "UIPanelButtonTemplate")
+    b:SetSize(96, 22); b:SetPoint("TOPLEFT", 20 + (k - 1) * 102, -30); b:SetText(L["AI_" .. level:upper()])
+    b:SetScript("OnClick", function() Game.Practice(level) end)
+    lobby.levels[k] = b
+  end
+  lobby.practiceChips = text("GameFontDisableSmall", 334, -36)
+  -- Way 2: play with the group
+  local G0 = -66
+  lobby.groupTitle = text("GameFontNormalLarge", 20, G0); lobby.groupTitle:SetText(L.GROUP_TITLE)
+  lobby.tablesTitle = text("GameFontNormal", 20, G0 - 24); lobby.tablesTitle:SetText(L.LOBBY_TABLES)
+  lobby.none = text("GameFontDisableSmall", 20, G0 - 46)
   lobby.tables = {}
   for i = 1, LOBBY_TABLES do
-    local y = -30 - (i - 1) * 26
+    local y = G0 - 44 - (i - 1) * 26
     local r = {label = text("GameFontHighlight", 20, y - 4)}
     r.label:SetWidth(W - 160); r.label:SetWordWrap(false)
     r.join = CreateFrame("Button", nil, lobby, "UIPanelButtonTemplate")
@@ -338,7 +353,7 @@ local function createLobby()
     r.join:SetScript("OnClick", function() if r.host then Lobby.JoinTable(r.host) end end)
     lobby.tables[i] = r
   end
-  local yMembers = -44 - LOBBY_TABLES * 26
+  local yMembers = G0 - 58 - LOBBY_TABLES * 26
   lobby.membersTitle = text("GameFontNormal", 20, yMembers); lobby.membersTitle:SetText(L.ONLINE_TITLE)
   lobby.hint = text("GameFontHighlightSmall", 20, yMembers - 22); lobby.hint:SetWidth(W - 40); lobby.hint:SetWordWrap(true)
   lobby.members = {}
@@ -450,7 +465,7 @@ end
 local function hideTable()
   felt:Hide()
   for _, c in ipairs(myCards) do c:Set(nil) end
-  for _, b in ipairs({bFold, bCall, bRaise, bHalf, bPot, bAllin, bHost, bBack, amount, slider}) do b:Hide() end
+  for _, b in ipairs({bFold, bCall, bRaise, bHalf, bPot, bAllin, bHost, bBack, bLeave, amount, slider}) do b:Hide() end
   handName:SetText(""); header:SetText(""); statusText:SetText(""); topStatus:SetText("")
 end
 
@@ -460,7 +475,7 @@ function UI.Refresh()
   local g, Game = G(), ns.Game
   local snap = g.tid and g.snap
   local roster = Game.ViewRoster()
-  bInvite:SetShown(Game.IsHost())
+  bInvite:SetShown(Game.IsHost() and not g.practice)
   if not g.tid then
     hideTable()
     UI.RefreshLobby()
@@ -469,7 +484,7 @@ function UI.Refresh()
   lobby:Hide()
   felt:Show()
   if not snap then
-    hideTable(); felt:Show()
+    hideTable(); felt:Show(); bLeave:Show()
     for _, s in ipairs(seats) do s:Hide(); s.bet:Hide(); s.dealer:Hide(); s.cards[1]:Set(nil); s.cards[2]:Set(nil) end
     for _, c in ipairs(boardCards) do c:Set(nil) end
     potText:SetText(""); banner:SetText(""); lastText:SetText("")
@@ -479,8 +494,9 @@ function UI.Refresh()
     return
   end
   waitText:SetText("")
-  header:SetText(L.BLINDS:format(snap.sb, snap.bb) .. "   " .. (snap.hand > 0 and L.HAND:format(snap.hand) or "")
-    .. "   " .. L.TABLE_OF:format(ns.Net.Short(g.host)))
+  bLeave:Show()
+  local who = g.practice and L.PRACTICE_HEADER:format(ns.Net.Short(g.bot or "?")) or L.TABLE_OF:format(ns.Net.Short(g.host))
+  header:SetText(L.BLINDS:format(snap.sb, snap.bb) .. "   " .. (snap.hand > 0 and L.HAND:format(snap.hand) or "") .. "   " .. who)
   local res = results(g, snap)
   -- Pot and board
   local total = 0
@@ -655,6 +671,7 @@ end
 function UI.RefreshLobby()
   local Lobby = ns.Lobby
   lobby:Show()
+  lobby.practiceChips:SetText(L.PRACTICE_CHIPS:format(ns.Game.PracticeChips()))
   local tables = Lobby.OpenTables()
   lobby.none:SetText(#tables == 0 and L.LOBBY_NONE or "")
   for i, r in ipairs(lobby.tables) do

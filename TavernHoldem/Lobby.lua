@@ -83,7 +83,7 @@ end
 
 local function myTable()
   local G = ns.G
-  if ns.Game.IsHost() and G.t then return G.tid, G.t.sb, G.t.bb, #G.t.seats end
+  if ns.Game.IsHost() and G.t and not G.practice then return G.tid, G.t.sb, G.t.bb, #G.t.seats end
   return "-", 0, 0, 0
 end
 

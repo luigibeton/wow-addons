@@ -2,7 +2,7 @@
 -- 0.3.2"). Each scenario starts a fresh group of complete clients over a fake message bus that
 -- can lose, hold back or duplicate single messages, freeze a client (loading screen) and reload
 -- one (fresh UI, same SavedVariables). Run from the TavernHoldem folder: luajit tests/test_regress.lua
-local FILES = {"Locales.lua", "Engine.lua", "Net.lua", "Lobby.lua", "Game.lua", "UI.lua", "Main.lua"}
+local FILES = {"Locales.lua", "Engine.lua", "AI.lua", "Net.lua", "Lobby.lua", "Game.lua", "UI.lua", "Main.lua"}
 
 local unpack = table.unpack or unpack
 local clock, bus, clients, online, frozen = 0, {}, {}, {}, {}

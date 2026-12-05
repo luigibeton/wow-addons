@@ -1,6 +1,6 @@
 # Tavern Hold'em – Design-Notizen
 
-Stand 05.12.2026, Version 0.3.2 (Prüfung, Abschnitt 3). Protokoll und Technik: `README.md`.
+Stand 05.12.2026, Version 0.4.0 (Prüfung: Abschnitt 3, KI-Modus: Abschnitt 4). Protokoll und Technik: `README.md`.
 
 ## 1. UX-Durchgang: was ein Spieler in 1 s sehen muss
 
@@ -148,3 +148,32 @@ das Ergebnis einer Hand, das nur ein Teil der Spieler noch gesehen hat, bevor de
 ging. Ohne feste Instanz ist eine Einigung über ein verlustbehaftetes Netz grundsätzlich nicht
 erreichbar. Der Tisch, der weiterläuft, ist in sich immer konsistent, und Rückkehrer sitzen mit
 dessen Stand.
+
+## 4. Übungstisch gegen die KI (0.4.0)
+
+Wunsch des Owners: allein im Hauptmenü wählen und 1 gegen 1 gegen eine KI spielen.
+
+- **Start:** Das Fenster zeigt ohne Tisch zwei Wege: oben „Gegen die KI üben (1 gegen 1)“ mit drei
+  Knöpfen (Leicht, Mittel, Schwer) und den Übungschips, darunter „Mit der Gruppe spielen“ (offene Tische,
+  Online-Liste, „Tisch eröffnen“). Funktioniert ohne Questbond. `/poker ki leicht|mittel|schwer`.
+- **Technik:** Ein lokaler Tisch in `Game.lua` (`G.practice`): ich bin der Dealer, dieselbe Engine,
+  dieselben Regeln und dieselbe Oberfläche; `sendState`, Ergebnisse, Karten und Einladungen gehen nicht
+  ins Netz (Test: null Addon-Nachrichten). Chips in `TavernHoldemDB.aiChips`, die KI kauft bei 0 für
+  1000 nach.
+- **KI (`AI.lua`), ehrlich:** `AI.View` gibt ihr nur die eigenen Karten, das Board und öffentliche
+  Beträge (Test: keine anderen Felder, nie die Karten des Spielers). Starthände nach den Chen-Punkten
+  (eine einfache Punktetabelle), Equity per Monte-Carlo (schneller 7-Karten-Bewerter, gleich
+  `Engine.Evaluate` geprüft an 60.000 Händen), Mittel und Schwer gegen die Hände, die zu den Einsätzen
+  des Gegners passen (nach Erhöhung preflop genug Chen-Punkte, nach einem Einsatz ab ⅓ Pot meist eine
+  gemachte Hand), Pot-Odds, Wert-Einsätze nach Stärke, gelegentlich Bluff/Semi-Bluff. Leicht: Equity
+  verrauscht, ruft viel, erhöht selten.
+- **Kein Ruckeln:** 80/200/400 Stichproben je Entscheidung, 25 pro 0,05 s Takt während der Denkzeit
+  von 1–2 s (zufällig).
+- **Messung** (3000 Hände, zwei Seeds, bb/100): gegen einen Zufallsspieler Leicht ~+1000, Mittel
+  ~+750, Schwer ~+650 (der Zufallsspieler erhöht mit allem, das bestraft die Spannen-Annahme); Schwer
+  gegen Mittel +50 bis +120, Schwer gegen Leicht meist positiv (−16 bis +155; Heads-up streut etwa
+  ±100 bb/100 auf 3000 Hände).
+- **Tests:** `tests/test_ai.lua` (10.000 Hände gegen den Zufallsspieler und 10.000 KI gegen KI: nur
+  legale Aktionen, Chips erhalten, jede Hand endet; Schwer schlägt den Zufallsspieler mit ≥ 300 bb/100),
+  `tests/test_practice.lua` (ganzer Client: Startbereich, kein Netz, Denkzeit, Übungschips getrennt,
+  Aufstehen). Beide laufen bei jedem Push und vor jedem Release.

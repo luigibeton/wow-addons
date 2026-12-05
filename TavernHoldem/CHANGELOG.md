@@ -1,3 +1,10 @@
+# Tavern Hold'em 0.4.0
+
+- Neu: **Gegen die KI üben (1 gegen 1).** Das Fenster bietet jetzt zwei Wege: „Gegen die KI üben (1 gegen 1)“ mit den Stufen Leicht, Mittel, Schwer, und „Mit der Gruppe spielen“. Auch ohne Questbond und ohne Freunde online, auch mit `/poker ki leicht|mittel|schwer`. Komplett lokal ohne Netz, dieselben Regeln, eigene Übungschips (getrennt von den Gruppen-Chips). Aufstehen mit dem Knopf „Aufstehen“ oder `/poker leave`.
+- Die KI spielt ehrlich: Sie kennt nur ihre eigenen Karten und das Board. Starthände nach einer Punktetabelle (Chen), Gewinnchance per Monte-Carlo (über die Denkzeit verteilt, damit nichts ruckelt), Pot-Odds, ab und zu ein Bluff oder Semi-Bluff; Mittel und Schwer schätzen, welche Hände zu deinen Einsätzen passen. Sie denkt 1–2 s.
+- Am Tisch gibt es oben links den Knopf „Aufstehen“.
+- New: **Practice against the AI (heads-up).** The window offers two ways: "Practice against the AI (heads-up)" with Easy, Medium, Hard, and "Play with the group"; also without Questbond, also `/poker ai easy|medium|hard`. Fully local, same rules, own practice chips. The AI only knows its own cards and the board: starting-hand points, Monte-Carlo equity spread over its 1–2 s think time, pot odds, occasional bluffs; Medium and Hard read your bets. "Stand up" button at the table.
+
 # Tavern Hold'em 0.3.4
 
 - Eine Hand konnte deutlich länger als 60 s auf einen Spieler warten: jede Zustandsnachricht des Dealers verschob seine eigene Zugzeit um bis zu 1 s (wenn mehrere Spieler gleichzeitig aufstanden, um viele Sekunden). Jetzt bleibt die Zugzeit fest; wiederholtes Aufstehen löst keine Rundsendung mehr aus.

@@ -90,6 +90,20 @@ end
 -------------------------------------------------------------------------------------------
 -- Helpers
 -------------------------------------------------------------------------------------------
+-- Practice chips (0.4.0) are separate from the group chips.
+function Game.PracticeChips()
+  ns.db.aiChips = ns.db.aiChips or {}
+  local v = ns.db.aiChips[ns.me]
+  if v == nil then v = Game.START_CHIPS; ns.db.aiChips[ns.me] = v end
+  return v
+end
+
+-- Save my chips: the practice table writes the practice chips, a group table the group chips.
+local function saveChips(v)
+  if G.practice then ns.db.aiChips = ns.db.aiChips or {}; ns.db.aiChips[ns.me] = v
+  else ns.db.chips[ns.me] = v end
+end
+
 function Game.MyChips()
   local v = ns.db.chips[ns.me]
   if v == nil then v = Game.START_CHIPS; ns.db.chips[ns.me] = v end
@@ -183,6 +197,10 @@ local function sendState(target)
   end
   local S = join({"S", G.tid, G.out, G.rv, Engine.Snapshot(t), left, last, dealIn, G.epoch, t.actions or 0,
     G.turnTime or Game.TURN_TIME, G.gather and "g" or ""})
+  if G.practice then   -- the practice table is local: nothing goes on the network
+    if not target then handle(ns.me, T); handle(ns.me, S); G.lastSent = now() end
+    return
+  end
   if target then
     Net.Whisper(target, T, "T"); Net.Whisper(target, S, "S")
     return
@@ -218,14 +236,14 @@ local function afterChange(acted)
     G.resultsSent = t.hand
     local W = resultsMsg(t)
     G.lastW = W                            -- resent to a player who asks for the state
-    Net.Broadcast(others(), W)
+    if not G.practice then Net.Broadcast(others(), W) end
     handle(ns.me, W)
     local _, me = Engine.SeatOf(t, ns.me)
-    if me then ns.db.chips[ns.me] = me.chips end
+    if me then saveChips(me.chips) end
     for _, s in ipairs(t.seats) do         -- who stood up during the hand: his final chips
       if s.leaving then
         setLeft(s.name, s.chips)
-        if s.name ~= ns.me then Net.Whisper(s.name, join({"K", G.tid, s.chips})) else ns.db.chips[ns.me] = s.chips end
+        if s.name ~= ns.me then Net.Whisper(s.name, join({"K", G.tid, s.chips})) else saveChips(s.chips) end
       end
     end
     Engine.Cleanup(t)                      -- leavers go only now (results name their seats)
@@ -274,7 +292,7 @@ function Game.Deal()
   for _, s in ipairs(t.seats) do
     if s.inHand and s.hole then
       local D = holeMsg(t, s)
-      if s.name == ns.me then handle(ns.me, D) else Net.Whisper(s.name, D) end
+      if s.name == ns.me then handle(ns.me, D) elseif not G.practice then Net.Whisper(s.name, D) end
     end
   end
   afterChange(true)
@@ -308,6 +326,7 @@ end
 -- Invite one member of my Questbond group, or without a name all of them (except the
 -- unticked ones and those known to be offline).
 function Game.Invite(name)
+  if G.practice then say(L.PRACTICE_NO_INVITE); return end
   if not G.tid then
     local b = ns.db.blinds or {}
     Game.Open(b[1], b[2])   -- invites the group itself
@@ -341,6 +360,7 @@ function Game.Invite(name)
 end
 
 function Game.Close()
+  if G.practice then Game.EndPractice(); return end
   if not Game.IsHost() then say(L.NOT_HOST); return end
   Net.Broadcast(others(), "C\t" .. G.tid)
   reset(true)
@@ -359,6 +379,7 @@ end
 
 -- Hand the dealer to a seated player (after the running hand).
 function Game.Handoff(name)
+  if G.practice then say(L.PRACTICE_NO_INVITE); return end
   if not Game.IsHost() then say(L.NOT_HOST); return end
   local key = Net.Norm(name or "")
   if not key or key == ns.me or not Engine.SeatOf(G.t, key) then say(L.NOT_SEATED:format(name or "?")); return end
@@ -537,7 +558,7 @@ function Game.Tick()
     -- Everyone who sat at this table but has no seat here hears every 30 s who deals: if a
     -- second dealer of the table plays on with them (after a takeover while I was offline, or
     -- a split), the two meet, and the lower one gives way (epoch, then name).
-    if G.known and t0 - (G.probedAt or 0) > 30 then
+    if G.known and not G.practice and t0 - (G.probedAt or 0) > 30 then
       G.probedAt = t0
       for n in pairs(G.known) do
         if not Engine.SeatOf(t, n) then Net.Whisper(n, join({"N", G.tid, ns.me, G.epoch or 0})) end
@@ -768,6 +789,7 @@ end
 
 function Game.Leave()
   if not G.tid then say(L.NO_TABLE); return end
+  if G.practice then Game.EndPractice(); return end
   if Game.IsHost() then
     local list = others()
     if #list == 0 then Game.Close(); return end
@@ -902,7 +924,7 @@ local function playerMessage(f)
     G.waiting = nil
     local _, s = mySeat(snap)
     if snap.phase == "idle" then
-      if s then ns.db.chips[ns.me] = s.chips end
+      if s then saveChips(s.chips) end
     elseif s and (s.status == "a" or s.status == "A") and not (G.hole and G.hole.hand == snap.hand) and not Game.IsHost() then
       resync()   -- my cards (D) are missing
     end
@@ -1032,6 +1054,84 @@ function Game.PrintStatus()
     end
   end
   say(table.concat(parts, ", "))
+end
+
+-------------------------------------------------------------------------------------------
+-- Practice against the AI (0.4.0): a local heads-up table with the same engine and rules; I am
+-- the dealer, nothing goes on the network, own practice chips. The AI (AI.lua) sees only its own
+-- cards, the board and the bets; it thinks 1-2 s and spreads its Monte-Carlo samples over that time.
+-------------------------------------------------------------------------------------------
+local LEVEL_WORDS = {easy = "easy", leicht = "easy", medium = "medium", mittel = "medium", hard = "hard", schwer = "hard"}
+function Game.AILevel(word)
+  return LEVEL_WORDS[(word or ""):lower()] or (ns.db and ns.db.aiLevel) or "medium"
+end
+
+function Game.Practice(level)
+  if G.tid then say(L.ALREADY); return end
+  level = Game.AILevel(level)
+  ns.db.aiLevel = level
+  reset()
+  local chips = Game.PracticeChips()
+  if chips <= 0 then chips = Game.START_CHIPS; ns.db.aiChips[ns.me] = chips end
+  G.tid, G.host, G.out, G.seq, G.rv, G.epoch, G.practice = "practice", ns.me, 0, 0, 0, 1, level
+  G.bot = L.AI_NAME:format(L["AI_" .. level:upper()])
+  G.t = Engine.NewTable(10, 20)
+  G.invited = {}
+  Engine.AddPlayer(G.t, ns.me, chips)
+  Engine.AddPlayer(G.t, G.bot, Game.START_CHIPS)
+  sendState()
+  say(L.PRACTICE_START:format(short(G.bot), chips))
+  if ns.UI then ns.UI.Show() end
+  G.botTicker = C_Timer.NewTicker(0.05, Game.BotTick)
+end
+
+function Game.EndPractice()
+  if not G.practice then return end
+  local _, me = Engine.SeatOf(G.t, ns.me)
+  local chips = me and me.chips or Game.PracticeChips()   -- in a hand: what is not in the pot (like leaving)
+  saveChips(chips)
+  if G.botTicker then G.botTicker:Cancel() end
+  reset()
+  say(L.PRACTICE_END:format(chips))
+  refresh()
+end
+
+local function aiRng(n) return math.random(n) end
+
+-- The AI's turn: think (equity in steps), then act. Between hands it buys back in at 0.
+function Game.BotTick()
+  local t = G.practice and G.t
+  if not t then return end
+  local i, s = Engine.SeatOf(t, G.bot)
+  if not i then return end
+  if t.phase == "idle" then
+    G.think = nil
+    if s.chips == 0 then
+      s.chips = Game.START_CHIPS
+      Game.botRebuys = (Game.botRebuys or 0) + 1
+      say(L.AI_REBUY:format(short(G.bot), Game.START_CHIPS))
+      sendState()
+    end
+    return
+  end
+  if t.toAct ~= i then G.think = nil; return end
+  local AI = ns.AI
+  local key = t.hand .. ":" .. (t.actions or 0)
+  local th = G.think
+  if not th or th.key ~= key then
+    local view = AI.View(t, i)
+    if not view then return end
+    th = {key = key, view = view, at = now() + 1 + math.random(),
+      eq = AI.NewEquity(view.hole, view.board, aiRng, AI.Range(view, G.practice))}
+    G.think = th
+  end
+  local want = AI.SAMPLES[G.practice] or 200
+  if th.eq.n < want then AI.Step(th.eq, math.min(25, want - th.eq.n)) end
+  if now() < th.at or th.eq.n < want then return end
+  G.think = nil
+  local e = th.eq.wins / math.max(1, th.eq.n)
+  local action, amount = AI.Decide(th.view, G.practice, e, math.random)
+  if not act(i, action, amount) then forceAct(i) end
 end
 
 -------------------------------------------------------------------------------------------

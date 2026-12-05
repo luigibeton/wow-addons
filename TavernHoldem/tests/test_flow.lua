@@ -1,7 +1,7 @@
 -- Flow after a hand (0.3.1): next hand with a visible countdown, status line, spectators at 0 chips,
 -- timeouts, dealer leaving, lost messages (resync) and a vanished dealer (takeover).
 -- Run from the TavernHoldem folder: luajit tests/test_sim.lua (or lua 5.2+)
-local FILES = {"Locales.lua", "Engine.lua", "Net.lua", "Lobby.lua", "Game.lua", "UI.lua", "Main.lua"}
+local FILES = {"Locales.lua", "Engine.lua", "AI.lua", "Net.lua", "Lobby.lua", "Game.lua", "UI.lua", "Main.lua"}
 
 local clock = 0
 local bus = {}

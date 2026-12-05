@@ -1,4 +1,4 @@
-Questbond Launcher 0.8.10 (Addons Questbond, TankList und Tavern Hold'em für WoW Forever)
+Questbond Launcher 0.8.11 (Addons Questbond, TankList und Tavern Hold'em für WoW Forever)
 Download: https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe
 
 DEUTSCH

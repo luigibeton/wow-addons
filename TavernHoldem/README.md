@@ -19,10 +19,19 @@ nur sie haben die Addons). Ohne Questbond oder mit leerer Liste zeigt das Fenste
    Regler, im Feld oder mit „½ Pot“, „Pot“, „All-in“. UX-Notizen: `DESIGN.md`.
 4. Jeder startet mit 1000 Chips. Pleite? `/poker rebuy`. Aufstehen: `/poker leave`.
 
+**Allein üben:** Im Fenster oben „Gegen die KI üben (1 gegen 1)“: Leicht, Mittel oder Schwer anklicken
+(oder `/poker ki leicht|mittel|schwer`). Der Übungstisch läuft nur bei dir, ohne Netz, mit denselben
+Regeln und eigenen Übungschips (`TavernHoldemDB.aiChips`, getrennt von den Gruppen-Chips; die KI kauft
+bei 0 nach, du mit `/poker rebuy`). Aufstehen: Knopf „Aufstehen“ oder `/poker leave`. Die KI (`AI.lua`)
+kennt nur ihre eigenen Karten, das Board und die Einsätze: Starthand-Punkte nach Chen, Gewinnchance
+per Monte-Carlo gegen die Hände, die zu deinen Einsätzen passen (Leicht: gegen jede Hand, mit Rauschen),
+Pot-Odds, Wert-Einsätze nach Stärke, gelegentlich Bluff und Semi-Bluff. Sie denkt 1–2 s und rechnet in
+kleinen Schritten (80/200/400 Stichproben je Entscheidung), damit kein Bild ruckelt.
+
 Befehle: `open [klein groß]` (Blinds, Standard 10/20), `invite [Name]` (Gruppe erneut einladen
 bzw. ein Mitglied), `join`, `leave`,
 `host Name` (Dealer übergeben, nach der laufenden Hand), `pause` (Geben anhalten/weiter, nur Dealer),
-`close`, `rebuy`, `sound an|aus`, `status`, `letters` (Buchstaben s/h/d/c statt ♠♥♦♣), ohne Befehl: Fenster an/aus.
+`close`, `rebuy`, `ki leicht|mittel|schwer`, `sound an|aus`, `status`, `letters` (Buchstaben s/h/d/c statt ♠♥♦♣), ohne Befehl: Fenster an/aus.
 
 ## Regeln
 
@@ -40,6 +49,7 @@ Wer aufsteht, passt; wer dabei all-in ist, spielt die Hand bis zum Showdown mit 
 | Datei | Inhalt |
 | --- | --- |
 | `Engine.lua` | reine Lua-Logik ohne WoW-API: Karten, Mischen, Handbewertung, Setzrunden, Side-Pots, Snapshot |
+| `AI.lua` | KI für den Übungstisch (0.4.0), reine Lua: schneller 7-Karten-Bewerter, Chen-Punkte, Monte-Carlo-Equity in Schritten, Gegner-Spanne, Entscheidung |
 | `Net.lua` | Addon-Nachrichten: Whisper (Forever-Namen „Vorname Nachname“ ohne Realm), PARTY/RAID, Warteschlange, Drosselung, Lockdown, Offline-Erkennung |
 | `Lobby.lua` | Spielerkreis (Questbond-Gruppenliste) und Lobby: wer ist online, offene Tische |
 | `Game.lua` | Tischprotokoll: Dealer (Autorität) und Spieler |
@@ -89,7 +99,7 @@ Wer aufsteht, passt; wer dabei all-in ist, spielt die Hand bis zum Showdown mit 
 - **Chips** je Charakter in `TavernHoldemDB.chips`, neu 1000. Jeder bringt seine Chips an den Tisch
   (Vertrauen unter Freunden: der Dealer sieht technisch alle Karten, wie ein echter Geber).
 
-Tests (LuaJIT oder Lua 5.1+): `cd TavernHoldem && luajit tests/test_engine.lua && luajit tests/test_sim.lua && luajit tests/test_flow.lua && luajit tests/test_regress.lua && luajit tests/test_fuzz.lua 1000 1` (`test_flow.lua`: Ablauf nach jeder Hand mit 2 und 3 Spielern, Countdown, Statuszeile, 0 Chips, Timeout, Pause, verlorene Nachrichten, Dealer weg oder geht; `test_regress.lua`: je ein Szenario für die Protokollfehler aus der Prüfung 0.3.2; `test_fuzz.lua [Hände] [Seed] [-v|-t]`: 2 bis 8 Clients, zufällige Aktionen, 5–20 % Verlust, Verzögerung, Umordnung, Duplikate, Drosselung, Lockdown, Disconnects, Reloads, Dealer-Ausfall, Übergaben; Invarianten siehe Kopf der Datei und `DESIGN.md` Abschnitt 3).
+Tests (LuaJIT oder Lua 5.1+): `cd TavernHoldem && luajit tests/test_engine.lua && luajit tests/test_sim.lua && luajit tests/test_flow.lua && luajit tests/test_regress.lua && luajit tests/test_fuzz.lua 1000 1 && luajit tests/test_ai.lua && luajit tests/test_practice.lua` (`test_flow.lua`: Ablauf nach jeder Hand mit 2 und 3 Spielern, Countdown, Statuszeile, 0 Chips, Timeout, Pause, verlorene Nachrichten, Dealer weg oder geht; `test_ai.lua [Hände] [Seed]`: schneller Bewerter = Engine, Equity, 10.000 Hände gegen Zufallsspieler und gegen sich selbst nur legale Aktionen bei erhaltenen Chips, Schwer schlägt den Zufallsspieler deutlich; `test_practice.lua`: Übungstisch im ganzen Client (kein Netz, Denkzeit, Übungschips getrennt); `test_regress.lua`: je ein Szenario für die Protokollfehler aus der Prüfung 0.3.2; `test_fuzz.lua [Hände] [Seed] [-v|-t]`: 2 bis 8 Clients, zufällige Aktionen, 5–20 % Verlust, Verzögerung, Umordnung, Duplikate, Drosselung, Lockdown, Disconnects, Reloads, Dealer-Ausfall, Übergaben; Invarianten siehe Kopf der Datei und `DESIGN.md` Abschnitt 3).
 `test_engine.lua`: alle Kategorien, Kicker, Wheel, Split, Setzrunden, Mindest-Raise, unvollständiges
 All-in, Side-Pots, zufällige Partien (Chips bleiben erhalten). `test_sim.lua`: sechs simulierte Clients
 über einen Nachrichtenbus (Lobby mit Questbond-Gruppe, Fremdem und Spieler ohne Questbond,

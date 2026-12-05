@@ -31,3 +31,6 @@ jobs:
       - name: Tavern Hold'em fuzz (1000 hands, fixed seed, bad network, dealer failures)
         working-directory: TavernHoldem
         run: luajit tests/test_fuzz.lua 1000 1
+      - name: Tavern Hold'em AI (10000 hands vs random and vs itself, strength) and practice table
+        working-directory: TavernHoldem
+        run: luajit tests/test_ai.lua 10000 1 && luajit tests/test_practice.lua 500
