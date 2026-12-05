@@ -128,6 +128,12 @@ Abschnitt 19, Server: [Companion/feedback/README.md](Companion/feedback/README.m
   Feedback-Schlüssel, nicht den Code; bei HMAC muss der Prüfer den Schlüssel kennen. Wer KV
   lesen kann, könnte damit Meldungen fälschen, aber weder den Gruppencode noch die
   Sync-Schlüssel ableiten. Abhilfe ist der Code-Wechsel (Schritte in der Server-README).
+- **Lesen und Verwalten getrennt (Owner-Entscheidung 05.12.):** Zwei Worker-Secrets.
+  `READ_TOKEN` darf nur Meldungen lesen; ihn darf auch der Kundendienst-Bot halten, der fremde
+  Texte liest. `ADMIN_TOKEN` darf nur zulassen, entfernen, sperren und entsperren; er liegt nur
+  beim Owner (Schlüsselbund `questbond-feedback-admin-token`, genutzt von `allow-group.mjs`).
+  Ohne `ADMIN_TOKEN` kann niemand zulassen; gleiche Werte für beide schließen beide Rollen.
+  Belegt durch die Worker-Tests „roles“ und „without ADMIN_TOKEN“.
 - **Kein Spieleingriff:** Der Launcher liest dafür nur unsere SavedVariables und Addon-Ordner
   (Punkt 9), startet oder steuert WoW nicht. Empfang ohne KI, Inhalte werden nur gespeichert.
 

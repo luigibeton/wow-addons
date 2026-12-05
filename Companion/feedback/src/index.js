@@ -15,7 +15,7 @@
 //
 //   POST /v1/hello      signed, empty body   -> 204 (group allowed, not blocked) | 403
 //   POST /v1/feedback   signed, JSON report  -> {id: "FB-XXXX-XXXX-XXXX-XXXX"}
-// Owner only (Authorization: Bearer <READ_TOKEN>, a Worker secret):
+// Owner only (Authorization: Bearer <token>, Worker secrets): GET with READ_TOKEN, the rest with ADMIN_TOKEN:
 //   GET    /v1/admin/feedback[?cursor=]       -> {items: [{id, t, kind, addon}], cursor}
 //   GET    /v1/admin/feedback/<id>            -> the stored report
 //   GET    /v1/admin/feedback/<id>/shot       -> the screenshot bytes
@@ -275,10 +275,20 @@ async function receive(request, env, nowMs) {
   return json(200, { id });
 }
 
-async function admin(request, env, parts, url) {
+// Two roles, two Worker secrets: READ_TOKEN only reads reports (GET /v1/admin/feedback…, e.g.
+// for a support bot that reads strangers' texts); ADMIN_TOKEN only allows, removes and blocks.
+// A secret that is missing, shorter than 16 characters or equal to the other one closes its role.
+async function holds(request, env, role) {
   const auth = request.headers.get("authorization") || "";
-  const tok = env.READ_TOKEN || "";
-  if (tok.length < 16 || !auth.startsWith("Bearer ") || !(await sameSecret(auth.slice(7), tok))) return reject();
+  const read = env.READ_TOKEN || "", adm = env.ADMIN_TOKEN || "";
+  const tok = role === "read" ? read : adm;
+  if (tok.length < 16 || read === adm || !auth.startsWith("Bearer ")) return false;
+  return sameSecret(auth.slice(7), tok);
+}
+
+async function admin(request, env, parts, url) {
+  const role = parts[2] === "feedback" ? "read" : "admin";
+  if (!(await holds(request, env, role))) return reject();
   const kv = env.FEEDBACK, m = request.method;
   if (parts[2] === "feedback") {
     if (m !== "GET") return json(405, { error: "method" });

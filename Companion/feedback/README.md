@@ -70,34 +70,52 @@ Erledigt am 05.12.2026: KV-Namespace `questbond-feedback-FEEDBACK` (id in `wrang
 Worker mit Durable Object `Guard` unter https://questbond-feedback.baeblade.workers.dev.
 Spätere Deploys: `cd Companion/feedback && npx wrangler deploy`.
 
-## Lese-Token und Zulassung (Owner, einmalig)
+## Zwei Tokens: lesen und verwalten
 
-Der Token wird nie angezeigt: er geht direkt an Cloudflare und in den macOS-Schlüsselbund.
+| Secret | darf | Schlüsselbund-Eintrag | wer |
+| --- | --- | --- | --- |
+| `READ_TOKEN` | nur lesen: `GET /v1/admin/feedback…` | `questbond-feedback-read-token` | Owner, Kundendienst-Bot |
+| `ADMIN_TOKEN` | nur verwalten: zulassen, entfernen, sperren, entsperren | `questbond-feedback-admin-token` | nur Owner bzw. `allow-group.mjs` |
+
+Der Kundendienst-Bot liest fremde Texte und hält deshalb nie Admin-Rechte. Fehlt ein Secret, ist
+es kürzer als 16 Zeichen oder sind beide gleich, ist die jeweilige Rolle geschlossen (403).
+
+## Tokens setzen und Gruppe zulassen (Owner, einmalig)
+
+Die Tokens werden nie angezeigt: sie gehen direkt an Cloudflare und in den macOS-Schlüsselbund.
+`-U` überschreibt einen vorhandenen Eintrag, `secret put` einen vorhandenen Wert.
 
 ```sh
+export PATH="$HOME/.asdf/installs/nodejs/22.23.1/bin:$PATH"   # Node 22 für npx und node
 cd Companion/feedback
 T=$(openssl rand -hex 24)
 printf %s "$T" | npx wrangler secret put READ_TOKEN
-security add-generic-password -a "$USER" -s questbond-feedback-read-token -w "$T"
+security add-generic-password -U -a "$USER" -s questbond-feedback-read-token -w "$T"
+T=$(openssl rand -hex 24)
+printf %s "$T" | npx wrangler secret put ADMIN_TOKEN
+security add-generic-password -U -a "$USER" -s questbond-feedback-admin-token -w "$T"
 unset T
 ```
 
+War `READ_TOKEN` schon vor dieser Trennung gesetzt, hatte er Admin-Rechte: die Befehle oben
+rotieren ihn (neuer Wert bei Cloudflare und im Schlüsselbund). Der alte Wert gilt danach nirgends mehr.
+
 Danach die eigene Gruppe zulassen. Der Code bleibt auf dem Rechner, zum Worker gehen nur
-Gruppenkennung und abgeleiteter Schlüssel (Node 18 oder neuer):
+Gruppenkennung und abgeleiteter Schlüssel. Ohne `--config` fragt das Werkzeug den Code verdeckt ab:
 
 ```sh
-QB_FEEDBACK_TOKEN=$(security find-generic-password -s questbond-feedback-read-token -w) \
-  node tools/allow-group.mjs --config "$HOME/Library/Application Support/Questbond/config.json"
-# ohne --config fragt das Werkzeug den Code verdeckt ab
+QB_FEEDBACK_ADMIN_TOKEN=$(security find-generic-password -s questbond-feedback-admin-token -w) \
+  node tools/allow-group.mjs
+# oder mit der Launcher-Konfiguration: … node tools/allow-group.mjs --config "<Pfad>/config.json"
 ```
 
 Pfad der Launcher-Konfiguration: macOS `~/Library/Application Support/Questbond/config.json`,
 Windows `%AppData%\Questbond\config.json`; im portablen Betrieb `questbond-config.json` neben
-der App. Ab dann zeigt der Launcher den Knopf (nach der nächsten Anfrage: beim Neustart des
-Launchers sofort, sonst beim nächsten Öffnen des Fensters, sobald 10 Minuten seit der letzten
-Anfrage vergangen sind, spätestens mit der 30-Minuten-Prüfung).
+der App. Erfolg: `ok: Gruppe <id> zugelassen`. Ab dann zeigt der Launcher den Knopf (nach der
+nächsten Anfrage: beim Neustart des Launchers sofort, sonst beim nächsten Öffnen des Fensters,
+sobald 10 Minuten seit der letzten Anfrage vergangen sind, spätestens mit der 30-Minuten-Prüfung).
 
-## Meldungen lesen (nur mit Lese-Token)
+## Meldungen lesen (`READ_TOKEN`)
 
 ```sh
 T=$(security find-generic-password -s questbond-feedback-read-token -w); U=https://questbond-feedback.baeblade.workers.dev
@@ -106,14 +124,15 @@ curl -s -H "Authorization: Bearer $T" $U/v1/admin/feedback/FB-XXXX-XXXX-XXXX-XXX
 curl -s -H "Authorization: Bearer $T" $U/v1/admin/feedback/FB-XXXX-XXXX-XXXX-XXXX/shot -o shot.png
 ```
 
-Den Token nie in Dateien im Repo, Tickets oder Chat-Logs schreiben; in Befehlen über eine
+Tokens nie in Dateien im Repo, Tickets oder Chat-Logs schreiben; in Befehlen über eine
 Umgebungsvariable übergeben.
 
-## Sperren (ohne neues Release)
+## Sperren (`ADMIN_TOKEN`, ohne neues Release)
 
 ```sh
-curl -s -X POST -H "Authorization: Bearer $T" -d '{"kind":"device","id":"<gerät>","on":true}' $U/v1/admin/block
-curl -s -X POST -H "Authorization: Bearer $T" -d '{"kind":"group","id":"<gruppe>","on":true}' $U/v1/admin/block
+A=$(security find-generic-password -s questbond-feedback-admin-token -w); U=https://questbond-feedback.baeblade.workers.dev
+curl -s -X POST -H "Authorization: Bearer $A" -d '{"kind":"device","id":"<gerät>","on":true}' $U/v1/admin/block
+curl -s -X POST -H "Authorization: Bearer $A" -d '{"kind":"group","id":"<gruppe>","on":true}' $U/v1/admin/block
 # "on":false hebt die Sperre auf
 ```
 
@@ -123,14 +142,14 @@ Gruppen- und Gerätekennung stehen in jeder Meldung (`group`, `device`).
 
 1. Im Launcher „Gruppencode → Ändern …“ und einen neuen Code erzeugen, nur an die Freunde schicken;
    alle tragen ihn im Launcher ein (der Quest-Abgleich zieht damit ebenfalls um).
-2. Neue Gruppe zulassen: `node tools/allow-group.mjs --config …` (wie oben, mit dem neuen Code).
+2. Neue Gruppe zulassen: `node tools/allow-group.mjs` (wie oben, mit dem neuen Code).
 3. Alte Gruppe entfernen: `node tools/allow-group.mjs --remove` und den alten Code eingeben, oder
-   `curl -X DELETE -H "Authorization: Bearer $T" $U/v1/admin/allow/<alte gruppe>`.
-4. Lese-Token geleakt: `npx wrangler secret put READ_TOKEN` mit einem neuen Wert.
+   `curl -X DELETE -H "Authorization: Bearer $A" $U/v1/admin/allow/<alte gruppe>`.
+4. Token geleakt: den betroffenen Token wie oben neu erzeugen (`secret put` und Schlüsselbund).
 
 ## Tests
 
 `npm test` (Node 18, 20, 22): Signatur, fremde Gruppe, ohne Code, Wiederholung (auch parallel),
 Zeitfenster, übergroße Meldungen, Inhalt ohne `Content-Length` über der Grenze, kein Lesen des
 Inhalts bei fremder Gruppe, Ratenlimit (auch parallel), gleiche Nummer bei Wiederholung mit
-gleicher `rid`, Sperren, Code-Wechsel, Lese-Token, gleiche Ableitung wie der Launcher. Ende-zu-Ende mit dem echten Launcher: `Companion/test_feedback_e2e.sh`.
+gleicher `rid`, Sperren, Code-Wechsel, Rollen von Lese- und Admin-Token, gleiche Ableitung wie der Launcher. Ende-zu-Ende mit dem echten Launcher: `Companion/test_feedback_e2e.sh`.
