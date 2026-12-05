@@ -2,7 +2,7 @@
 local _, ns = ...
 local L = {
   TITLE = "Tavern Hold'em", DEBUG = "Debug: %s",
-  HELP = "/poker - window with the open tables of your Questbond group  |  open [small big] - open a table (you deal, your group is invited)  |  invite [Name] - invite your Questbond group again, or one member  |  join - accept the last invitation  |  leave  |  host Name - hand the dealer over  |  rebuy - back to 1000 chips at 0  |  pause - stop/continue dealing  |  close  |  letters - card letters instead of suit symbols  |  sound on|off - sound when it is your turn  |  status - what is going on at the table  |  ai easy|medium|hard - practice heads-up against the AI (own practice chips)",
+  HELP = "/poker - window with the open tables of your Questbond group  |  open [small big] - open a table (you deal, your group is invited)  |  invite [Name] - invite your Questbond group again, or one member  |  join - accept the last invitation  |  leave  |  host Name - hand the dealer over  |  rebuy - back to 1000 chips at 0  |  pause - stop/continue dealing  |  close  |  letters - card letters instead of suit symbols  |  sound on|off - sound when it is your turn  |  status - what is going on at the table  |  ai easy|medium|hard - practice heads-up against the AI (own practice chips)  |  minimap on|off - minimap button",
   NEED_QUESTBOND = "Tavern Hold'em plays with your Questbond group: install Questbond (launcher) and add your friends with /qb add First Surname.",
   NEED_MEMBERS = "Your Questbond group is empty: add your friends with /qb add First Surname.",
   NOT_MEMBER = "%s is not in your Questbond group (/qb add).",
@@ -67,7 +67,9 @@ local L = {
   REBUY_BTN = "Rebuy (%d chips)", MENU_BTN = "Menu", ON = "on", OFF = "off",
   MENU_SOUND = "Sound on my turn: %s", MENU_LETTERS = "Card letters: %s", MENU_STATUS = "Table status to chat",
   MENU_INVITE_NAME = "Invite a member ...", MENU_HANDOFF = "Hand over the dealer ...", MENU_CLOSE = "Close the table",
-  MENU_HELP = "All commands (chat)", MENU_DEBUG = "Debug output: %s",
+  MENU_HELP = "All commands (chat)", MENU_DEBUG = "Debug output: %s", MENU_MINIMAP = "Minimap button: %s",
+  MM_STATE = "Minimap button: %s (/poker minimap on|off).", MM_CLICK = "Click: window on/off",
+  MM_RCLICK = "Right-click: menu", MM_DRAG = "Drag: move around the minimap",
   ASK_INVITE = "Invite which member of your Questbond group? (First Surname)",
   ASK_HANDOFF = "Who becomes the dealer? (First Surname, seated at the table)", OK = "OK", CANCEL = "Cancel",
   NO_SHOW_WIN = "%s wins %d",
@@ -79,7 +81,7 @@ local L = {
 local de; do   -- German; tests/test_locales.lua (repo root) checks it against English
   de = {
     TITLE = "Tavern Hold'em", DEBUG = "Debug: %s",
-    HELP = "/poker - Fenster mit den offenen Tischen deiner Questbond-Gruppe  |  open [klein groß] - Tisch eröffnen (du gibst, deine Gruppe wird eingeladen)  |  invite [Name] - Questbond-Gruppe erneut einladen, oder ein Mitglied  |  join - letzte Einladung annehmen  |  leave - aufstehen  |  host Name - Dealer übergeben  |  rebuy - bei 0 wieder 1000 Chips  |  pause - Geben anhalten/weiter  |  close - Tisch schließen  |  letters - Kartenbuchstaben statt Farbsymbole  |  sound an|aus - Ton, wenn du dran bist  |  status - was am Tisch gerade los ist  |  ki leicht|mittel|schwer - 1 gegen 1 gegen die KI üben (eigene Übungschips)",
+    HELP = "/poker - Fenster mit den offenen Tischen deiner Questbond-Gruppe  |  open [klein groß] - Tisch eröffnen (du gibst, deine Gruppe wird eingeladen)  |  invite [Name] - Questbond-Gruppe erneut einladen, oder ein Mitglied  |  join - letzte Einladung annehmen  |  leave - aufstehen  |  host Name - Dealer übergeben  |  rebuy - bei 0 wieder 1000 Chips  |  pause - Geben anhalten/weiter  |  close - Tisch schließen  |  letters - Kartenbuchstaben statt Farbsymbole  |  sound an|aus - Ton, wenn du dran bist  |  status - was am Tisch gerade los ist  |  ki leicht|mittel|schwer - 1 gegen 1 gegen die KI üben (eigene Übungschips)  |  minimap an|aus - Minimap-Knopf",
     NEED_QUESTBOND = "Tavern Hold'em spielt mit deiner Questbond-Gruppe: Questbond installieren (Launcher) und Freunde eintragen mit /qb add Vorname Nachname.",
     NEED_MEMBERS = "Deine Questbond-Gruppe ist leer: Freunde eintragen mit /qb add Vorname Nachname.",
     NOT_MEMBER = "%s ist nicht in deiner Questbond-Gruppe (/qb add).",
@@ -142,7 +144,9 @@ local de; do   -- German; tests/test_locales.lua (repo root) checks it against E
     REBUY_BTN = "Rebuy (%d Chips)", MENU_BTN = "Menü", ON = "an", OFF = "aus",
     MENU_SOUND = "Ton, wenn ich dran bin: %s", MENU_LETTERS = "Kartenbuchstaben: %s", MENU_STATUS = "Tischstatus in den Chat",
     MENU_INVITE_NAME = "Mitglied einladen ...", MENU_HANDOFF = "Dealer übergeben ...", MENU_CLOSE = "Tisch schließen",
-    MENU_HELP = "Alle Befehle (Chat)", MENU_DEBUG = "Debug-Ausgabe: %s",
+    MENU_HELP = "Alle Befehle (Chat)", MENU_DEBUG = "Debug-Ausgabe: %s", MENU_MINIMAP = "Minimap-Knopf: %s",
+    MM_STATE = "Minimap-Knopf: %s (/poker minimap an|aus).", MM_CLICK = "Klick: Fenster auf/zu",
+    MM_RCLICK = "Rechtsklick: Menü", MM_DRAG = "Ziehen: am Minimap-Rand verschieben",
     ASK_INVITE = "Welches Mitglied deiner Questbond-Gruppe einladen? (Vorname Nachname)",
     ASK_HANDOFF = "Wer wird Dealer? (Vorname Nachname, sitzt am Tisch)", OK = "OK", CANCEL = "Abbrechen",
     NO_SHOW_WIN = "%s gewinnt %d",

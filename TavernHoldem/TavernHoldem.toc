@@ -13,4 +13,5 @@ Net.lua
 Lobby.lua
 Game.lua
 UI.lua
+Minimap.lua
 Main.lua

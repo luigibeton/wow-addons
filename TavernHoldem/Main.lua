@@ -14,6 +14,7 @@ local function init()
   db.chips = db.chips or {}             -- per character, 1000 for a new player
   db.skip = db.skip or {}               -- group members unticked in the window (not invited)
   ns.db = db
+  if ns.Minimap then ns.Minimap.Init(db) end   -- opens the window without a command
   local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or ""
   if not Net.open(realm) or realm == "" then realm = GetRealmName and GetRealmName() or "" end
   if not Net.open(realm) then realm = "" end
@@ -86,6 +87,7 @@ SlashCmdList.TAVERNHOLDEM = function(input)
   elseif cmd == "letters" then ns.ToggleLetters()
   elseif cmd == "status" then Game.PrintStatus()
   elseif cmd == "sound" then ns.SetSound(arg)
+  elseif cmd == "minimap" then ns.Minimap.Slash(arg)
   elseif cmd == "debug" then ns.ToggleDebug()
   else ns.PrintHelp() end
 end

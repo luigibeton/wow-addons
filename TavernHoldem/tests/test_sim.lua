@@ -1,7 +1,7 @@
 -- Protocol simulation: loads the whole addon into three (plus) fake WoW Forever clients
 -- ("First Surname" names, no realm) that talk over a fake addon-message bus (whisper, party).
 -- Run from the TavernHoldem folder: luajit tests/test_sim.lua (or lua 5.2+)
-local FILES = {"Locales.lua", "Engine.lua", "AI.lua", "Net.lua", "Lobby.lua", "Game.lua", "UI.lua", "Main.lua"}
+local FILES = {"Locales.lua", "Engine.lua", "AI.lua", "Net.lua", "Lobby.lua", "Game.lua", "UI.lua", "Minimap.lua", "Main.lua"}
 
 local clock = 0
 local bus = {}

@@ -194,4 +194,50 @@ do   -- German client, 8 players, menu open
   c.ns.UI.ToggleMenu()
   bad = bad + render(c, "table-8p-de-menu", ("8 Spieler, deutscher Client, Menü offen, Hand %d"):format(c.ns.G.snap.hand))
 end
+-- The minimap button: the minimap (stub, 140 px) with the button at its saved angle and the
+-- tooltip as the client would show it (lines from the same locale keys as Minimap.lua).
+local function renderMinimap(c, file, title)
+  local ui, L = c.ui, c.ns.L
+  ui.Invalidate()
+  local mm = c.env.Minimap
+  local ml, mb, mr, mt = ui.Rect(mm)
+  local pad, W, Hh = 60, 0, 0
+  local ox, oy = ml - pad - 300, mt + pad   -- room for the tooltip on the left
+  W, Hh = (mr + pad) - ox, oy - (mb - pad)
+  local function X(x) return x - ox end
+  local function Y(y) return oy - y end
+  local svg = {('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" font-family="Arial">'):format(W, Hh + 24),
+    ('<rect width="%d" height="%d" fill="#2b2418"/>'):format(W, Hh + 24)}
+  local function add(s) svg[#svg + 1] = s end
+  local cx, cy = (ml + mr) / 2, (mb + mt) / 2
+  add(('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#4f6b3a" stroke="#c9b27a" stroke-width="5"/>'):format(X(cx), Y(cy), (mr - ml) / 2))
+  add(('<text x="%.1f" y="%.1f" font-size="11" fill="#e8e0c8" text-anchor="middle">Minimap</text>'):format(X(cx), Y(cy) + 4))
+  local btn = c.ns.Minimap.Button()
+  local bl, bb, br, bt = ui.Rect(btn)
+  local bx, by = (bl + br) / 2, (bb + bt) / 2
+  add(('<circle cx="%.1f" cy="%.1f" r="13" fill="#111"/>'):format(X(bx), Y(by)))
+  add(('<circle cx="%.1f" cy="%.1f" r="8" fill="#e3b341" stroke="#8a6a1a" stroke-width="2"/>'):format(X(bx), Y(by)))
+  add(('<circle cx="%.1f" cy="%.1f" r="14" fill="none" stroke="#c9a640" stroke-width="3"/>'):format(X(bx), Y(by)))
+  -- tooltip to the left of the button (ANCHOR_LEFT)
+  local lines = {{L.TITLE, "#ffd100"}, {c.ns.Game.StatusLine() or "", "#ffffff"}, {L.MM_CLICK, "#808080"},
+    {L.MM_RCLICK, "#808080"}, {L.MM_DRAG, "#808080"}}
+  local tw = 0
+  for _, l in ipairs(lines) do tw = math.max(tw, ui.TextWidth(l[1], 12)) end
+  local tx, ty = X(bl) - tw - 24, Y(bt)
+  add(('<rect x="%.1f" y="%.1f" width="%.1f" height="%d" rx="4" fill="#0b0b18" fill-opacity="0.95" stroke="#888"/>'):format(tx, ty, tw + 16, #lines * 16 + 10))
+  for k, l in ipairs(lines) do
+    add(('<text x="%.1f" y="%.1f" font-size="12" fill="%s">%s</text>'):format(tx + 8, ty + 4 + k * 16, l[2], esc(l[1])))
+  end
+  add(('<text x="6" y="%d" font-size="12" fill="#bbbbbb">%s (Mock, ohne WoW-Client)</text>'):format(Hh + 17, esc(title)))
+  add("</svg>")
+  local path = OUT .. "/" .. file
+  local f = assert(io.open(path .. ".svg", "w")); f:write(table.concat(svg, "\n")); f:close()
+  local ok = os.execute(("magick '%s.svg' '%s.png' 2>/dev/null"):format(path, path))
+  print((ok == true or ok == 0) and (path .. ".png") or (path .. ".svg"))
+end
+do
+  local list = H.world(2, "deDE")
+  local c = playUntil(list, 1, 0, 5)
+  renderMinimap(c, "minimap-button", ("Minimap-Knopf von Tavern Hold'em mit Tooltip, Winkel %d°"):format(c.db.minimap.angle))
+end
 if bad > 0 then os.exit(1) end

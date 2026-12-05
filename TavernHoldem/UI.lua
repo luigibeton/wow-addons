@@ -281,6 +281,8 @@ local MENU_ITEMS = {
     when = function(g) return ns.Game.IsHost() and not g.practice end},
   {key = "close", text = function() return L.MENU_CLOSE end, run = function() ns.Game.Close() end,
     when = function(g) return ns.Game.IsHost() end},
+  {key = "minimap", text = function() return L.MENU_MINIMAP:format(onOff(ns.Minimap and ns.Minimap.Shown())) end,
+    run = function() ns.Minimap.SetShown(not ns.Minimap.Shown()) end, when = function() return ns.Minimap ~= nil end},
   {key = "help", text = function() return L.MENU_HELP end, run = function() ns.PrintHelp() end},
   {key = "debug", text = function() return L.MENU_DEBUG:format(onOff(ns.debug)) end, run = function() ns.ToggleDebug() end},
 }
@@ -303,6 +305,11 @@ local function createMenu()
     menu.items[k] = b
   end
   menu:Hide()
+end
+
+function UI.OpenMenu()
+  if menu and menu:IsShown() then menu:Hide() end
+  UI.ToggleMenu()
 end
 
 function UI.ToggleMenu()
@@ -847,7 +854,8 @@ end
 -- Every slash command (Main.lua) and the place in the window that does the same; DESIGN.md
 -- section 5 has the table for people, tests/test_commands.lua keeps both complete.
 UI.COMMANDS = {
-  show = "close",                                    -- the window itself: close button, Esc
+  show = "minimapButton",                            -- minimap button: click window on/off, right-click menu
+  minimap = "menu.minimap",                          -- menu "Minimap button: on/off"; drag it to move it
   open = "lobbyOpen", new = "lobbyOpen",             -- "Open a table" with the blinds button next to it
   invite = "invite", inv = "invite",                 -- "Invite group"; one member: menu "Invite a member ..."
   join = "lobbyJoin", accept = "lobbyJoin",          -- "Join" in the list of tables, and the invitation popup
@@ -877,6 +885,7 @@ function UI.Regions()
     r.lobbyJoin = lobby.tables[1].join
   end
   if menu then for _, b in ipairs(menu.items) do r["menu." .. b.item.key] = b end end
+  r.minimapButton = ns.Minimap and ns.Minimap.Button()
   for i, s in ipairs(seats) do
     r["seat" .. i] = s; r["seat" .. i .. ".bet"] = s.bet; r["seat" .. i .. ".dealer"] = s.dealer
     r["seat" .. i .. ".card1"] = s.cards[1]; r["seat" .. i .. ".card2"] = s.cards[2]
