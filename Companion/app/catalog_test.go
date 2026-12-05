@@ -17,8 +17,7 @@ func sha(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:
 
 // withCatalog adds addons.json for the given addons (zip already in f.files).
 func withCatalog(f *fakeRelease, addons map[string]string) {
-	var c Catalog
-	c.Release = f.tag
+	c := Catalog{Release: f.tag, LauncherVersion: f.launcherVersion}
 	for name, ver := range addons {
 		z := f.files[name+".zip"]
 		c.Addons = append(c.Addons, CatalogAddon{Name: name, Title: name, Notes: name + " notes", NotesDE: name + " Notizen",
@@ -300,12 +299,13 @@ func TestLauncherAPI(t *testing.T) {
 }
 
 // Owner 05.12.: addons are only installed after a click, also at the very first start and
-// with auto-update on (the default). New catalog addons show up as "new".
+// with auto-update enabled. New catalog addons show up as "new".
 func TestLauncherFirstStartInstallsNothing(t *testing.T) {
 	wow, addons := mkWoW(t)
 	f, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0"), "TankList.zip": addonZip("TankList", "1.1.0")},
 		map[string]string{"Questbond": "0.7.0", "TankList": "1.1.0"})
-	h := &fakeHost{cfg: Config{WoW: wow}} // first start, auto-update on (default)
+	on := true
+	h := &fakeHost{cfg: Config{WoW: wow, AutoUpdate: &on}}
 	l := NewLauncher(h, ts.URL+"/latest", "", func(string) {})
 	if done := l.Check(); len(done) != 0 {
 		t.Fatalf("installed by itself: %v", done)
@@ -370,6 +370,56 @@ func TestLauncherFirstStartInstallsNothing(t *testing.T) {
 	l2.addonOp("update-all", "")
 	if got := states(l2.catalog(), wow); !strings.Contains(got, "Questbond=current") || !strings.Contains(got, "Poker=missing") || !strings.Contains(got, "TankList=missing") {
 		t.Fatal(got)
+	}
+}
+
+func TestLauncherReleaseUpdates(t *testing.T) {
+	wow, addons := mkWoW(t)
+	dir := filepath.Join(addons, "Questbond")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	toc := filepath.Join(dir, "Questbond.toc")
+	if err := os.WriteFile(toc, []byte("## Version: 1.0.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const asset = "QuestbondLauncher.exe"
+	f := &fakeRelease{
+		tag:             "v50.0.0",
+		launcherVersion: Version,
+		files:           map[string][]byte{"Questbond.zip": addonZip("Questbond", "1.1.0"), asset: []byte("running binary")},
+		hits:            map[string]int{},
+	}
+	versions := map[string]string{"Questbond": "1.1.0"}
+	withCatalog(f, versions)
+	ts := f.server(t)
+	exe := filepath.Join(t.TempDir(), asset)
+	l := NewLauncher(&fakeHost{cfg: Config{WoW: wow}}, ts.URL+"/latest", exe, func(s string) { t.Log(s) })
+	l.appOS = "windows" // exercise the Windows update path on every CI platform
+
+	l.Check()
+	st := l.State()
+	if st.Release != f.tag || len(st.Addons) != 1 || st.Addons[0].State != StUpdate || st.AppReady != "" {
+		t.Fatalf("addon-only release: %+v", st)
+	}
+	if f.hits["/dl/"+asset] != 0 || f.hits["/dl/Questbond.zip"] != 0 || tocVersion([]byte(read(toc))) != "1.0.0" {
+		t.Fatal("addon-only release triggered an automatic download")
+	}
+	l.addonOp("update", "Questbond")
+	if got := tocVersion([]byte(read(toc))); got != "1.1.0" {
+		t.Fatalf("addon version after update action: %q", got)
+	}
+
+	f.tag = "v51.0.0"
+	f.launcherVersion = "40.0.0"
+	f.files[asset] = []byte("new launcher binary")
+	withCatalog(f, versions)
+	l.Check()
+	l.Check() // cached release, same staged launcher
+	st = l.State()
+	if st.Release != f.tag || st.AppReady != f.launcherVersion || f.hits["/dl/"+asset] != 1 ||
+		read(pendingPath(exe)) != string(f.files[asset]) || read(pendingPath(exe)+".ver") != f.launcherVersion {
+		t.Fatalf("launcher update: %+v, downloads: %v", st, f.hits)
 	}
 }
 

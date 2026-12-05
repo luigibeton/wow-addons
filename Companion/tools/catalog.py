@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes addons.json, the addon catalog of a release, for the Questbond Launcher.
 
-usage: catalog.py <tag> <zip dir> <addon folder>...   (prints JSON to stdout)
+usage: catalog.py <tag> <launcher version> <zip dir> <addon folder>...   (prints JSON to stdout)
 Per addon: name (folder), title, notes / notes_de (TOC Notes, Notes-deDE), version (TOC),
 changelog (first section of CHANGELOG.md), file (<name>.zip), sha256 and size of the zip.
 """
@@ -20,7 +20,7 @@ def first_section(path):
     parts = [p for p in parts if p.strip()]
     return parts[0].strip() if parts else ""
 
-def main(tag, zipdir, folders):
+def main(tag, launcher_version, zipdir, folders):
     addons = []
     for folder in folders:
         name = os.path.basename(os.path.normpath(folder))
@@ -38,10 +38,10 @@ def main(tag, zipdir, folders):
             "sha256": hashlib.sha256(data).hexdigest(),
             "size": len(data),
         })
-    json.dump({"release": tag, "addons": addons}, sys.stdout, ensure_ascii=False, indent=2)
+    json.dump({"release": tag, "launcher_version": launcher_version, "addons": addons}, sys.stdout, ensure_ascii=False, indent=2)
     print()
 
 if __name__ == "__main__":
-    if len(sys.argv) < 4:
+    if len(sys.argv) < 5:
         sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2], sys.argv[3:])
+    main(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:])

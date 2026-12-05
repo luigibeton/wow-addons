@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const Version = "0.8.12"
+const Version = "0.8.13"
 
 // DefaultServer is the deployed Cloudflare Worker (gruppenstand-sync).
 var DefaultServer = "https://gruppenstand-sync.baeblade.workers.dev"
@@ -30,7 +30,7 @@ type Config struct {
 	WoW    string `json:"wow"`
 	// Autostart: nil = not decided yet (tray mode turns it on at the first start).
 	Autostart *bool `json:"autostart,omitempty"`
-	// AutoUpdate: update installed addons by themselves (nil = on).
+	// AutoUpdate: update installed addons by themselves (nil = off).
 	AutoUpdate *bool `json:"autoUpdate,omitempty"`
 	// KnownAddons: catalog addons the user has seen in the window. A catalog addon not in
 	// it is shown as "new" (nil = nothing seen yet: the first catalog is the baseline).
@@ -42,7 +42,7 @@ type Config struct {
 	AddonsInit bool `json:"addonsInit,omitempty"`
 }
 
-func (c Config) autoUpdate() bool { return c.AutoUpdate == nil || *c.AutoUpdate }
+func (c Config) autoUpdate() bool { return c.AutoUpdate != nil && *c.AutoUpdate }
 
 func configPath(flagPath string) string {
 	if flagPath != "" {

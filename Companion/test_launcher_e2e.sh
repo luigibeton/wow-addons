@@ -15,7 +15,8 @@ trap 'for p in "${PIDS[@]}"; do kill $p 2>/dev/null || true; done; rm -rf "$TMP"
 # Fake release: addons.json, Questbond.zip, TankList.zip, SHA256SUMS + a "latest" JSON.
 REL="$TMP/rel"; mkdir -p "$REL/dl"
 (cd "$ROOT/.." && for a in Questbond TankList; do zip -qr9 "$REL/dl/$a.zip" "$a" -x "$a/tests/*" "$a/DESIGN.md" "$a/README.md"; done)
-python3 -I "$ROOT/tools/catalog.py" v9.9.9 "$REL/dl" "$ROOT/../Questbond" "$ROOT/../TankList" > "$REL/dl/addons.json"
+launcher_version=$(awk -F '"' '/^const Version = / { print $2 }' "$ROOT/app/main.go")
+python3 -I "$ROOT/tools/catalog.py" v9.9.9 "$launcher_version" "$REL/dl" "$ROOT/../Questbond" "$ROOT/../TankList" > "$REL/dl/addons.json"
 sha=sha256sum; command -v sha256sum >/dev/null || sha="shasum -a 256"
 (cd "$REL/dl" && $sha addons.json Questbond.zip TankList.zip > SHA256SUMS)
 RPORT=8798
@@ -55,7 +56,7 @@ start a "$W1" 8781
 s=$(state 8781)
 [ -z "$(ls -A "$W1/Interface/AddOns")" ] && ok "nach dem Start nichts installiert" || bad "installiert ohne Klick: $(ls "$W1/Interface/AddOns")"
 [ "$(field '[a["state"] for a in s["addons"]]' <<<"$s")" = "['missing', 'missing']" ] && ok "beide Addons 'Nicht installiert'" || bad "$s"
-[ "$(field 's["questbond"] or s["autoUpdate"]==False' <<<"$s")" = False ] && ok "Abgleich aus, Auto-Update an" || bad "$s"
+[ "$(field 's["questbond"] or s["autoUpdate"]' <<<"$s")" = False ] && ok "Abgleich aus, Addon-Auto-Update aus" || bad "$s"
 grep -q "installiert" "$TMP/a.log" && bad "Log meldet eine Installation: $(cat "$TMP/a.log")" || ok "Log ohne Installation"
 
 echo "== 2. Klick auf 'Installieren' bei Questbond"

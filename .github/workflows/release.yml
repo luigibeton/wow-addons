@@ -1,6 +1,6 @@
 # Questbond release: tests on every push / PR. A red test stops the release: the build jobs
-# need "test" (and run only if nothing failed), "release" needs the builds. A tag vX.Y.Z (= const Version in
-# Companion/app/main.go) builds the GitHub release the Questbond Launcher installs from:
+# need "test", and "release" needs the builds. A tag vX.Y.Z identifies the GitHub release.
+# The launcher version comes from Companion/app/main.go and is recorded in addons.json.
 # addons.json (catalog), Questbond.zip, TankList.zip, TavernHoldem.zip, QuestbondLauncher.exe,
 # QuestbondLauncher-mac.zip, ANLEITUNG.txt, SHA256SUMS; plus Questbond.exe / Questbond-mac.zip
 # (same binaries, the names launcher 0.6.0 looks for when it updates itself).
@@ -52,22 +52,8 @@ jobs:
         working-directory: TavernHoldem
         run: luajit tests/test_ai.lua 10000 1 && luajit tests/test_practice.lua 500
 
-  check-version:
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Tag matches const Version in main.go
-        run: |
-          want="${GITHUB_REF_NAME#v}"
-          have=$(sed -n 's/^const Version = "\(.*\)"/\1/p' Companion/app/main.go)
-          if [[ "$want" != "$have" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match const Version = \"$have\""; exit 1
-          fi
-
   build-windows:
-    needs: [test, check-version]
-    if: ${{ !failure() && !cancelled() }} # check-version is skipped on branch pushes
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -89,7 +75,7 @@ jobs:
   # it has a time limit (v0.8.11 waited four hours on a flaky run). Its screenshots stay artifacts.
   screenshot-windows:
     needs: build-windows
-    if: ${{ !failure() && !cancelled() }} # check-version is skipped on branch pushes
+    if: ${{ !failure() && !cancelled() }}
     runs-on: windows-latest
     continue-on-error: true
     timeout-minutes: 15
@@ -136,8 +122,7 @@ jobs:
         with: { name: screenshots, path: shots/*.png, if-no-files-found: warn }
 
   build-mac:
-    needs: [test, check-version]
-    if: ${{ !failure() && !cancelled() }} # check-version is skipped on branch pushes
+    needs: test
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -180,24 +165,37 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build-windows, build-mac, package-addons] # not screenshot-windows: it must not block a release
     runs-on: ubuntu-latest
+    concurrency:
+      group: publish-questbond-release
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/download-artifact@v4
         with: { name: windows, path: dist }
       - uses: actions/download-artifact@v4
         with: { name: mac, path: dist }
       - uses: actions/download-artifact@v4
         with: { name: addons, path: dist }
+      - name: Check release and launcher versions
+        id: check-version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          launcher_version=$(python3 -I Companion/tools/release_version.py "$GITHUB_REF_NAME" "$previous")
+          echo "launcher_version=$launcher_version" >> "$GITHUB_OUTPUT"
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          LAUNCHER_VERSION: ${{ steps.check-version.outputs.launcher_version }}
         run: |
           ver="${GITHUB_REF_NAME#v}"
           cp Companion/ANLEITUNG.txt dist/ANLEITUNG.txt
           cp dist/QuestbondLauncher.exe dist/Questbond.exe # name of launcher 0.6.0
-          python3 -I Companion/tools/catalog.py "$GITHUB_REF_NAME" dist Questbond TankList TavernHoldem > dist/addons.json
+          python3 -I Companion/tools/catalog.py "$GITHUB_REF_NAME" "$LAUNCHER_VERSION" dist Questbond TankList TavernHoldem > dist/addons.json
           cat dist/addons.json
           (cd dist && sha256sum addons.json Questbond.zip TankList.zip TavernHoldem.zip QuestbondLauncher.exe Questbond.exe \
             QuestbondLauncher-mac.zip Questbond-mac.zip ANLEITUNG.txt > SHA256SUMS && cat SHA256SUMS)
@@ -205,9 +203,9 @@ jobs:
           tl=$(awk -F: '/^## Version:/ { gsub(/[ \t\r]/, "", $2); print $2; exit }' TankList/TankList.toc)
           th=$(awk -F: '/^## Version:/ { gsub(/[ \t\r]/, "", $2); print $2; exit }' TavernHoldem/TavernHoldem.toc)
           cat > notes.md <<NOTES
-          Questbond Launcher $ver with the addons Questbond $qb, TankList $tl and Tavern Hold'em $th for WoW Forever.
+          Questbond Launcher $LAUNCHER_VERSION with the addons Questbond $qb, TankList $tl and Tavern Hold'em $th for WoW Forever.
 
-          - Windows: \`QuestbondLauncher.exe\` (nothing to unpack; unsigned: "More info" → "Run anyway"). It installs and updates the addons and itself.
+          - Windows: \`QuestbondLauncher.exe\` (nothing to unpack; unsigned: "More info" → "Run anyway"). It offers addon updates and updates itself when a new launcher version is available.
           - macOS: \`QuestbondLauncher-mac.zip\` (Apple Silicon + Intel; unsigned: right-click → Open).
           - \`Questbond.exe\`, \`Questbond-mac.zip\`: the same app under its old name (self-update of 0.6.0).
           - Addons by hand: \`Questbond.zip\`, \`TankList.zip\`, \`TavernHoldem.zip\` into \`_forever_/Interface/AddOns\`.

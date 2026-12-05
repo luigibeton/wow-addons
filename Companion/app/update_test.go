@@ -11,17 +11,17 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
 
 // fakeRelease serves a GitHub "latest release" with the given files plus SHA256SUMS.
 type fakeRelease struct {
-	tag   string
-	files map[string][]byte
-	sums  map[string]string // overrides
-	hits  map[string]int
+	tag             string
+	launcherVersion string
+	files           map[string][]byte
+	sums            map[string]string // overrides
+	hits            map[string]int
 }
 
 func (f *fakeRelease) server(t *testing.T) *httptest.Server {
@@ -111,28 +111,20 @@ func TestNewerVersion(t *testing.T) {
 }
 
 func TestSelfUpdate(t *testing.T) {
-	asset, inner := appAsset()
-	if asset == "" {
-		t.Skip("no app asset on " + runtime.GOOS)
-	}
+	asset, inner := appAsset("darwin")
 	newBin := []byte("NEW BINARY")
-	file := newBin
-	if inner != "" {
-		file = mkzip(map[string]string{inner: string(newBin)})
-	}
-	f := &fakeRelease{tag: "v99.0.0", hits: map[string]int{}, files: map[string][]byte{asset: file}}
+	file := mkzip(map[string]string{inner: string(newBin)})
+	f := &fakeRelease{tag: "v100.0.0", launcherVersion: "99.0.0", hits: map[string]int{}, files: map[string][]byte{asset: file}}
+	withCatalog(f, nil)
 	ts := f.server(t)
 	exe := filepath.Join(t.TempDir(), "Questbond.exe")
 	os.WriteFile(exe, []byte("OLD"), 0o755)
 	u := NewUpdater(ts.URL+"/latest", "", exe)
-	r, err := u.Latest()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v, err := u.DownloadApp(r); err != nil || v != "99.0.0" {
+	c := load(t, u)
+	if v, err := u.DownloadApp(c, "darwin"); err != nil || v != "99.0.0" {
 		t.Fatalf("%q %v", v, err)
 	}
-	if v, _ := u.DownloadApp(r); v != "" || f.hits["/dl/"+asset] != 1 {
+	if v, _ := u.DownloadApp(c, "darwin"); v != "99.0.0" || f.hits["/dl/"+asset] != 1 {
 		t.Fatal("downloaded twice")
 	}
 	if read(exe) != "OLD" {
@@ -154,10 +146,10 @@ func TestSelfUpdate(t *testing.T) {
 	if swapped, err := ApplyPendingApp(exe); swapped || err == nil || read(exe) != string(newBin) {
 		t.Fatal("tampered update applied")
 	}
-	// Same or older release: nothing to do.
-	f.tag = "v" + Version
-	r, _ = u.Latest()
-	if v, _ := u.DownloadApp(r); v != "" {
-		t.Fatal("downloaded same version")
+	// A legacy catalog has no launcher version. Its tag cannot trigger a download.
+	f.launcherVersion = ""
+	withCatalog(f, nil)
+	if v, err := u.DownloadApp(load(t, u), "darwin"); err != nil || v != "" || f.hits["/dl/"+asset] != 1 {
+		t.Fatalf("legacy catalog triggered a launcher update: %q, %v", v, err)
 	}
 }

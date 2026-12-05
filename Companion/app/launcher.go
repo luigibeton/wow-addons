@@ -15,7 +15,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
-	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -52,10 +52,11 @@ type Host interface {
 }
 
 type Launcher struct {
-	host Host
-	api  string
-	exe  string
-	log  func(string)
+	host  Host
+	api   string
+	exe   string
+	appOS string
+	log   func(string)
 
 	op sync.Mutex // one addon operation at a time
 
@@ -80,7 +81,7 @@ type Launcher struct {
 func NewLauncher(host Host, api, exe string, log func(string)) *Launcher {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
-	return &Launcher{host: host, api: api, exe: exe, log: log, token: hex.EncodeToString(b), relCache: &ReleaseCache{}}
+	return &Launcher{host: host, api: api, exe: exe, appOS: runtime.GOOS, log: log, token: hex.EncodeToString(b), relCache: &ReleaseCache{}}
 }
 
 func (l *Launcher) updater() *Updater {
@@ -106,7 +107,7 @@ func (l *Launcher) Check() []string {
 	l.set(func() { l.busy = "*" })
 	defer l.set(func() { l.busy = "" })
 	u := l.updater()
-	r, c, err := l.loadCatalog(u)
+	c, err := l.loadCatalog(u)
 	if err != nil {
 		l.log("Update-Prüfung: " + err.Error())
 		l.set(func() { l.catErr, l.checked = err.Error(), time.Now() })
@@ -132,30 +133,25 @@ func (l *Launcher) Check() []string {
 		err = uerr
 	}
 	l.installed(done, err)
-	if v, err := u.DownloadApp(r); err != nil {
+	if v, err := u.DownloadApp(c, l.appOS); err != nil {
 		l.log("App-Update: " + err.Error())
-	} else if v != "" {
+	} else {
 		l.set(func() { l.appReady = v })
-	} else if NewerVersion(r.Version(), Version) {
-		if _, err := os.Stat(pendingPath(l.exe)); err == nil {
-			l.set(func() { l.appReady = r.Version() })
-		}
 	}
 	return done
 }
 
 // loadCatalog reads the newest release and its catalog; an unchanged release (304) keeps the
 // catalog already loaded without downloading addons.json again.
-func (l *Launcher) loadCatalog(u *Updater) (*Release, *Catalog, error) {
+func (l *Launcher) loadCatalog(u *Updater) (*Catalog, error) {
 	r, err := u.Latest()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if cur := l.catalog(); cur != nil && cur.rel == r {
-		return r, cur, nil
+		return cur, nil
 	}
-	c, err := u.Catalog(r)
-	return r, c, err
+	return u.Catalog(r)
 }
 
 // applyCatalog shows a catalog: addons not seen before are marked "new" at once, and each new
@@ -213,7 +209,7 @@ func (l *Launcher) Refresh() {
 		return
 	}
 	defer l.op.Unlock()
-	_, c, err := l.loadCatalog(l.updater())
+	c, err := l.loadCatalog(l.updater())
 	if err != nil {
 		l.log("Katalog: " + err.Error())
 		l.set(func() { l.catErr, l.checked, l.lastRef = err.Error(), time.Now(), time.Now() })

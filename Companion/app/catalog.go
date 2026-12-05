@@ -35,9 +35,10 @@ type CatalogAddon struct {
 }
 
 type Catalog struct {
-	Release string         `json:"release"`
-	Addons  []CatalogAddon `json:"addons"`
-	rel     *Release
+	Release         string         `json:"release"`
+	LauncherVersion string         `json:"launcher_version"`
+	Addons          []CatalogAddon `json:"addons"`
+	rel             *Release
 }
 
 var addonNameRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$`)
@@ -55,6 +56,7 @@ func (u *Updater) Catalog(r *Release) (*Catalog, error) {
 		if err := json.Unmarshal(b, &raw); err != nil {
 			return nil, fmt.Errorf("addons.json: %w", err)
 		}
+		c.LauncherVersion = raw.LauncherVersion
 		seen := map[string]bool{}
 		for _, a := range raw.Addons {
 			if !addonNameRe.MatchString(a.Name) || strings.EqualFold(a.Name, "QuestbondData") || seen[strings.ToLower(a.Name)] {

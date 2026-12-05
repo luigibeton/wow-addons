@@ -20,7 +20,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,9 +52,6 @@ func (r *Release) asset(name string) *Asset {
 	}
 	return nil
 }
-
-// Version of the release ("v0.6.0" -> "0.6.0").
-func (r *Release) Version() string { return strings.TrimPrefix(r.Tag, "v") }
 
 type Updater struct {
 	API   string
@@ -319,8 +315,8 @@ func installAddon(zr *zip.Reader, wow, addons, name, dir string, exists bool) er
 // ----------------------------------------------------------------------------------------
 
 // appAsset: release file of the app for this system, and the file inside it (mac: zip).
-func appAsset() (asset, inner string) {
-	switch runtime.GOOS {
+func appAsset(goos string) (asset, inner string) {
+	switch goos {
 	case "windows":
 		return "QuestbondLauncher.exe", ""
 	case "darwin":
@@ -329,19 +325,25 @@ func appAsset() (asset, inner string) {
 	return "", ""
 }
 
+var launcherVersionRe = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
 func pendingPath(exe string) string { return exe + ".new" }
 
 // DownloadApp puts a newer app next to the running one (<exe>.new plus <exe>.new.sha256).
-// Returns the new version, or "" if there is nothing to do.
-func (u *Updater) DownloadApp(r *Release) (string, error) {
-	asset, inner := appAsset()
-	if u.Exe == "" || asset == "" || r.asset(asset) == nil || !NewerVersion(r.Version(), Version) {
+// Returns the staged launcher version, including one downloaded by an earlier check.
+func (u *Updater) DownloadApp(c *Catalog, goos string) (string, error) {
+	asset, inner := appAsset(goos)
+	version := c.LauncherVersion
+	if u.Exe == "" || asset == "" || c.rel.asset(asset) == nil || !launcherVersionRe.MatchString(version) || !NewerVersion(version, Version) {
 		return "", nil
 	}
-	if b, err := os.ReadFile(pendingPath(u.Exe) + ".ver"); err == nil && string(b) == r.Version() {
-		return "", nil // already downloaded
+	p := pendingPath(u.Exe)
+	if b, err := os.ReadFile(p + ".ver"); err == nil && string(b) == version {
+		if _, err := os.Stat(p); err == nil {
+			return version, nil
+		}
 	}
-	b, _, err := u.download(r, asset)
+	b, _, err := u.download(c.rel, asset)
 	if err != nil {
 		return "", err
 	}
@@ -369,14 +371,13 @@ func (u *Updater) DownloadApp(r *Release) (string, error) {
 		}
 	}
 	sum := sha256.Sum256(b)
-	p := pendingPath(u.Exe)
 	if err := os.WriteFile(p, b, 0o755); err != nil {
 		return "", fmt.Errorf("App-Update nicht speicherbar (Ordner schreibgeschützt?): %w", err)
 	}
 	_ = os.WriteFile(p+".sha256", []byte(hex.EncodeToString(sum[:])), 0o644)
-	_ = os.WriteFile(p+".ver", []byte(r.Version()), 0o644)
-	u.Log(fmt.Sprintf("App %s geladen, wird beim nächsten Start installiert", r.Version()))
-	return r.Version(), nil
+	_ = os.WriteFile(p+".ver", []byte(version), 0o644)
+	u.Log(fmt.Sprintf("App %s geladen, wird beim nächsten Start installiert", version))
+	return version, nil
 }
 
 // ApplyPendingApp swaps <exe>.new in (old one becomes <exe>.old). Called at start, before
