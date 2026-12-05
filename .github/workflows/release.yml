@@ -205,7 +205,7 @@ jobs:
           cat > notes.md <<NOTES
           Questbond Launcher $LAUNCHER_VERSION with the addons Questbond $qb, TankList $tl and Tavern Hold'em $th for WoW Forever.
 
-          - Windows: \`QuestbondLauncher.exe\` (nothing to unpack; unsigned: "More info" → "Run anyway"). It offers addon updates and updates itself when a new launcher version is available.
+          - Windows: \`QuestbondLauncher.exe\` (nothing to unpack; unsigned: "More info" → "Run anyway"). It keeps installed addons up to date and updates itself when a new launcher version is available.
           - macOS: \`QuestbondLauncher-mac.zip\` (Apple Silicon + Intel; unsigned: right-click → Open).
           - \`Questbond.exe\`, \`Questbond-mac.zip\`: the same app under its old name (self-update of 0.6.0).
           - Addons by hand: \`Questbond.zip\`, \`TankList.zip\`, \`TavernHoldem.zip\` into \`_forever_/Interface/AddOns\`.

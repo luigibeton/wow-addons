@@ -11,8 +11,8 @@ DEUTSCH
    Im Fenster außerdem: Aktualisieren, Entfernen, „Alle aktualisieren“, WoW-Ordner ändern, Gruppencode und Abgleich.
    Der Launcher aktualisiert sich auch selbst („Jetzt neu starten“).
 4. Fenster zu: er läuft weiter als Symbol (goldenes „!“) im Infobereich, startet mit Windows,
-   gleicht eure Quest-Stände ab (nur mit installiertem Questbond) und zeigt Updates für installierte
-   Addons an. Automatische Updates kannst du unter „Addons automatisch aktualisieren“ einschalten.
+   gleicht eure Quest-Stände ab (nur mit installiertem Questbond) und hält die installierten Addons
+   aktuell („Addons automatisch aktualisieren“).
    Neue Addons erscheinen von selbst im Fenster mit
    „Neu“ (Prüfung alle 5 Minuten und beim Öffnen des Fensters, dazu einmal eine Benachrichtigung)
    und kommen erst nach einem Klick auf „Installieren“. Klick aufs Symbol öffnet das Fenster.

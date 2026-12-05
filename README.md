@@ -19,9 +19,8 @@ GitHub Actions (`.github/workflows/`), Tests laufen jeweils vorher:
 Der Tag steigt bei jedem Release. `const Version` in `Companion/app/main.go` steigt nur bei Änderungen
 am Launcher und steht als `launcher_version` im Katalog. Alte Launcher der Reihe 0.8.x laden die neue
 Logik noch anhand des Tags. Die Download-Dateien bleiben daher in jedem Release verfügbar.
-Die Version jedes Addons steht in seiner TOC unter `## Version`. Der Launcher bietet Updates an und
-installiert Addons nach einem Klick. Automatische Updates für bereits installierte Addons lassen sich
-einschalten. Questbond übernimmt weiterhin Installationen von Hearthbound/GruppenStand. Neue
+Die Version jedes Addons steht in seiner TOC unter `## Version`. Der Launcher aktualisiert installierte Addons
+standardmäßig automatisch. Neue Addons installiert er nach einem Klick. Questbond übernimmt weiterhin Installationen von Hearthbound/GruppenStand. Neue
 Katalog-Addons zeigt das Fenster als „Neu“. Download für
 Freunde, fest: <https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe>.
 Neues Addon: Ordner anlegen, in `release.yml` bei Zips und `catalog.py` eintragen. Vor dem Tag die `CHANGELOG.md` ergänzen. Ein Push auf `main` baut alles nur zur Probe

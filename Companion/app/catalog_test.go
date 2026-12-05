@@ -299,13 +299,12 @@ func TestLauncherAPI(t *testing.T) {
 }
 
 // Owner 05.12.: addons are only installed after a click, also at the very first start and
-// with auto-update enabled. New catalog addons show up as "new".
+// with auto-update enabled by default. New catalog addons show up as "new".
 func TestLauncherFirstStartInstallsNothing(t *testing.T) {
 	wow, addons := mkWoW(t)
 	f, ts := release(t, map[string][]byte{"Questbond.zip": addonZip("Questbond", "0.7.0"), "TankList.zip": addonZip("TankList", "1.1.0")},
 		map[string]string{"Questbond": "0.7.0", "TankList": "1.1.0"})
-	on := true
-	h := &fakeHost{cfg: Config{WoW: wow, AutoUpdate: &on}}
+	h := &fakeHost{cfg: Config{WoW: wow}}
 	l := NewLauncher(h, ts.URL+"/latest", "", func(string) {})
 	if done := l.Check(); len(done) != 0 {
 		t.Fatalf("installed by itself: %v", done)
@@ -387,27 +386,36 @@ func TestLauncherReleaseUpdates(t *testing.T) {
 	f := &fakeRelease{
 		tag:             "v50.0.0",
 		launcherVersion: Version,
-		files:           map[string][]byte{"Questbond.zip": addonZip("Questbond", "1.1.0"), asset: []byte("running binary")},
-		hits:            map[string]int{},
+		files: map[string][]byte{
+			"Questbond.zip": addonZip("Questbond", "1.1.0"),
+			"TankList.zip":  addonZip("TankList", "1.0.0"),
+			asset:           []byte("running binary"),
+		},
+		hits: map[string]int{},
 	}
-	versions := map[string]string{"Questbond": "1.1.0"}
+	versions := map[string]string{"Questbond": "1.1.0", "TankList": "1.0.0"}
 	withCatalog(f, versions)
 	ts := f.server(t)
 	exe := filepath.Join(t.TempDir(), asset)
 	l := NewLauncher(&fakeHost{cfg: Config{WoW: wow}}, ts.URL+"/latest", exe, func(s string) { t.Log(s) })
 	l.appOS = "windows" // exercise the Windows update path on every CI platform
 
-	l.Check()
+	if done := l.Check(); len(done) != 1 || done[0] != "Questbond 1.1.0" {
+		t.Fatalf("addon-only release installed: %v", done)
+	}
 	st := l.State()
-	if st.Release != f.tag || len(st.Addons) != 1 || st.Addons[0].State != StUpdate || st.AppReady != "" {
+	status := make(map[string]string)
+	for _, addon := range st.Addons {
+		status[addon.Name] = addon.State
+	}
+	if st.Release != f.tag || status["Questbond"] != StCurrent || status["TankList"] != StMissing || st.AppReady != "" {
 		t.Fatalf("addon-only release: %+v", st)
 	}
-	if f.hits["/dl/"+asset] != 0 || f.hits["/dl/Questbond.zip"] != 0 || tocVersion([]byte(read(toc))) != "1.0.0" {
-		t.Fatal("addon-only release triggered an automatic download")
+	if f.hits["/dl/"+asset] != 0 || f.hits["/dl/TankList.zip"] != 0 || f.hits["/dl/Questbond.zip"] != 1 {
+		t.Fatalf("addon-only release downloads: %v", f.hits)
 	}
-	l.addonOp("update", "Questbond")
 	if got := tocVersion([]byte(read(toc))); got != "1.1.0" {
-		t.Fatalf("addon version after update action: %q", got)
+		t.Fatalf("addon version after automatic update: %q", got)
 	}
 
 	f.tag = "v51.0.0"

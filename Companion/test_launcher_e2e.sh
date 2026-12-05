@@ -56,7 +56,7 @@ start a "$W1" 8781
 s=$(state 8781)
 [ -z "$(ls -A "$W1/Interface/AddOns")" ] && ok "nach dem Start nichts installiert" || bad "installiert ohne Klick: $(ls "$W1/Interface/AddOns")"
 [ "$(field '[a["state"] for a in s["addons"]]' <<<"$s")" = "['missing', 'missing']" ] && ok "beide Addons 'Nicht installiert'" || bad "$s"
-[ "$(field 's["questbond"] or s["autoUpdate"]' <<<"$s")" = False ] && ok "Abgleich aus, Addon-Auto-Update aus" || bad "$s"
+[ "$(field 's["questbond"] or not s["autoUpdate"]' <<<"$s")" = False ] && ok "Abgleich aus, Addon-Auto-Update an" || bad "$s"
 grep -q "installiert" "$TMP/a.log" && bad "Log meldet eine Installation: $(cat "$TMP/a.log")" || ok "Log ohne Installation"
 
 echo "== 2. Klick auf 'Installieren' bei Questbond"
