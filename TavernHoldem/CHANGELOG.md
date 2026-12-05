@@ -1,3 +1,10 @@
+# Tavern Hold'em 0.5.1
+
+- **Fenstergröße einstellbar.** Unten rechts gibt es einen Griff: Ziehen macht den ganzen Tisch kleiner oder größer, Sitze, Karten, Chips und Schrift wachsen mit, nichts überlappt und nichts wird abgeschnitten. Von 80 % bis 160 %, nie größer als der Bildschirm; das Seitenverhältnis bleibt. Die Größe wird gespeichert. Zurück auf 100 % über das Menü. Im Kampf lässt sich die Größe nicht ändern, der Griff ist dann ausgeblendet.
+- Auf kleinen Bildschirmen öffnet sich das Fenster gleich so groß, dass es passt.
+- Im Client noch ungeprüft.
+- **Resizable window.** Drag the grip at the bottom right: the whole table scales, seats, cards, chips and text included, nothing overlaps or gets cut. 80 % to 160 %, never bigger than the screen, aspect kept, size saved; back to 100 % in the menu. Not in combat. Not yet checked in the client.
+
 # Tavern Hold'em 0.5.0
 
 - **Tisch ohne Überlappungen.** Jeder Platz hat feste Zonen: Name, Chips und die letzte Aktion („geht mit 20“, „erhöht auf 80“) stehen im Platz selbst, der Einsatz-Chip liegt versetzt Richtung Tischmitte neben den Karten, der Dealer-Button hat eine eigene Ablage auf der anderen Seite und liegt nie unter Karten. Pot und Board haben die Mitte für sich; beim Showdown ersetzt der Gewinner-Text die Pot-Zeile. Vorher lag zu zweit alles auf einer Linie: der Chip der KI auf „Pot 40“, der Dealer-Button unter ihren Karten, „KI geht mit“ auf deinem eigenen Chip.

@@ -16,7 +16,8 @@ nur sie haben die Addons). Ohne Questbond oder mit leerer Liste zeigt das Fenste
 3. Ab zwei Spielern wird automatisch gegeben. Du sitzt unten, deine Karten liegen groß unten links.
    Bist du dran, leuchtet dein Platz, es gibt einen Ton (`/poker sound aus` schaltet ihn ab) und einen
    Zeitbalken (60 s). Rechts unten: Passen, Schieben/Mitgehen, Erhöhen; den Betrag wählst du mit dem
-   Regler, im Feld oder mit „½ Pot“, „Pot“, „All-in“. UX-Notizen: `DESIGN.md`.
+   Regler, im Feld oder mit „½ Pot“, „Pot“, „All-in“. Größe: Griff unten rechts (80–160 %, wird
+   gespeichert). UX-Notizen: `DESIGN.md`.
 4. Jeder startet mit 1000 Chips. Pleite? Knopf „Rebuy“ unter deinem Platz oder `/poker rebuy`. Aufstehen: Knopf „Aufstehen“ oder `/poker leave`.
 
 **Allein üben:** Im Fenster oben „Gegen die KI üben (1 gegen 1)“: Leicht, Mittel oder Schwer anklicken

@@ -15,7 +15,8 @@ local UI = {}
 ns.UI = UI
 
 local W, H = 680, 536
-local FELT_W, FELT_H, FELT_Y = 560, 250, -195      -- felt centre, from the top of the window
+local TITLE_H = 24                                 -- title bar of the frame template (does not scale)
+local FELT_W, FELT_H, FELT_Y = 560, 250, -171      -- felt centre, from the top of the canvas (under the title bar)
 local SEAT_W, SEAT_H = 118, 48                     -- name, chips (+ status), action, time bar
 local CARD_GAP = 26                                -- small cards: centre to centre
 
@@ -54,7 +55,7 @@ local SOUND_WARN = {"ALARM_CLOCK_WARNING_2", 12867}
 local frame, felt, header, statusText, topStatus, potText, banner, handName, waitText
 local seats, boardCards, myCards = {}, {}, {}
 local bFold, bCall, bRaise, bHalf, bPot, bAllin, bHost, bBack, bInvite, bLeave, bRebuy, bMenu, amount, slider
-local menu, closeButton
+local menu, closeButton, canvas, grip   -- canvas: everything of the window that scales (0.5.1)
 local lobby
 local LOBBY_TABLES, LOBBY_MEMBERS = 4, 8
 local BLIND_STEPS = {{5, 10}, {10, 20}, {25, 50}, {50, 100}, {100, 200}}
@@ -283,16 +284,18 @@ local MENU_ITEMS = {
     when = function(g) return ns.Game.IsHost() end},
   {key = "minimap", text = function() return L.MENU_MINIMAP:format(onOff(ns.Minimap and ns.Minimap.Shown())) end,
     run = function() ns.Minimap.SetShown(not ns.Minimap.Shown()) end, when = function() return ns.Minimap ~= nil end},
+  {key = "size", text = function() return L.MENU_SIZE:format(math.floor(UI.GetScale() * 100 + 0.5)) end,
+    run = function() UI.SetScale(1, true) end},
   {key = "help", text = function() return L.MENU_HELP end, run = function() ns.PrintHelp() end},
   {key = "debug", text = function() return L.MENU_DEBUG:format(onOff(ns.debug)) end, run = function() ns.ToggleDebug() end},
 }
 local MENU_W, MENU_ROW = 210, 22
 
 local function createMenu()
-  bMenu = button(frame, L.MENU_BTN, 64, 20, function() UI.ToggleMenu() end)
-  bMenu:SetPoint("TOPRIGHT", -10, -26)
-  menu = CreateFrame("Frame", nil, frame)
-  menu:SetFrameLevel(frame:GetFrameLevel() + 40)
+  bMenu = button(canvas, L.MENU_BTN, 64, 20, function() UI.ToggleMenu() end)
+  bMenu:SetPoint("TOPRIGHT", -10, -2)
+  menu = CreateFrame("Frame", nil, canvas)
+  menu:SetFrameLevel(canvas:GetFrameLevel() + 40)
   menu:SetPoint("TOPRIGHT", bMenu, "BOTTOMRIGHT", 0, -2)
   menu:SetWidth(MENU_W)
   local bg = texture(menu, "BACKGROUND", nil, 0.04, 0.04, 0.05, 0.96); bg:SetAllPoints()
@@ -330,9 +333,9 @@ function UI.ToggleMenu()
 end
 
 local function createTable()
-  felt = CreateFrame("Frame", nil, frame)
+  felt = CreateFrame("Frame", nil, canvas)
   felt:SetSize(FELT_W + 24, FELT_H + 24)
-  felt:SetPoint("CENTER", frame, "TOP", 0, FELT_Y)
+  felt:SetPoint("CENTER", canvas, "TOP", 0, FELT_Y)
   -- wooden rim, felt, a darker inner line
   local rim = oval(felt, "BACKGROUND", FELT_W + 24, FELT_H + 24, 0.36, 0.22, 0.11, 1, "Interface\\FrameGeneral\\UI-Background-Marble")
   rim:SetPoint("CENTER")
@@ -360,46 +363,46 @@ local function createTable()
 
   -- my cards, large, bottom left
   for k = 1, 2 do
-    local c = makeCard(frame, 60, 84)
+    local c = makeCard(canvas, 60, 84)
     c:SetPoint("BOTTOMLEFT", 16 + (k - 1) * 66, 96)
     myCards[k] = c
   end
-  handName = font(frame, "GameFontNormal"); handName:SetPoint("BOTTOMLEFT", 18, 76)
-  header = font(frame, "GameFontDisableSmall"); header:SetPoint("BOTTOMLEFT", 14, 42)
+  handName = font(canvas, "GameFontNormal"); handName:SetPoint("BOTTOMLEFT", 18, 76)
+  header = font(canvas, "GameFontDisableSmall"); header:SetPoint("BOTTOMLEFT", 14, 42)
   -- status line: between "Stand up" (left) and "Invite group" + "Menu" (right); long names are cut
-  topStatus = font(frame, "GameFontNormalLarge"); topStatus:SetPoint("TOPLEFT", 116, -29); topStatus:SetPoint("TOPRIGHT", -194, -29)
+  topStatus = font(canvas, "GameFontNormalLarge"); topStatus:SetPoint("TOPLEFT", 116, -5); topStatus:SetPoint("TOPRIGHT", -194, -5)
   topStatus:SetJustifyH("CENTER"); topStatus:SetWordWrap(false)
-  statusText = font(frame, "GameFontHighlight"); statusText:SetPoint("BOTTOMRIGHT", -16, 72); statusText:SetJustifyH("RIGHT")
+  statusText = font(canvas, "GameFontHighlight"); statusText:SetPoint("BOTTOMRIGHT", -16, 72); statusText:SetJustifyH("RIGHT")
 
   local Game = ns.Game
   -- Action bar: row 2 (big buttons), row 1 (amount: slider, box, 1/2 pot, pot, all-in)
-  bRaise = button(frame, L.RAISE, 126, 28, function()
+  bRaise = button(canvas, L.RAISE, 126, 28, function()
     local lg = myLegal(); if not lg or not lg.canRaise then return end
     local v = clampAmount(readAmount(), lg)
     if v >= lg.maxTo then Game.Do("allin") else Game.Do("raise", v) end
   end)
-  bRaise:SetPoint("BOTTOMRIGHT", -14, 12)
-  bCall = button(frame, L.CHECK, 136, 28, function()
+  bRaise:SetPoint("BOTTOMRIGHT", -24, 12)   -- room for the size grip in the corner
+  bCall = button(canvas, L.CHECK, 136, 28, function()
     local lg = myLegal(); if not lg then return end
     Game.Do(lg.check and "check" or "call")
   end)
   bCall:SetPoint("RIGHT", bRaise, "LEFT", -6, 0)
-  bFold = button(frame, L.FOLD, 92, 28, function() Game.Do("fold") end)
+  bFold = button(canvas, L.FOLD, 92, 28, function() Game.Do("fold") end)
   bFold:SetPoint("RIGHT", bCall, "LEFT", -6, 0)
 
-  bAllin = button(frame, L.ALLIN, 58, 20, function()
+  bAllin = button(canvas, L.ALLIN, 58, 20, function()
     local lg = myLegal(); if lg and lg.canRaise then setAmount(lg.maxTo) end
   end)
-  bAllin:SetPoint("BOTTOMRIGHT", -14, 46)
-  bPot = button(frame, L.POT_BTN, 46, 20, function()
+  bAllin:SetPoint("BOTTOMRIGHT", -24, 46)
+  bPot = button(canvas, L.POT_BTN, 46, 20, function()
     local lg = myLegal(); if lg and lg.canRaise then setAmount(potRaise(lg, 1)) end
   end)
   bPot:SetPoint("RIGHT", bAllin, "LEFT", -3, 0)
-  bHalf = button(frame, L.HALF_POT, 52, 20, function()
+  bHalf = button(canvas, L.HALF_POT, 52, 20, function()
     local lg = myLegal(); if lg and lg.canRaise then setAmount(potRaise(lg, 0.5)) end
   end)
   bHalf:SetPoint("RIGHT", bPot, "LEFT", -3, 0)
-  amount = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+  amount = CreateFrame("EditBox", nil, canvas, "InputBoxTemplate")
   amount:SetSize(58, 20); amount:SetPoint("RIGHT", bHalf, "LEFT", -8, 0); amount:SetAutoFocus(false); amount:SetNumeric(true)
   amount:SetScript("OnEnterPressed", function(s) s:ClearFocus(); bRaise:Click() end)
   amount:SetScript("OnEscapePressed", amount.ClearFocus)
@@ -408,7 +411,7 @@ local function createTable()
     local v = tonumber(s:GetText())
     if v then settingSlider = true; slider:SetValue(v); settingSlider = false end
   end)
-  slider = CreateFrame("Slider", nil, frame, "BackdropTemplate")
+  slider = CreateFrame("Slider", nil, canvas, "BackdropTemplate")
   slider:SetOrientation("HORIZONTAL"); slider:SetSize(150, 16)
   slider:SetPoint("RIGHT", amount, "LEFT", -12, 0)
   if slider.SetBackdrop then
@@ -423,14 +426,14 @@ local function createTable()
     amount:SetText(tostring(math.floor(v + 0.5)))
   end)
 
-  bHost = button(frame, L.PAUSE, 76, 22, function() Game.Pause() end)
+  bHost = button(canvas, L.PAUSE, 76, 22, function() Game.Pause() end)
   bHost:SetPoint("BOTTOMLEFT", 14, 12)
-  bBack = button(frame, L.BACK, 112, 22, function() Game.Back() end)
+  bBack = button(canvas, L.BACK, 112, 22, function() Game.Back() end)
   bBack:SetPoint("LEFT", bHost, "RIGHT", 4, 0)
-  bInvite = button(frame, L.INVITE_BTN, 112, 20, function() Game.Invite() end)
+  bInvite = button(canvas, L.INVITE_BTN, 112, 20, function() Game.Invite() end)
   bInvite:SetPoint("TOPRIGHT", bMenu, "TOPLEFT", -4, 0)
-  bLeave = button(frame, L.LEAVE_BTN, 100, 20, function() Game.Leave() end)
-  bLeave:SetPoint("TOPLEFT", 10, -26)
+  bLeave = button(canvas, L.LEAVE_BTN, 100, 20, function() Game.Leave() end)
+  bLeave:SetPoint("TOPLEFT", 10, -2)
 
   -- smooth time bar
   local acc = 0
@@ -444,8 +447,8 @@ end
 
 local function createLobby()
   local Game, Lobby = ns.Game, ns.Lobby
-  lobby = CreateFrame("Frame", nil, frame)
-  lobby:SetPoint("TOPLEFT", 0, -26); lobby:SetPoint("BOTTOMRIGHT")
+  lobby = CreateFrame("Frame", nil, canvas)
+  lobby:SetPoint("TOPLEFT", 0, -2); lobby:SetPoint("BOTTOMRIGHT")
   local function text(template, x, y)
     local fs = lobby:CreateFontString(nil, "OVERLAY", template); fs:SetPoint("TOPLEFT", x, y); fs:SetJustifyH("LEFT")
     return fs
@@ -506,11 +509,105 @@ local function createLobby()
   lobby:Hide()
 end
 
+-------------------------------------------------------------------------------------------
+-- Window size (0.5.1). The whole table lies on one canvas of W x H that is scaled as a piece:
+-- seats, cards, chips, buttons and fonts grow and shrink together, so the fixed zones keep
+-- their distances at every size. The window is resizable with a grip at the bottom right (like
+-- Blizzard's chat frames: SetResizable, SetResizeBounds, StartSizing), keeps its aspect ratio,
+-- never gets bigger than the screen and remembers the scale in TavernHoldemDB.scale.
+-- Out of combat only, like TankList: the grip hides while in combat.
+-------------------------------------------------------------------------------------------
+local MIN_SCALE, MAX_SCALE = 0.8, 1.6     -- 0.8: the smallest text (10) is still 8 units high
+UI.W, UI.H, UI.MIN_SCALE, UI.MAX_SCALE = W, H, MIN_SCALE, MAX_SCALE
+local resizing
+
+local function inCombat() return InCombatLockdown and InCombatLockdown() and true or false end
+
+-- Scale range for this screen: at most what fits UIParent (with a small margin).
+local function scaleRange()
+  local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
+  local hi = MAX_SCALE
+  if type(sw) == "number" and type(sh) == "number" and sw > 0 and sh > 0 then
+    hi = math.min(MAX_SCALE, sw * 0.98 / W, (sh * 0.98 - TITLE_H) / (H - TITLE_H))
+  end
+  return math.min(MIN_SCALE, hi), hi
+end
+
+local function clampScale(k)
+  local lo, hi = scaleRange()
+  return math.max(lo, math.min(hi, tonumber(k) or 1))
+end
+
+-- Scale the canvas. Anchor offsets count in the canvas' own (scaled) units: the title bar
+-- offset is divided by k so the canvas always starts right under the title bar.
+local function scaleCanvas(k)
+  canvas:SetScale(k)
+  canvas:ClearAllPoints(); canvas:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -TITLE_H / k)
+end
+
+-- Set the size (as scale of W x H); save = remember it in the SavedVariables.
+function UI.SetScale(k, save)
+  if not frame then return end
+  k = clampScale(k)
+  scaleCanvas(k)
+  frame:SetSize(W * k, TITLE_H + (H - TITLE_H) * k)
+  if save then ns.db.scale = k end
+  return k
+end
+
+function UI.GetScale() return canvas and canvas:GetScale() or 1 end
+
+local function finishResize()
+  if not resizing then return end
+  resizing = nil
+  frame:StopMovingOrSizing()
+  local k = math.min((frame:GetWidth() or W) / W, ((frame:GetHeight() or H) - TITLE_H) / (H - TITLE_H))
+  UI.SetScale(k, true)
+  local p, _, rp, x, y = frame:GetPoint(); ns.db.pos = {p, rp, x, y}
+end
+
+local function createGrip()
+  grip = CreateFrame("Button", nil, canvas)
+  grip:SetSize(16, 16); grip:SetPoint("BOTTOMRIGHT", -3, 3)
+  grip:SetFrameLevel(canvas:GetFrameLevel() + 10)
+  grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+  grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+  grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+  grip:SetScript("OnMouseDown", function(_, button)
+    if button ~= "LeftButton" or inCombat() then return end
+    local lo, hi = scaleRange()
+    local function hOf(k) return TITLE_H + (H - TITLE_H) * k end
+    if frame.SetResizeBounds then frame:SetResizeBounds(W * lo, hOf(lo), W * hi, hOf(hi))
+    elseif frame.SetMinResize then frame:SetMinResize(W * lo, hOf(lo)); frame:SetMaxResize(W * hi, hOf(hi)) end
+    resizing = true
+    frame:StartSizing("BOTTOMRIGHT")
+  end)
+  grip:SetScript("OnMouseUp", function(_, button) if button == "LeftButton" then finishResize() end end)
+  grip:SetScript("OnHide", finishResize)
+  grip:SetScript("OnEnter", function(self)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(L.SIZE_GRIP, 1, 1, 1); GameTooltip:Show()
+  end)
+  grip:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  -- while dragging: the content follows (aspect kept, the window snaps to it when let go)
+  frame:SetScript("OnSizeChanged", function(_, w, h)
+    if resizing and w and h then scaleCanvas(clampScale(math.min(w / W, (h - TITLE_H) / (H - TITLE_H)))) end
+  end)
+  frame:RegisterEvent("PLAYER_REGEN_DISABLED"); frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+  frame:SetScript("OnEvent", function(_, ev)
+    if ev == "PLAYER_REGEN_DISABLED" then finishResize(); grip:Hide() else grip:Show() end
+  end)
+  if inCombat() then grip:Hide() end
+end
+
 local function create()
   local ok, f = pcall(CreateFrame, "Frame", "TavernHoldemFrame", UIParent, "BasicFrameTemplateWithInset")
   if not ok or not f then f = CreateFrame("Frame", "TavernHoldemFrame", UIParent, "BackdropTemplate") end
   frame = f
   frame:SetSize(W, H)
+  frame:SetResizable(true)
+  canvas = CreateFrame("Frame", nil, frame)
+  canvas:SetSize(W, H - TITLE_H); canvas:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -TITLE_H)
   frame:SetFrameStrata("MEDIUM"); frame:SetToplevel(true)
   frame:SetMovable(true); frame:EnableMouse(true); frame:RegisterForDrag("LeftButton"); frame:SetClampedToScreen(true)
   frame:SetScript("OnDragStart", frame.StartMoving)
@@ -531,6 +628,8 @@ local function create()
   createMenu()
   createTable()
   createLobby()
+  createGrip()
+  UI.SetScale(ns.db.scale or 1)   -- saved size, or the standard size (smaller if the screen is small)
   frame:SetScript("OnShow", function() UI.Refresh() end)
   frame:Hide()
 end
@@ -886,6 +985,7 @@ function UI.Regions()
   end
   if menu then for _, b in ipairs(menu.items) do r["menu." .. b.item.key] = b end end
   r.minimapButton = ns.Minimap and ns.Minimap.Button()
+  r.canvas, r.grip = canvas, grip
   for i, s in ipairs(seats) do
     r["seat" .. i] = s; r["seat" .. i .. ".bet"] = s.bet; r["seat" .. i .. ".dealer"] = s.dealer
     r["seat" .. i .. ".card1"] = s.cards[1]; r["seat" .. i .. ".card2"] = s.cards[2]

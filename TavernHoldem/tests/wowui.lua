@@ -59,11 +59,23 @@ end
 M.new = new
 
 -- size and position
-function Region:SetSize(w, h) self.w, self.h = w or 0, h or 0 end
+function Region:SetSize(w, h)
+  self.w, self.h = w or 0, h or 0
+  M.Invalidate()
+  local f = self.scripts and self.scripts.OnSizeChanged
+  if f then f(self, self.w, self.h) end
+end
 function Region:SetWidth(w) self.w = w; self.fixedW = true end
 function Region:SetHeight(h) self.h = h end
-function Region:GetWidth() local l, b, r = M.Rect(self); return l and (r - l) or self.w end
-function Region:GetHeight() local _, b, _, t = M.Rect(self); return b and (t - b) or self.h end
+function Region:GetWidth() local l, b, r = M.Rect(self); return l and (r - l) / M.Scale(self) or self.w end
+function Region:GetHeight() local _, b, _, t = M.Rect(self); return b and (t - b) / M.Scale(self) or self.h end
+function Region:SetResizable(v) self.resizable = v end
+function Region:IsResizable() return self.resizable == true end
+function Region:SetResizeBounds(a, b, c, d) self.bounds = {a, b, c, d} end
+function Region:StartSizing(p) self.sizing = p end
+function Region:StopMovingOrSizing() self.sizing = nil end
+function Region:SetScale(k) self.scale = k; M.Invalidate() end
+function Region:GetScale() return self.scale or 1 end
 function Region:ClearAllPoints() self.points = {} end
 function Region:SetPoint(point, a, b, c, d)
   local rel, relPoint, x, y
@@ -83,8 +95,8 @@ function Region:GetPoint(i)
   if p then return p.point, p.rel, p.relPoint, p.x, p.y end
 end
 function Region:GetNumPoints() return #self.points end
-function Region:GetCenter() local l, b, r, t = M.Rect(self); return (l + r) / 2, (b + t) / 2 end
-function Region:GetEffectiveScale() return 1 end
+function Region:GetCenter() local l, b, r, t = M.Rect(self); local k = M.Scale(self); return (l + r) / 2 / k, (b + t) / 2 / k end
+function Region:GetEffectiveScale() return M.Scale(self) end
 function Region:SetParent(p) self.parent = p end
 function Region:GetParent() return self.parent end
 -- visibility
@@ -196,19 +208,28 @@ local function edgeY(point, b, t)
   return (b + t) / 2
 end
 
+-- Effective scale: own scale times the parents' (like GetEffectiveScale).
+function M.Scale(r)
+  local k = 1
+  while r do k = k * (r.scale or 1); r = r.parent end
+  return k
+end
+
 function M.Rect(r, depth)
   cache = cache or {}
   if cache[r] then return unpack(cache[r]) end
   depth = (depth or 0) + 1
   if depth > 40 then error("anchor loop") end
   if r == M.globals.UIParent then return 0, 0, M.screenW, M.screenH end
-  local w, h = r.w or 0, r.h or 0
-  if r.kind == "FontString" and not r.fixedW then w = M.TextWidth(r.text, r.size or 12) end
-  if r.kind == "FontString" then h = (r.size or 12) + 1 end
+  -- sizes and offsets are in the region's own units: times its effective scale (SetScale)
+  local k = M.Scale(r)
+  local w, h = (r.w or 0) * k, (r.h or 0) * k
+  if r.kind == "FontString" and not r.fixedW then w = M.TextWidth(r.text, r.size or 12) * k end
+  if r.kind == "FontString" then h = ((r.size or 12) + 1) * k end
   local L, R, CX, B, T, CY
   for _, p in ipairs(r.points) do
     local l, b, rr, t = M.Rect(p.rel, depth)
-    local ax, ay = edgeX(p.relPoint, l, rr) + p.x, edgeY(p.relPoint, b, t) + p.y
+    local ax, ay = edgeX(p.relPoint, l, rr) + p.x * k, edgeY(p.relPoint, b, t) + p.y * k
     if p.point:find("LEFT") then L = ax elseif p.point:find("RIGHT") then R = ax else CX = ax end
     if p.point:find("TOP") then T = ay elseif p.point:find("BOTTOM") then B = ay else CY = ay end
   end

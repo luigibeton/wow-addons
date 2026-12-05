@@ -154,6 +154,89 @@ end
 scenario("8 players, German client", H.world(8, "deDE"), 3, 99)
 
 -------------------------------------------------------------------------------------------
+-- 0.5.1: the same at the smallest and a large window size (the table scales as one piece)
+-------------------------------------------------------------------------------------------
+local function sized(list, k)
+  for _, c in ipairs(list) do c.ns.UI.SetScale(k) end
+  return list
+end
+for _, size in ipairs({{"min", 0.8}, {"large", 1.5}}) do
+  local k = size[2]
+  scenario(("practice vs AI, size %s (%.0f %%)"):format(size[1], k * 100), sized(H.practice("easy"), k), 3, 31)
+  scenario(("3 players, size %s"):format(size[1]), sized(H.world(3), k), 3, 33)
+  scenario(("8 players, German client, size %s"):format(size[1]), sized(H.world(8, "deDE"), k), 3, 38)
+end
+
+-------------------------------------------------------------------------------------------
+-- 0.5.1: window size. Resizable with the grip (bounds, aspect kept), saved, fits small
+-- screens (1366x768 at UI scale 1.0 and 0.64), no resizing in combat.
+-------------------------------------------------------------------------------------------
+do
+  local function inside(c)
+    local ui = c.ui
+    ui.Invalidate()
+    local l, b, r, t = ui.Rect(ui.globals.TavernHoldemFrame)
+    return l >= -0.5 and b >= -0.5 and r <= ui.screenW + 0.5 and t <= ui.screenH + 0.5, ("%.0fx%.0f"):format(r - l, t - b)
+  end
+  -- UIParent in UI units: 768 high at UI scale 1.0, 768 / 0.64 = 1200 at 0.64
+  for _, sc in ipairs({{1366, 768, "1366x768, UI scale 1.0"}, {1366 / 0.64, 1200, "1366x768, UI scale 0.64"},
+      {1024, 600, "1024x600, UI scale 1.0"}}) do
+    local c = H.practice("easy", nil, {sc[1], sc[2]})[1]
+    local ok, size = inside(c)
+    local want = math.min(1, (sc[2] * 0.98 - 24) / (c.ns.UI.H - 24))
+    check(("standard size fits %s (%s)"):format(sc[3], size), ok and math.abs(c.ns.UI.GetScale() - want) < 0.001, c.ns.UI.GetScale())
+    local p = H.Problems(c)
+    check(("no overlaps at standard size on %s"):format(sc[3]), #p == 0, p[1] and p[1].text)
+    c.ns.UI.SetScale(1.6)
+    ok, size = inside(c)
+    check(("largest size still fits %s (%s)"):format(sc[3], size), ok)
+    c.ns.Game.Leave()
+  end
+
+  -- the grip: bounds, aspect kept, saved, restored after a reload
+  local db = {}
+  local c = H.practice("easy", nil, {1600, 1000}, db)[1]
+  local reg = c.ns.UI.Regions()
+  local frame, grip = c.ui.globals.TavernHoldemFrame, reg.grip
+  check("window is resizable", frame:IsResizable())
+  check("size grip shown at the bottom right", grip:IsVisible())
+  grip.scripts.OnMouseDown(grip, "LeftButton")
+  local bd = frame.bounds or {}
+  local W, Hh = c.ns.UI.W, c.ns.UI.H
+  check(("resize bounds %.0fx%.0f .. %.0fx%.0f (min %.0f %%, max %.0f %%)"):format(bd[1] or 0, bd[2] or 0, bd[3] or 0, bd[4] or 0,
+    c.ns.UI.MIN_SCALE * 100, c.ns.UI.MAX_SCALE * 100),
+    frame.sizing == "BOTTOMRIGHT" and math.abs(bd[1] - W * 0.8) < 0.01 and math.abs(bd[3] - W * 1.6) < 0.01)
+  frame:SetSize(W * 1.25, 24 + (Hh - 24) * 1.4)     -- dragged wider than the aspect: the smaller side counts
+  check("while dragging the table follows", math.abs(reg.canvas:GetScale() - 1.25) < 0.001, reg.canvas:GetScale())
+  grip.scripts.OnMouseUp(grip, "LeftButton")
+  check("let go: window snaps to the aspect, scale saved", math.abs(frame.w - W * 1.25) < 0.01 and math.abs(frame.h - (24 + (Hh - 24) * 1.25)) < 0.01
+    and math.abs(db.scale - 1.25) < 0.001, tostring(db.scale))
+  local p = H.Problems(c)
+  check("no overlaps after resizing", #p == 0, p[1] and p[1].text)
+  grip.scripts.OnMouseDown(grip, "LeftButton"); frame:SetSize(100, 80); grip.scripts.OnMouseUp(grip, "LeftButton")
+  check("never smaller than the minimum", math.abs(db.scale - 0.8) < 0.001, db.scale)
+  c.ns.Game.Leave()
+  local c2 = H.newClient(H.NAMES[1][1], H.NAMES[1][2], {db = db})
+  H.run(11)
+  c2.ns.UI.Show()
+  check("after a reload: the saved size", math.abs(c2.ns.UI.GetScale() - 0.8) < 0.001, c2.ns.UI.GetScale())
+  -- menu: back to 100 %
+  local r2 = c2.ns.UI.Regions()
+  c2.ns.UI.OpenMenu(); r2["menu.size"]:Click()
+  check("menu: size back to 100 %", math.abs(c2.ns.UI.GetScale() - 1) < 0.001 and db.scale == 1)
+  -- combat: no resizing, the grip hides
+  c2.combat = true
+  r2.grip.scripts.OnMouseDown(r2.grip, "LeftButton")
+  check("in combat: the grip does not start sizing", c2.ui.globals.TavernHoldemFrame.sizing == nil)
+  local fr = c2.ui.globals.TavernHoldemFrame
+  fr.scripts.OnEvent(fr, "PLAYER_REGEN_DISABLED")
+  check("in combat: grip hidden", not r2.grip:IsShown())
+  c2.combat = false
+  fr.scripts.OnEvent(fr, "PLAYER_REGEN_ENABLED")
+  check("after combat: grip back", r2.grip:IsShown())
+end
+
+-------------------------------------------------------------------------------------------
 -- The photo, rebuilt: heads-up, hand 2, the AI has the button, both have 20 in front.
 -- The AI's bet must not touch the pot, the dealer button not the cards, "calls" stands at the AI.
 -------------------------------------------------------------------------------------------
