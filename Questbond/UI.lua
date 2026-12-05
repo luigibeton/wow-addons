@@ -1,7 +1,7 @@
 -- Window (/qb, minimap button, click on the tracker header): group on the left. Start page
 -- (0.8.0, tab "This zone"): quests of the current zone a friend has (log or turned in) and I
--- have not turned in, in two sections "Only you left" and "Friends ahead"; one line per quest
--- with my state icon, level, name and badge (as in the tracker), who in the hover tooltip.
+-- have not turned in, in two sections "all others" and "some"; one line per quest with my state
+-- icon, level, name and dots (as in the tracker), who in the hover tooltip.
 -- The other tabs compare me with the selected friend.
 local _, ns = ...
 local Core, Q, L = ns.Core, ns.Quests, ns.L
@@ -121,10 +121,10 @@ local function levelText(lvl)
   return color(hex, "[" .. lvl .. "] ")
 end
 
--- One line per quest (item 124, owner: simple, no sentences in the list): my state as icon
--- (yellow "!" not accepted, grey "?" in my log, yellow "?" finished), level, name, badge (gold
--- "Only you" / grey "2 ahead"). Who has it: tooltip on hover (link "qbquest:<id>"); legend:
--- tooltip of the "?" next to the header.
+-- One line per quest (item 124, owner: simple, no sentences in the list), as in the tracker:
+-- sections "all others" / "some", my state as icon (yellow "!" not accepted, grey "?" in my log,
+-- yellow "?" finished), level, name, one dot per friend with a known state. Who has it: tooltip
+-- on hover (link "qbquest:<id>"); legend: tooltip of the "i" next to the header.
 local overview   -- last computed overview, for the hover tooltips
 local function overviewText(o)
   overview = o
@@ -136,18 +136,19 @@ local function overviewText(o)
     if o.status == "LOADING" then Q.BuildZoneIndex(function() UI.Refresh() end) end
   else
     local function section(title, list)
-      lines[#lines + 1] = color(SOFT, title:format(#list))
-      if #list == 0 then lines[#lines + 1] = color(MUTED, "   " .. L.NONE) end
+      if #list == 0 then return end
+      lines[#lines + 1] = color(MUTED, title:format(#list))
       for _, e in ipairs(list) do
-        local mark = ns.Tracker.CountMark(#e.holders, o.others)
+        local dots = ns.Tracker.Dots(e, o)
         lines[#lines + 1] = "   " .. ns.Tracker.StateLabel(e.state) .. " " .. levelText(e.lvl)
           .. "|Hqbquest:" .. e.id .. "|h" .. (Q.Name(e.id) or ("#" .. e.id)) .. "|h"
-          .. (mark ~= "" and ("  " .. mark) or "")
+          .. (dots ~= "" and ("  " .. dots) or "")
       end
       lines[#lines + 1] = " "
     end
     section(L.OV_ALL, o.all)
-    if o.others >= 2 then section(L.OV_SOME, o.some) end
+    section(L.OV_SOME, o.some)
+    if #o.list == 0 then lines[#lines + 1] = color(MUTED, L.TR_NOTHING) end
     if o.dropped and o.dropped > 0 then lines[#lines + 1] = color(MUTED, L.HIDDEN:format(o.dropped)) end
   end
   return table.concat(lines, "\n")

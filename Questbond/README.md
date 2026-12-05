@@ -9,8 +9,9 @@ where everyone is, and what you can still catch up on together. Works with or wi
 - Group window: your friends' characters with level, zone, last seen and quest progress.
 - Start page of the window and zone tracker: quests of your current zone that at least one of your
   group has (in the quest log or done), but you have not turned in. The list is called "Straggler"; in front of a quest
-  your own state as in Questie (yellow "!" not accepted, grey "?" in your log, yellow "?" done – turn in), behind it gold
-  "Only you" (all your friends have it) or grey "2 ahead" (two friends have it); the tooltip says who. `/qb tracker all` shows only quests everyone else has.
+  your own state as in Questie (yellow "!" not accepted, grey "?" in your log, yellow "?" done – turn in). Two sections:
+  "All others" (every friend with a known state has it) on top, "Some" below. Behind each quest one dot per friend
+  (gold done, light in the log, dark not yet; no dot while a friend has no state); the tooltip says who. `/qb tracker all` shows only the top section.
 - Minimap button and a click on the tracker header open the window (`/qb minimap on|off`).
   The tooltip says where a quest is turned in; a small "?" marks a quest of your log that is
   finished and turned in here. `/qb turnin on` adds a chat line when you enter the turn-in zone
@@ -44,8 +45,9 @@ wer, was holt man gemeinsam nach. Läuft mit und ohne Questie.
 - Startseite des Fensters und Zonen-Tracker: Quests der aktuellen Zone, die mindestens einer aus
   der Gruppe hat (im Questlog oder abgeschlossen) und du noch nicht abgegeben hast. Die Liste heißt „Nachzügler“;
   vor der Quest dein eigener Stand wie bei Questie (gelbes „!“ nicht angenommen, graues „?“ im Log, gelbes „?“
-  fertig – abgeben), dahinter gold „Nur du“ (alle deine Freunde haben sie) oder grau „2 voraus“ (zwei Freunde
-  haben sie); der Tooltip sagt, wer. `/qb tracker alle` zeigt nur, was alle anderen haben.
+  fertig – abgeben). Zwei Abschnitte: oben „Alle anderen“ (jeder Freund mit bekanntem Stand hat sie), darunter
+  „Einige“. Hinter jeder Quest ein Punkt je Freund (gold abgeschlossen, hell im Log, dunkel noch nicht; kein Punkt,
+  solange ein Freund keinen Stand hat); der Tooltip sagt, wer. `/qb tracker alle` zeigt nur den oberen Abschnitt.
 - Minimap-Knopf und ein Klick auf den Tracker-Kopf öffnen das Fenster (`/qb minimap an|aus`).
   Im Tooltip steht, wo du eine Quest abgibst; ein kleines „?“ markiert eine Quest aus deinem Log,
   die fertig ist und hier abgegeben wird. `/qb abgabe an` schaltet eine Chatzeile beim Betreten

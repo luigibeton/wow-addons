@@ -504,6 +504,27 @@ function Core.ZoneCatchUp(me, others, candidates, info, opts)
   return out, dropped
 end
 
+-- Owner 05.12. (item 124): two sections instead of words. all = every other with a KNOWN state
+-- has it (in the log or turned in), some = only some do; friends without a known state never
+-- count (`known` = number of friends with a state). Inside a section: turn in first, then in my
+-- log, then not accepted; then quest level, then id.
+local STATE_RANK = {ready = 1, log = 2, new = 3}
+function Core.Sections(list, known)
+  local all, some = {}, {}
+  for _, e in ipairs(list or {}) do
+    local t = (known > 0 and #e.holders >= known) and all or some
+    t[#t + 1] = e
+  end
+  local function less(x, y)
+    local a, b = STATE_RANK[x.state] or 3, STATE_RANK[y.state] or 3
+    if a ~= b then return a < b end
+    if (x.lvl or 0) ~= (y.lvl or 0) then return (x.lvl or 0) < (y.lvl or 0) end
+    return x.id < y.id
+  end
+  sort(all, less); sort(some, less)
+  return all, some
+end
+
 -- Group a list of quest ids by zone key via info; unknown zone -> 0.
 function Core.GroupByZone(ids, info)
   local groups, order = {}, {}

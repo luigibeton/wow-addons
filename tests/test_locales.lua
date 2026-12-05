@@ -5,11 +5,13 @@
 -- visible text written directly into print/SetText/AddLine/... instead of going through L.
 -- Game names (quests, zones, classes, NPCs) come from the client API and are not checked.
 local ADDONS = {
-  -- required: keys that must exist; friends: owner's wording that must stay (0.8.1: a bare
-  -- "3/3" read like "all including me"; names "Straggler"/"Nachzügler", "2 ahead"/"2 voraus")
-  {dir = "Questbond", langs = {"deDE"}, required = {"MARK_ONLY_YOU", "MARK_FRIENDS", "OV_ALL", "OV_SOME", "TR_TITLE"},
-    friends = {MARK_FRIENDS = {enUS = "ahead", deDE = "voraus"}, TR_HAVE_N = {enUS = "friends", deDE = "Freunden"},
-      TR_TITLE = {enUS = "Straggler", deDE = "Nachzügler"}}},
+  -- required: keys that must exist; friends: owner's wording that must stay (name
+  -- "Straggler"/"Nachzügler"; 0.9.1: sections "All others"/"Alle anderen" and "Some"/"Einige",
+  -- the words "Only you"/"2 ahead" are gone: dots instead, owner 05.12.)
+  {dir = "Questbond", langs = {"deDE"}, required = {"OV_ALL", "OV_SOME", "TR_TITLE", "LEG_UNKNOWN", "HOLDER_UNKNOWN"},
+    forbidden = {"MARK_ONLY_YOU", "MARK_FRIENDS"},
+    friends = {TR_HAVE_N = {enUS = "friends", deDE = "Freunden"}, TR_TITLE = {enUS = "Straggler", deDE = "Nachzügler"},
+      OV_ALL = {enUS = "All others", deDE = "Alle anderen"}, OV_SOME = {enUS = "Some", deDE = "Einige"}}},
   {dir = "TankList", langs = {"deDE"}},
   {dir = "TavernHoldem", langs = {"deDE"}},
 }
@@ -142,6 +144,9 @@ for _, a in ipairs(ADDONS) do
     end
     for _, k in ipairs(a.required or {}) do
       if loc.enUS[k] == nil then report(a.dir, "required key " .. k .. " missing in enUS") end
+    end
+    for _, k in ipairs(a.forbidden or {}) do
+      for lang, t in pairs(loc) do if t[k] ~= nil then report(a.dir, lang .. " still has removed key " .. k) end end
     end
     for k, words in pairs(a.friends or {}) do
       for lang, w in pairs(words) do

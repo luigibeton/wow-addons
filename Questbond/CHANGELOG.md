@@ -1,3 +1,10 @@
+# Questbond 0.9.1
+
+- Keine Wörter mehr hinter den Quests („Nur du“, „1 voraus“ sind weg). Tracker und Fenster haben zwei Abschnitte: oben „Alle anderen“ (jeder Freund mit bekanntem Stand hat sie), darunter „Einige“. Innerhalb: erst abgeben, dann in Arbeit, dann aufnehmen, danach nach Stufe.
+- Hinter jeder Quest kleine Punkte, einer je Freund in fester Reihenfolge: gold abgeschlossen, hell im Questlog, dunkel noch nicht. Ein Freund ohne Stand (ohne Addon oder nie abgeglichen) bekommt keinen Punkt und zählt nicht für „Alle anderen“; im Tooltip „kein Stand“. Ab 6 Freunden steht statt der Punkte eine Zahl wie „3/7“. Wer welchen Stand hat, zeigt der Tooltip; die Legende steht im Tooltip des Tracker-Kopfs und des „i“ im Fenster.
+- No more words behind quests ("Only you", "1 ahead" are gone). Tracker and window have two sections: "All others" (every friend with a known state has it) on top, "Some" below. Inside: turn in first, then in progress, then to pick up, then by level.
+- Small dots behind each quest, one per friend in a fixed order: gold done, light in the quest log, dark not yet. A friend without a state (no addon or never synced) gets no dot and does not count for "All others"; the tooltip says "no state". From 6 friends on a number like "3/7" replaces the dots. The tooltip shows who has which state; the legend is in the tooltip of the tracker header and of the "i" in the window.
+
 # Questbond 0.9.0
 
 - Nachzügler zeigt jetzt jede Quest der Zone, die ein Freund hat – im Questlog oder abgeschlossen – und du noch nicht abgegeben hast: auch wenn du sie noch nicht angenommen hast, sie gerade machst oder sie fertig, aber nicht abgegeben ist. Vorher zählten nur Quests, die ein Freund schon abgegeben hatte; Quests aus dem Questlog der Freunde fehlten.

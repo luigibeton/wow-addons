@@ -3,8 +3,11 @@
 -- has (in the log or turned in, 0.9.0) and I have not turned in; with Questie only those I can do now
 -- unless they are in my log. In front of each row my state as in Questie: yellow "!" not accepted,
 -- grey "?" in my log, yellow "?" finished (0.9.0).
--- The list is called "Straggler" ("Nachzügler"); header "<zone> – Straggler". Each row ends in
--- a mark: gold "Only you" when every friend has it, grey "2 ahead" when only some do (0.8.1); the tooltip names who has it and who not (including you). Optional: "everyone else has it".
+-- The list is called "Straggler" ("Nachzügler"); header "<zone> – Straggler". Two sections
+-- (0.9.1): "all others" (every friend with a known state has it) on top, "some" below; inside:
+-- turn in, in my log, not accepted, then level. Each row ends in one dot per friend with a known
+-- state (gold done, light in log, dark not yet; no dot without a state); the tooltip names them.
+-- Optional: "everyone else has it" (only the top section).
 -- Movable (position saved), lockable, collapsible, right-click menu, /qb tracker.
 -- Turn-in info stays discreet (0.7.1): tooltip line "Abgabe: <NPC> in <Zone>" on each quest, a
 -- "Fertig, hier abgeben" in the tooltip of a finished quest turned in here, and optionally
@@ -118,13 +121,16 @@ local function zoneList(r, mode)
     return r
   end
   local others = {}
+  r.unknown = {}   -- friends without a state (no addon, never synced): no dot, never "has it not"
   for char in pairs(ns.Members()) do
     if char ~= ns.me then
       local set, log = friendSets(char)
-      if set then others[#others + 1] = {char = char, quests = set, log = log, h = ns.db.chars[char].h} end
+      if set then others[#others + 1] = {char = char, quests = set, log = log, h = ns.db.chars[char].h}
+      else r.unknown[#r.unknown + 1] = char end
     end
   end
   table.sort(others, function(a, b) return a.char < b.char end)
+  table.sort(r.unknown)
   r.others = #others
   if #others == 0 then r.status = "NO_FRIENDS"; return r end
   local facts = Q.PlayerFacts()
@@ -148,11 +154,12 @@ local function zoneList(r, mode)
   elseif #r.list == 0 and not area then r.status = "NO_ZONE" end
   r.names = {}
   for _, o in ipairs(others) do r.names[#r.names + 1] = o.char end
+  r.all, r.some = Core.Sections(r.list, #others)
   return r
 end
 
 function T.Compute()
-  local r = {list = {}, dropped = 0, others = 0}
+  local r = {list = {}, dropped = 0, others = 0, all = {}, some = {}}
   r.area = Q.CurrentArea()
   r.zone = Q.CurrentZoneName(r.area)
   turnIns(r)
@@ -161,19 +168,13 @@ end
 
 -- Zone overview of the window (start page): every quest of the current zone that at least one
 -- other has and I have not, independent of the tracker mode; no chat side effects.
--- r.all / r.some: entries everyone else has / only some have.
+-- r.all / r.some: entries every friend with a known state has / only some have (Core.Sections).
 function T.Overview()
-  local r = {list = {}, dropped = 0, others = 0}
+  local r = {list = {}, dropped = 0, others = 0, all = {}, some = {}}
   r.area = Q.CurrentArea()
   r.zone = Q.CurrentZoneName(r.area)
   turnIns(r, true)
-  zoneList(r, "any")
-  r.all, r.some = {}, {}
-  for _, e in ipairs(r.list) do
-    local t = (#e.holders >= r.others) and r.all or r.some
-    t[#t + 1] = e
-  end
-  return r
+  return zoneList(r, "any")
 end
 
 function T.Last() return last end
@@ -238,14 +239,46 @@ local STATE_RGB = {new = {1, 0.82, 0}, log = {0.75, 0.75, 0.75}, ready = {1, 0.8
 function T.StateLabel(state) return STATE_ICON[state] or "" end
 function T.StateWord(state) return L[STATE_WORD[state] or "ST_NEW"] end
 
--- Legend of the icons and badges (tooltips of the tracker header and the window).
+-- Dots (owner 05.12.): one per friend with a KNOWN state, in a fixed order (by name): gold =
+-- turned in, light = in the quest log, dark = not yet. A friend without a state gets no dot
+-- (an empty dot would claim "has it not"). More than MAX_DOTS friends: a number "n/m" instead.
+local MAX_DOTS = 5
+local DOT = "|TInterface\\CHARACTERFRAME\\TempPortraitAlphaMask:7:7:0:0:64:64:0:64:0:64:%d:%d:%d|t"
+local DOT_RGB = {done = {255, 209, 0}, log = {215, 222, 230}, none = {70, 74, 80}}
+function T.Dot(st) local c = DOT_RGB[st] or DOT_RGB.none; return DOT:format(c[1], c[2], c[3]) end
+
+-- State of every friend with a known state for one entry: list of {char=, st="done"|"log"|"none"}.
+function T.FriendStates(e, ctx)
+  local has, out = {}, {}
+  for _, char in ipairs(e.holders or {}) do has[char] = (e.inLog and e.inLog[char]) and "log" or "done" end
+  for _, char in ipairs(ctx.names or {}) do out[#out + 1] = {char = char, st = has[char] or "none"} end
+  return out
+end
+
+function T.Dots(e, ctx)
+  local fs = T.FriendStates(e, ctx)
+  if #fs == 0 then return "" end
+  if #fs > MAX_DOTS then
+    local col = #e.holders >= #fs and "ffffd100" or "ff8a8f98"
+    return "|c" .. col .. #e.holders .. "/" .. #fs .. "|r"
+  end
+  local t = {}
+  for _, f in ipairs(fs) do t[#t + 1] = T.Dot(f.st) end
+  return table.concat(t, "")
+end
+
+-- Legend of icons and dots (tooltips of the tracker header and the window), never in the list.
 function T.AddLegend()
-  for _, st in ipairs({"new", "log", "ready"}) do
+  for _, st in ipairs({"ready", "log", "new"}) do
     GameTooltip:AddLine(STATE_ICON[st] .. " " .. T.StateWord(st), 0.8, 0.8, 0.8)
   end
-  GameTooltip:AddLine(T.CountMark(1, 1) .. "  " .. L.LEG_ALL, 0.8, 0.8, 0.8)
-  GameTooltip:AddLine(T.CountMark(1, 2) .. "  " .. L.LEG_SOME, 0.8, 0.8, 0.8)
+  GameTooltip:AddLine(T.Dot("done") .. " " .. L.LEG_DONE, 0.8, 0.8, 0.8)
+  GameTooltip:AddLine(T.Dot("log") .. " " .. L.LEG_LOG, 0.8, 0.8, 0.8)
+  GameTooltip:AddLine(T.Dot("none") .. " " .. L.LEG_NONE, 0.8, 0.8, 0.8)
+  GameTooltip:AddLine(L.LEG_UNKNOWN, 0.6, 0.6, 0.6, true)
 end
+
+local HOLDER_WORD = {log = "HOLDER_LOG", none = "HOLDER_NONE"}
 
 -- Tooltip of one listed quest. ctx = computed list (T.Last() or T.Overview()).
 function T.QuestTooltip(owner, e, ctx)
@@ -258,15 +291,14 @@ function T.QuestTooltip(owner, e, ctx)
   local here = e.state == "ready" and ctx.doneHere and ctx.doneHere[e.id]
   GameTooltip:AddLine(T.StateLabel(e.state) .. " " .. (here and L.TI_DONE_HERE or T.StateWord(e.state)), rgb[1], rgb[2], rgb[3])
   GameTooltip:AddLine(L.TR_HAVE_N:format(#e.holders, ctx.others or #e.holders), 0.6, 0.8, 1)
-  local has = {}
-  for _, char in ipairs(e.holders) do
-    has[char] = true
-    local when = (e.inLog and e.inLog[char]) and L.HOLDER_LOG or whenText(char, e.id)
-    GameTooltip:AddDoubleLine(Core.ShortName(char, ns.realm), when, 1, 1, 1, 0.7, 0.7, 0.7)
+  for _, f in ipairs(T.FriendStates(e, ctx)) do
+    local word = f.st == "done" and whenText(f.char, e.id) or L[HOLDER_WORD[f.st]]
+    if word == "" then word = L.HOLDER_DONE end
+    GameTooltip:AddDoubleLine(T.Dot(f.st) .. " " .. Core.ShortName(f.char, ns.realm), word, 1, 1, 1, 0.7, 0.7, 0.7)
   end
-  local missing = {L.YOU}   -- I never turned it in (else it would not be listed)
-  for _, char in ipairs(ctx.names or {}) do if not has[char] then missing[#missing + 1] = Core.ShortName(char, ns.realm) end end
-  GameTooltip:AddLine(L.TR_NOT_YET:format(table.concat(missing, ", ")), 0.6, 0.6, 0.6, true)
+  for _, char in ipairs(ctx.unknown or {}) do
+    GameTooltip:AddDoubleLine(Core.ShortName(char, ns.realm), L.HOLDER_UNKNOWN, 0.6, 0.6, 0.6, 0.5, 0.5, 0.5)
+  end
   addPlaceLines(e.id)
   if Q.HasQuestie() then GameTooltip:AddLine(L.TR_CLICK, 0.5, 0.5, 0.5) end
   GameTooltip:Show()
@@ -370,15 +402,6 @@ local function build()
   end
 end
 
--- Mark behind a quest, n of my m friends (known state, without me) have it (0.8.1: a bare
--- "3/3" read like "all including me"). Gold "Only you" when every friend has it, grey
--- "2 ahead" (n friends have it) when only some do.
-function T.CountMark(n, m)
-  if not m or m < 1 or n < 1 then return "" end
-  if n >= m then return "|cffffd100" .. L.MARK_ONLY_YOU .. "|r" end
-  return "|cff8a8f98" .. L.MARK_FRIENDS:format(n) .. "|r"
-end
-
 local STATUS_TEXT = {NEED_QUESTIE = "TR_NEED_QUESTIE", LOADING = "TR_LOADING", NO_ZONE = "TR_NO_ZONE",
   NO_FRIENDS = "TR_NO_FRIENDS"}
 
@@ -400,20 +423,37 @@ function T.Render()
       r.count:SetText("")
       r:Show()
     else
-      for i = 1, math.min(#list, MAX_ROWS) do
-        local e, r = list[i], rows[i]
-        r.entry = e
-        local lvl = e.lvl and e.lvl > 0 and ("|c" .. difficultyHex(e.lvl) .. "[" .. e.lvl .. "]|r ") or ""
-        r.text:SetText(T.StateLabel(e.state) .. " " .. lvl .. (Q.Name(e.id) or ("#" .. e.id)))
-        r.count:SetText(T.CountMark(#e.holders, last.others or 0))
+      -- two sections (owner 05.12.): "all others" on top, "some" below; mode "all" only the top
+      local lines = {}
+      local function section(title, l)
+        if #l == 0 then return end
+        lines[#lines + 1] = {head = title:format(#l)}
+        for _, e in ipairs(l) do lines[#lines + 1] = {e = e} end
+      end
+      section(L.OV_ALL, last.all or {})
+      if c.mode ~= "all" then section(L.OV_SOME, last.some or {}) end
+      for i = 1, math.min(#lines, MAX_ROWS) do
+        local x, r = lines[i], rows[i]
+        r.entry = x.e
+        if x.head then
+          r.text:SetText("|cff8a8f98" .. x.head .. "|r")
+          r.count:SetText("")
+        else
+          local e = x.e
+          local lvl = e.lvl and e.lvl > 0 and ("|c" .. difficultyHex(e.lvl) .. "[" .. e.lvl .. "]|r ") or ""
+          r.text:SetText(T.StateLabel(e.state) .. " " .. lvl .. (Q.Name(e.id) or ("#" .. e.id)))
+          r.count:SetText(T.Dots(e, last))
+        end
         r:Show()
         n = i
       end
-      if #list > MAX_ROWS then
+      if #lines > MAX_ROWS then
+        local hidden = 0
+        for i = MAX_ROWS + 1, #lines do if lines[i].e then hidden = hidden + 1 end end
         n = MAX_ROWS + 1
         local r = rows[n]
         r.entry = nil
-        r.text:SetText("|cff8a8f98" .. L.TR_MORE:format(#list - MAX_ROWS) .. "|r")
+        r.text:SetText("|cff8a8f98" .. L.TR_MORE:format(hidden) .. "|r")
         r.count:SetText("")
         r:Show()
       end

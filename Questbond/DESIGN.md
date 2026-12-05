@@ -1,6 +1,6 @@
 # Questbond – Design
 
-Stand 05.12.2026, Version 0.9.0 (alle drei eigenen Stände, Log der Freunde, Abschnitt 17); 0.8.1 (Liste „Nachzügler“, Markierung „Nur du“ / „2 voraus“, Abschnitt 16); 0.8.0 (mindestens einer als Standard, Zonen-Startseite, Minimap-Knopf, Sprache, Abschnitt 16); 0.7.1 (Tracker wieder schlicht, Abschnitt 15); 0.7.0 Abgabeort (Abschnitt 13); 0.5.0 Zonen-Tracker (Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
+Stand 05.12.2026, Version 0.9.1 (Abschnitte und Punkte statt Wörtern, Abschnitt 18); 0.9.0 (alle drei eigenen Stände, Log der Freunde, Abschnitt 17); 0.8.1 (Liste „Nachzügler“, Markierung „Nur du“ / „2 voraus“, Abschnitt 16); 0.8.0 (mindestens einer als Standard, Zonen-Startseite, Minimap-Knopf, Sprache, Abschnitt 16); 0.7.1 (Tracker wieder schlicht, Abschnitt 15); 0.7.0 Abgabeort (Abschnitt 13); 0.5.0 Zonen-Tracker (Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
 sehen, wer welche Quest schon hat, wo der andere steht, was man aufholen muss und was man
 gemeinsam nachholen kann. Optional mit Questie.
 
@@ -781,3 +781,31 @@ App-Weg (Freunde, die offline sind).
 Jede Änderung wird vor dem Release gegen die Prüfliste in [COMPLIANCE.md](../COMPLIANCE.md) geprüft
 (Blizzard-EULA, UI Add-On Development Policy, Forever-Einschränkungen). Im Zweifel nicht bauen,
 sondern den Owner fragen.
+
+## 18. Abschnitte und Punkte statt Wörtern (Addon 0.9.1, Item 124)
+- Owner (05.12., nach dem Mock zu 0.9.0): „Nur du“ und „1 voraus“ als Text ergeben keinen Sinn; es
+  soll UI-technisch wirken (Farbe, kleiner Tag, Sortierung): oben ein Abschnitt „alle anderen haben
+  das schon gemacht“, unten „mindestens ein anderer“, kleine Punkte, wie viele es schon gemacht
+  haben, wer, sieht man beim Überfahren.
+- **Abschnitte** (`Core.Sections`, rein, getestet): „Alle anderen“ = jeder Freund mit **bekanntem**
+  Stand hat sie (Log oder abgegeben), sonst „Einige“. Freunde ohne Stand (kein Addon, nie
+  abgeglichen, kein Snapshot) zählen nie mit, auch nicht als „hat sie nicht“ (Gegenprüfung durch
+  das Orakel: ein leerer Punkt für „unbekannt“ wäre eine falsche Aussage). Reihenfolge innerhalb:
+  abgeben (`ready`), in Arbeit (`log`), aufnehmen (`new`), dann Stufe, dann ID. Überschriften kurz
+  und grau: „Alle anderen (n)“ / „Einige (n)“ (`OV_ALL`, `OV_SOME`); im Tracker eigene Zeilen,
+  Modus „alle“ zeigt nur den oberen Abschnitt. Leere Abschnitte entfallen.
+- **Punkte** (`T.Dots`, `T.FriendStates`): ein Punkt je Freund mit bekanntem Stand, feste
+  Reihenfolge nach Namen; runde Textur `Interface\CHARACTERFRAME\TempPortraitAlphaMask`, per
+  `|T…|t` eingefärbt: gold (abgeschlossen), hell (im Log), dunkel (noch nicht). Ohne Stand: kein
+  Punkt. Mehr als 5 Freunde: Zahl „n/m“ (gold, wenn alle). Im Fenster hinter dem Namen, im Tracker
+  rechtsbündig.
+- **Tooltip:** je Freund Punkt, Name und Stand („bis 04.12. 21:03“ bzw. „abgeschlossen“, „im
+  Questlog“, „noch nicht“), Freunde ohne Stand grau mit „kein Stand“. Legende (Symbole, Punkte,
+  „kein Punkt“) nur im Tooltip des Tracker-Kopfs und des „i“.
+- Entfernt: `T.CountMark`, `MARK_ONLY_YOU`, `MARK_FRIENDS`, `TR_NOT_YET`, `LEG_ALL`, `LEG_SOME`.
+  `tests/test_locales.lua` verbietet `MARK_*` (neue Liste `forbidden`) und verlangt „Alle
+  anderen“/„Einige“.
+- Tests: `test_core.lua` +1 (Abschnitte, Reihenfolge, 0/1/2 bekannte Freunde), `test_sim.lua` +8
+  netto (Punkte und Reihenfolge, Abschnittsköpfe im Tracker, Fenster ohne Wörter, Reihenfolge im
+  Fenster, Freund ohne Stand: kein Punkt, zählt nicht, Tooltip „kein Stand“, Zahl ab 6 Freunden).
+- Im Spiel prüfen: Textur `TempPortraitAlphaMask` auf Forever vorhanden und als Punkt lesbar.

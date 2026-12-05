@@ -12,6 +12,7 @@ local function noopObj()
   return setmetatable(o, {__index = function(t, k)
     if k == "GetStringHeight" then return function() return 10 end end
     if k == "GetText" then return function() return "" end end
+    if k == "SetText" then return function(_, v) t._text = v end end
     if k == "IsShown" then return function() return rawget(t, "_shown") end end
     if k == "Show" then return function() t._shown = true end end
     if k == "Hide" then return function() t._shown = false end end
@@ -375,20 +376,34 @@ local function trackerIds(c)
 end
 local last = TQ.ns.Tracker.Last()
 check("tracker: zone found", last.area == Z and last.status == nil and last.others == 2)
--- 0.8.0: default "at least one has it"; 0.8.1 mark: gold "Only you", grey "n ahead"
+-- 0.8.0: default "at least one has it"; 0.9.1: no words behind a quest, one dot per friend
 check("tracker: default at least one", TQ.ns.db.tracker.mode == "any" and not TQ.ns.db.tracker.modeChosen
   and trackerIds(TQ) == "108,101,104")
-check("tracker: mark gold Only you, grey n ahead", TQ.ns.Tracker.CountMark(2, 2) == "|cffffd100Only you|r"
-  and TQ.ns.Tracker.CountMark(1, 2) == "|cff8a8f981 ahead|r" and TQ.ns.Tracker.CountMark(1, 1) == "|cffffd100Only you|r"
-  and not TQ.ns.Tracker.CountMark(2, 2):find("2/2", 1, true))
+local TT = TQ.ns.Tracker
+local DONE, INLOG, NONE = TT.Dot("done"), TT.Dot("log"), TT.Dot("none")
+check("dots: three looks, round tinted texture", DONE:find("TempPortraitAlphaMask", 1, true) and DONE:find(":255:209:0|t", 1, true)
+  and DONE ~= INLOG and INLOG ~= NONE and TT.CountMark == nil)
+local function entryIn(list, id) for _, e in ipairs(list or {}) do if e.id == id then return e end end end
+check("dots: one per friend in fixed order (Rita, Sven)", TT.Dots(entryIn(last.list, 101), last) == DONE .. DONE
+  and TT.Dots(entryIn(last.list, 104), last) == DONE .. NONE)
+-- tracker rows: section heads "All others" / "Some", then the quests with their dots
+local heads = {}
+for _, f in ipairs(TQ.frames) do
+  local tx = rawget(f, "text")
+  if tx and rawget(f, "_shown") and not rawget(f, "entry") and rawget(tx, "_text") then heads[#heads + 1] = rawget(tx, "_text") end
+end
+check("tracker: section heads, no words behind quests", table.concat(heads, "\n"):find("All others (2)", 1, true)
+  and table.concat(heads, "\n"):find("Some (1)", 1, true))
 local ov = TQ.ns.Tracker.Overview()
 local function idsOf(l) local t = {} for _, e in ipairs(l) do t[#t + 1] = e.id end return table.concat(t, ",") end
 check("overview: all / at least one", ov.others == 2 and idsOf(ov.all) == "108,101" and idsOf(ov.some) == "104"
   and ov.some[1].holders[1] == "Rita Rot")
 local ovText = TQ.ns.UI.OverviewText()
 -- item 124: one line per quest (state icon, level, name, badge), no sentences, who on hover
-check("overview text: sections, one line per quest with badge", ovText:find("Only You Left (2)", 1, true)
-  and ovText:find("Friends Ahead (1)", 1, true) and ovText:find("Quest 104|h  |cff8a8f981 ahead|r", 1, true)
+check("overview text: sections, one line per quest with dots", ovText:find("All others (2)", 1, true)
+  and ovText:find("Some (1)", 1, true) and ovText:find("Quest 104|h  " .. DONE .. NONE, 1, true)
+  and ovText:find("All others", 1, true) < ovText:find("Some (1)", 1, true)
+  and not ovText:find("Only you", 1, true) and not ovText:find("ahead", 1, true)
   and not ovText:find("Rita Rot", 1, true) and not ovText:find(TQ.ns.L.OV_INTRO, 1, true))
 local ovTip = {}
 TQ.env.GameTooltip = {SetOwner = function() end, Show = function() end, Hide = function() end,
@@ -398,7 +413,7 @@ check("overview hover: who has it", table.concat(ovTip, "\n"):find("Rita Rot|", 
 ovTip = {}
 TQ.ns.UI.LegendTooltip(nil)
 check("overview legend in a tooltip", table.concat(ovTip, "\n"):find("not accepted", 1, true)
-  and table.concat(ovTip, "\n"):find("every friend has it", 1, true))
+  and table.concat(ovTip, "\n"):find("friend has done it", 1, true) and table.concat(ovTip, "\n"):find("No dot: no state", 1, true))
 TQ.env.GameTooltip = nil
 check("minimap: summary", TQ.ns.Minimap.Summary() == "Straggler: 3 quests here" and TQ.ns.Minimap.Shown())
 slash(TQ, "minimap off")
@@ -461,7 +476,7 @@ for _, fr in ipairs(TQ.frames) do
   if h and e and e.id == 104 then h(fr); break end
 end
 tip = table.concat(tipLines, "\n")
-check("tracker tooltip: 1 of 2, not yet", tip:find("1 of 2 friends have it:", 1, true) and tip:find("Not yet: you, Sven Stein", 1, true))
+check("tracker tooltip: 1 of 2, not yet", tip:find("1 of 2 friends have it:", 1, true) and tip:find("Sven Stein|not yet", 1, true) ~= nil)
 items[Lq.TR_HIDE][2]()
 check("tracker menu: hide", TQ.ns.db.tracker.shown == false)
 
@@ -471,8 +486,8 @@ check("migration: old default all -> any", M1.ns.db.tracker.mode == "any")
 local M2 = newClient("Mats", "Realm", set(1, 1), {db = {members = {}, tracker = {mode = "all", modeChosen = true}}})
 check("migration: chosen all kept", M2.ns.db.tracker.mode == "all")
 local M3 = newClient("Mila", "Realm", set(1, 1), {db = {members = {}}, locale = "deDE"})
-check("deDE: texts in German", M3.ns.L.OV_ALL == "Nur du fehlst (%d)" and M3.ns.L.OV_SOME == "Freunde voraus (%d)"
-  and M3.ns.L.MARK_ONLY_YOU == "Nur du" and M3.ns.L.MARK_FRIENDS:format(2) == "2 voraus"
+check("deDE: texts in German", M3.ns.L.OV_ALL == "Alle anderen (%d)" and M3.ns.L.OV_SOME == "Einige (%d)"
+  and M3.ns.Locales.deDE.MARK_ONLY_YOU == nil and M3.ns.Locales.enUS.MARK_FRIENDS == nil and M3.ns.L.HOLDER_UNKNOWN == "kein Stand"
   and M3.ns.L.TR_TITLE:format("Westfall") == "Westfall – Nachzügler" and M3.ns.L.TR_MODE_ANY:find("Mindestens", 1, true))
 
 -------------------------------------------------------------------------------------------
@@ -614,12 +629,32 @@ check("cases tooltip (c)", tipOf(703):find("ActiveQuestIcon:0|t done – turn in
 -- start page of the window: the same quests with the state in words
 local fov = FA.ns.UI.OverviewText()
 local function ovLine(id) return fov:match("[^\n]*qbquest:" .. id .. "|h[^\n]*") or "" end
-check("cases window (a)", ovLine(700):find("AvailableQuestIcon", 1, true) and ovLine(700):find("Only you", 1, true)
+check("cases window (a)", ovLine(700):find("AvailableQuestIcon", 1, true) and ovLine(700):find(DONE .. DONE, 1, true)
   and ovLine(701):find("AvailableQuestIcon", 1, true))
 check("cases window (b)", ovLine(702):find("IncompleteQuestIcon", 1, true) ~= nil)
 check("cases window (c)", ovLine(703):find("ActiveQuestIcon", 1, true) ~= nil)
 check("cases window: one short line, no words", not fov:find("not accepted", 1, true) and not fov:find("Ole Ost", 1, true))
 check("cases window: starter zone and no Questie data", fov:find("Quest 704", 1, true) and fov:find("Quest 705", 1, true))
+-- Sections and order (owner 05.12.): all others on top, inside turn in > in my log > not accepted
+local fo = FA.ns.Tracker.Overview()
+local function ids(l) local t = {} for _, e in ipairs(l) do t[#t + 1] = e.id end return table.concat(t, ",") end
+check("sections: all others = 703 (turn in), 702 (in log), 700/704... (not accepted)",
+  ids(fo.all):find("^703,702,700") ~= nil and entryOf(fo.some, 701) and not entryOf(fo.all, 701))
+check("sections: dots of a quest only in Ole's log", FA.ns.Tracker.Dots(entryOf(fo.some, 701), fo) == INLOG .. NONE)
+check("sections: window order matches", fov:find("qbquest:703", 1, true) < fov:find("qbquest:702", 1, true)
+  and fov:find("qbquest:702", 1, true) < fov:find("qbquest:700", 1, true)
+  and fov:find("qbquest:700", 1, true) < fov:find("Some (", 1, true) and fov:find("Some (", 1, true) < fov:find("qbquest:701", 1, true))
+-- A friend without a state (no addon, never synced) is never an empty dot and never blocks "all"
+slash(FA, "add Uwe Unbekannt"); run(2)
+local fu = FA.ns.Tracker.Overview()
+check("unknown friend: not counted, no dot", fu.others == 2 and #fu.unknown == 1 and ids(fu.all) == ids(fo.all)
+  and FA.ns.Tracker.Dots(entryOf(fu.all, 700), fu) == DONE .. DONE)
+check("unknown friend: tooltip says no state", tipOf(700):find("Uwe Unbekannt|no state", 1, true) ~= nil
+  and not tipOf(700):find("Uwe Unbekannt|not yet", 1, true))
+-- many friends (raid): a short number instead of more than 5 dots
+local many = {names = {"a", "b", "c", "d", "e", "f", "g"}}
+check("many friends: number n/m", FA.ns.Tracker.Dots({holders = {"a", "b", "c"}, inLog = {}}, many) == "|cff8a8f983/7|r"
+  and FA.ns.Tracker.Dots({holders = many.names, inLog = {}}, many) == "|cffffd1007/7|r")
 -- "everyone has it" counts a quest in a friend's log too
 slash(FA, "tracker all"); run(2)
 check("cases: mode all counts log and done", entryOf(FA.ns.Tracker.Last().list, 702) and not entryOf(FA.ns.Tracker.Last().list, 701))

@@ -519,5 +519,22 @@ test("zone catch-up: friend's log, my state, my log skips filters", function()
   assert(old[1].state == "new")
 end)
 
+-- Owner 05.12.: sections instead of words; friends without a state never count.
+test("sections: all others on top, order turn in > in log > not accepted > level", function()
+  local list = {
+    {id = 1, lvl = 5, state = "new", holders = {"A", "B"}}, {id = 2, lvl = 9, state = "log", holders = {"A", "B"}},
+    {id = 3, lvl = 9, state = "ready", holders = {"A", "B"}}, {id = 4, lvl = 3, state = "new", holders = {"A", "B"}},
+    {id = 5, lvl = 1, state = "new", holders = {"A"}}, {id = 6, lvl = 8, state = "ready", holders = {"B"}},
+  }
+  local all, some = C.Sections(list, 2)   -- 2 friends with a known state (unknown ones not passed)
+  local function ids(l) local t = {} for _, e in ipairs(l) do t[#t + 1] = e.id end return table.concat(t, ",") end
+  assert(ids(all) == "3,2,4,1", ids(all))
+  assert(ids(some) == "6,5", ids(some))
+  local a1 = C.Sections(list, 1)           -- one known friend: everything he has is "all others"
+  assert(#a1 == 6)
+  local a0, s0 = C.Sections(list, 0)       -- nobody known: never "all"
+  assert(#a0 == 0 and #s0 == 6)
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end
