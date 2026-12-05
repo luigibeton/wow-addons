@@ -1,4 +1,5 @@
-# Questbond release: tests on every push / PR. A red test stops the release: the build jobs
+# Questbond release: tests on every push / PR. The Waechter job (waechter.yml) runs first and
+# every other job depends on it through "test". A red test stops the release: the build jobs
 # need "test", and "release" needs the builds. A tag vX.Y.Z identifies the GitHub release.
 # The launcher version comes from Companion/app/main.go and is recorded in addons.json.
 # addons.json (catalog), Questbond.zip, TankList.zip, TavernHoldem.zip, QuestbondLauncher.exe,
@@ -19,7 +20,13 @@ permissions:
   contents: read
 
 jobs:
+  # Wächter als erster Job im selben Lauf (wiederverwendbarer Workflow): ohne grünen Wächter kein
+  # Test, kein Build, kein Release. Bewusst kein workflow_run/Abfrage eines anderen Laufs.
+  waechter:
+    uses: ./.github/workflows/waechter.yml
+
   test:
+    needs: waechter
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

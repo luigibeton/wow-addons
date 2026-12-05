@@ -86,6 +86,22 @@ Wortlaut nicht eindeutig; **Risiko** = konkreter Verstoß oder naheliegender Ver
 | **Tavern Hold'em** | prüfen | Nur Spielchips in den SavedVariables, kein Gold, kein Echtgeld, kostenloses Nachkaufen (`/poker rebuy`), keine Rangliste. EULA 1.C.3 (v) verbietet Wetten auf den Ausgang „of Blizzard's Games“ auch ohne Echtgeld. Ein Pokerspiel im Addon ist kein Ereignis eines Blizzard-Spiels, die Chips haben keinen Wert; nach heutigem Wortlaut also kein Verstoß. Unklar: (a) ob Blizzard simuliertes Glücksspiel unter AOP 6 (Altersfreigabe) anders sieht, (b) wenn Spieler privat Gold auf Chipstände setzen, wäre das ihr Verstoß; das Addon darf das nie erleichtern (kein Gold-Feld, kein Handel, keine Auszahlung). Nachrichten über `PARTY`/`RAID`/`WHISPER` mit Byte-Drosselung (`TavernHoldem/Net.lua`). |
 | **Questbond Launcher** (`Companion/`) | prüfen | Liest SavedVariables (vom Addon selbst geschrieben) und schreibt `QuestbondData/Data.lua` sowie die Addon-Ordner unter `Interface/AddOns`. Ändert keine Spieldateien, liest keinen Spielspeicher, startet oder steuert WoW nicht, beendet nur eigene alte Apps (`KillOldApps`). Gleiches Muster wie WeakAuras Companion, Raider.IO-Client, CurseForge. Unklar: EULA 1.C.2.d und 1.C.6 verbieten „nicht ausdrücklich erlaubte“ Software, die Informationen „reads“ bzw. Gameplay „facilitates“. Blizzard hat solche Companion-Apps nie ausdrücklich erlaubt, duldet sie aber seit Jahren. Deshalb „prüfen“, nicht „konform“. |
 
+## Wächter (automatische Prüfungen)
+
+Die Prüfliste oben bleibt Handarbeit. Zwei Regeln des öffentlichen Repos prüft die Maschine:
+
+| Regel | Wächter | Wo |
+| --- | --- | --- |
+| Nur die noreply-Adresse `351628527+luigibeton@users.noreply.github.com` als Autor und Committer jedes Commits und als Tagger annotierter Tags (keine private Mail-Adresse öffentlich) | lokal: pre-push-Hook (Commits); CI: Workflow `Waechter` bei jedem Push (alle Zweige und Tags) und Pull Request, prüft `before..after` bzw. neue Zweige/Tags gegen `origin/main`, dazu den Tagger | `.git/hooks/pre-push`, [.github/workflows/waechter.yml](.github/workflows/waechter.yml), [.github/waechter.sh](.github/waechter.sh) |
+| Keine Secrets (Tokens, Schlüssel, Passwörter) im Repo | CI: gitleaks 8.21.2 (feste Version, Prüfsumme) über denselben gepushten Bereich | dieselben Dateien |
+
+Release: `release.yml` ruft den Wächter als ersten Job im selben Lauf auf (`uses:
+./.github/workflows/waechter.yml`), `test` und damit alle Build- und Release-Jobs hängen per
+`needs` davon ab. Grund: `needs` wirkt nur innerhalb eines Laufs; ein getrennter Workflow über
+`workflow_run` oder eine Statusabfrage hätte Wettlauf und Lücken (Tag-Push, Neustart einzelner Jobs).
+Lokaler Test: `GITLEAKS=/pfad/zu/gitleaks tests/test_waechter.sh` (falscher Autor, Committer,
+Tagger, Fake-Secret → rot; sauberer Commit/Tag → grün).
+
 ## Offene Punkte
 
 - Eine eigene Forever-Regelseite von Blizzard gibt es (Stand 05.12.2026) nicht. Die

@@ -1,0 +1,47 @@
+# Wächter: jeder Push (alle Zweige und Tags) und jeder Pull Request. Rot, wenn ein neuer Commit
+# nicht Autor UND Committer 351628527+luigibeton@users.noreply.github.com trägt, ein annotierter
+# Tag einen anderen Tagger hat oder gitleaks im neuen Bereich ein Secret findet.
+# release.yml ruft diesen Workflow als ersten Job auf (workflow_call); alle Release-Jobs hängen davon ab.
+# Logik in .github/waechter.sh, lokaler Test: tests/test_waechter.sh.
+name: Waechter
+
+on:
+  push:
+    branches: ['**']
+    tags: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  GITLEAKS_VERSION: 8.21.2
+  GITLEAKS_SHA256: 5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba # linux_x64
+
+jobs:
+  waechter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # ganze Historie: before..after und origin/main müssen auflösbar sein
+      - name: Ref und main holen (annotierte Tags bleiben annotiert)
+        run: |
+          git fetch --no-tags --force origin '+refs/heads/main:refs/remotes/origin/main'
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then git fetch --force origin "+$GITHUB_REF:$GITHUB_REF"; fi
+      - name: gitleaks ${{ env.GITLEAKS_VERSION }} installieren (feste Version, Prüfsumme)
+        run: |
+          f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
+          echo "$GITLEAKS_SHA256  $f" | sha256sum -c -
+          tar xzf "$f" gitleaks && mv gitleaks "$RUNNER_TEMP/gitleaks"
+      - name: Adressen und Secrets prüfen
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: GITLEAKS="$RUNNER_TEMP/gitleaks" bash .github/waechter.sh
