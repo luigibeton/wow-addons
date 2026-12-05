@@ -247,15 +247,83 @@ function Q.CurrentZoneName(area)
   return (area and Q.AreaName(area)) or (open(map) and Q.MapName(map)) or ns.L.UNKNOWN_ZONE
 end
 
--- Open Questie's Journey on the quests of a zone (Questie has no public call for a single
--- quest and none for map points without coordinates). Returns true if Questie took it.
-function Q.OpenInQuestie(area)
-  local qj = questieModule("QuestieJourney")
-  if qj and qj.OpenSource and area then
-    local ok = pcall(qj.OpenSource, "zone:" .. area)
-    return ok
+-- What Questbond finds of Questie (for /qb debug and the messages of OpenInQuestie).
+-- QuestieLoader:ImportModule never returns nil: an unknown name gets an empty table
+-- (Questie Modules/Libs/QuestieLoader.lua), so a module is judged by its functions.
+function Q.QuestieState()
+  local s = {loader = rawget(_G, "QuestieLoader") ~= nil}
+  local addon = rawget(_G, "Questie")
+  s.addon = type(addon) == "table"
+  s.started = s.addon and addon.started == true
+  local meta = C_AddOns and C_AddOns.GetAddOnMetadata
+  if meta then
+    local ok, v = pcall(meta, "Questie", "Version")
+    if ok and type(v) == "string" then s.version = v end
   end
-  return false
+  local qj = s.loader and questieModule("QuestieJourney")
+  if type(qj) == "table" then
+    s.openSource = type(qj.OpenSource) == "function"
+    s.tabGroup = type(qj.tabGroup) == "table" and type(qj.tabGroup.SelectTab) == "function"
+    s.toggle = type(qj.ToggleJourneyWindow) == "function"
+    s.zones = type(qj.zones) == "table"
+  end
+  return s, qj
+end
+
+-- The zone tab of Questie's release Journey (12.18.0) shows the zone in its private
+-- lastZoneSelection {category, area} or else the player's zone (QuestsByZoneTab.lua
+-- _CreateContinentDropdown/_CreateZoneDropdown). Preselect `area` when the Journey lists it,
+-- otherwise clear the old choice so the tab falls back to where the player stands.
+local function presetZone(qj, area)
+  local sel = type(qj.private) == "table" and qj.private.lastZoneSelection
+  if type(sel) ~= "table" then return "nosel" end
+  for cat, zones in pairs(qj.zones or {}) do
+    if type(zones) == "table" and area and zones[area] then
+      sel[1], sel[2], sel[3] = cat, area, nil
+      return "cat" .. tostring(cat)
+    end
+  end
+  sel[1], sel[2], sel[3] = nil, nil, nil
+  return "player"
+end
+
+-- Open Questie's Journey on the quests of a zone (Questie has no public call for a single
+-- quest). Returns ok, code, detail. Codes: "opensource" / "zonetab" (opened), "noquestie"
+-- (Questie not loaded), "loading" (Questie not started yet), "nojourney" (no known way in
+-- this Questie version), "error" (Questie raised one; detail = message).
+-- Two Journey generations (checked 05.12.2026 against github.com/Questie/Questie):
+--  * release 12.18.0: tabbed window; Questie's own menu entry "Quests by Zone" does
+--    QuestieJourney.tabGroup:SelectTab("zone") and ToggleJourneyWindow() if not shown
+--    (Modules/QuestieMenu/QuestieMenu.lua). There is no OpenSource.
+--  * master after 12.18.0 (not released yet): QuestieJourney.OpenSource("zone:<areaID>").
+function Q.OpenInQuestie(area)
+  local s, qj = Q.QuestieState()
+  local function done(ok, code, detail)
+    if ns.Trace then
+      ns.Trace(("questie open area=%s -> %s %s | version=%s loader=%s addon=%s started=%s openSource=%s tabGroup=%s toggle=%s zones=%s")
+        :format(tostring(area), code, tostring(detail or ""), tostring(s.version), tostring(s.loader), tostring(s.addon),
+          tostring(s.started), tostring(s.openSource), tostring(s.tabGroup), tostring(s.toggle), tostring(s.zones)), true)
+    end
+    return ok, code, detail
+  end
+  if not s.loader or not s.addon then return done(false, "noquestie") end
+  if not s.started then return done(false, "loading") end
+  if s.openSource then
+    local ok, err = pcall(qj.OpenSource, area and ("zone:" .. area) or nil)
+    if ok then return done(true, "opensource") end
+    return done(false, "error", err)
+  end
+  if s.tabGroup and s.toggle then
+    local ok, res = pcall(function()
+      local preset = presetZone(qj, area)
+      qj.tabGroup:SelectTab("zone")
+      if not (type(qj.IsShown) == "function" and qj:IsShown()) then qj:ToggleJourneyWindow() end
+      return preset
+    end)
+    if ok then return done(true, "zonetab", res) end
+    return done(false, "error", res)
+  end
+  return done(false, "nojourney")
 end
 
 -------------------------------------------------------------------------------------------

@@ -11,6 +11,33 @@ local function msg(text) print("|cff7fb8d8Questbond:|r " .. text) end
 ns.Print = msg
 
 -------------------------------------------------------------------------------------------
+-- /qb debug: ring buffer in QuestbondDB.debugLog (written to disk on /reload or logout; the
+-- launcher's "Feedback senden" takes QuestbondDB along). Entries "<GetTime> <text>".
+-- always = true records even with debug off (clicks on "open in Questie", at most LOG_SIZE).
+-------------------------------------------------------------------------------------------
+local LOG_SIZE = 200
+local function newLog() return {entries = {}, next = 1, size = LOG_SIZE} end
+function ns.Trace(text, always)
+  if not db or not (ns.debug or always) then return end
+  local log = db.debugLog
+  if type(log) ~= "table" or type(log.entries) ~= "table" or type(log.next) ~= "number" then
+    log = newLog(); db.debugLog = log
+  end
+  log.entries[log.next] = ("%.3f %s"):format(GetTime and GetTime() or 0, text)
+  log.next = log.next % LOG_SIZE + 1
+end
+local function traceHeader()
+  local version, build, _, interface
+  if GetBuildInfo then version, build, _, interface = GetBuildInfo() end
+  local meta = C_AddOns and C_AddOns.GetAddOnMetadata
+  local own = meta and meta(addonName, "Version")
+  local s = Q.QuestieState()
+  ns.Trace(("debug on addon=%s client=%s build=%s interface=%s questie=%s loader=%s addon=%s started=%s openSource=%s tabGroup=%s questieDB=%s")
+    :format(tostring(own), tostring(version), tostring(build), tostring(interface), tostring(s.version), tostring(s.loader),
+      tostring(s.addon), tostring(s.started), tostring(s.openSource), tostring(s.tabGroup), tostring(Q.HasQuestie())))
+end
+
+-------------------------------------------------------------------------------------------
 -- Group list
 -------------------------------------------------------------------------------------------
 local membersCache, lowerMap
@@ -322,6 +349,15 @@ SlashCmdList.QUESTBOND = function(input)
       msg(L.COMPANION:format(ns.companion.t and date("%Y-%m-%d %H:%M", ns.companion.t) or "?", ns.companion.n))
     end
   elseif cmd == "debug" then
-    ns.debug = not ns.debug; msg(L.DEBUG:format(ns.debug and L.TR_ON or L.TR_OFF))
+    local a = arg:lower()
+    local on
+    if a == "off" or a == "aus" then on = false elseif a == "on" or a == "an" then on = true else on = not ns.debug end
+    if on and not ns.debug then
+      ns.debug = true; traceHeader()
+    elseif not on and ns.debug then
+      ns.Trace("debug off"); ns.debug = false
+    end
+    msg(L.DEBUG:format(ns.debug and L.TR_ON or L.TR_OFF))
+    if not ns.debug then msg(L.DEBUG_SAVE) end
   else msg(L.HELP) end
 end

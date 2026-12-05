@@ -163,6 +163,13 @@ function UI.LinkEnter(owner, link)
   end
 end
 
+-- Click on a quest of the start page: Questie's Journey on this zone, as in the tracker.
+function UI.LinkClick(link)
+  local id = tonumber(tostring(link or ""):match("^qbquest:(%d+)"))
+  if not id or not overview then return false end
+  return ns.Tracker.OpenZoneInQuestie(overview.area)
+end
+
 -- Legend of the start page ("?" next to the header).
 function UI.LegendTooltip(owner)
   if not GameTooltip then return end
@@ -315,6 +322,7 @@ local function create()
   if child.SetHyperlinksEnabled then child:SetHyperlinksEnabled(true) end
   child:SetScript("OnHyperlinkEnter", function(self, link) UI.LinkEnter(self, link) end)
   child:SetScript("OnHyperlinkLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  child:SetScript("OnHyperlinkClick", function(_, link) UI.LinkClick(link) end)
   UI.contentFrame = child
   scroll:SetScrollChild(child)
   content = child:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")

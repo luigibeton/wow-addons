@@ -426,9 +426,8 @@ anderen aus der Gruppe schon haben, aber man selber nicht“. Datei `Tracker.lua
 - **Bedienung:** Ziehen an Kopf oder Zeilen (Position in `HearthboundDB.tracker.pos`), Linksklick
   auf den Kopf klappt ein/aus, Rechtsklick öffnet das Menü (`MenuUtil.CreateContextMenu`): sperren,
   einklappen, „alle haben sie“ / „mindestens einer“, ausblenden wenn leer, ausblenden. Klick auf
-  eine Quest öffnet Questies Journey auf der Zone (`QuestieJourney.OpenSource("zone:<id>")`;
-  Questie hat keinen öffentlichen Aufruf für eine einzelne Quest und keinen Kartenpunkt ohne
-  Koordinaten, daher nichts weiter). `/hb tracker [on|off|lock|unlock|all|any|empty|reset]`.
+  eine Quest öffnet Questies Journey auf der Zone (`Q.OpenInQuestie`, Wege und Belege in
+  Abschnitt 20). `/hb tracker [on|off|lock|unlock|all|any|empty|reset]`.
 - **Leer:** „Nichts aufzuholen hier“, oder ausgeblendet (Option). Ohne Questie: „Braucht Questie
   für Zonen“; während der Zonenindex in Scheiben gebaut wird: „Lade Questdaten …“.
 - **Kampf:** keine Neuberechnung und kein Neuaufbau, solange `InCombatLockdown()`; danach
@@ -439,8 +438,7 @@ anderen aus der Gruppe schon haben, aber man selber nicht“. Datei `Tracker.lua
   QuestieDB: Zone, Ausschlüsse, Modus, Zonenwechsel, Kampfsperre, eigene Erledigung, an/aus,
   Tooltip, Menü, ohne Questie).
 - **Offen:** im Spiel prüfen, dass `MenuUtil` auf Forever vorhanden ist (sonst Hinweis auf
-  `/hb tracker`), wie die Kopfzeile neben Questies Tracker aussieht, und ob Questies Journey sich
-  per Klick öffnet.
+  `/hb tracker`) und wie die Kopfzeile neben Questies Tracker aussieht.
 
 ## 9. Umbenennung in Questbond (0.6.0, App 0.6.0)
 Owner-Entscheidung 04.12.: auf CurseForge war „Hearthbound“ belegt, daher überall **Questbond**
@@ -927,3 +925,46 @@ Debug-Einträge, Feld „Addon“, „zu groß“ vor dem Senden, Wiederholung n
 parallel, Zeitfenster, übergroß, chunked über der Grenze, Inhalt fremder Gruppen ungelesen,
 Ratenlimit auch parallel, gleiche Nummer bei gleicher `rid`, Sperren, Code-Wechsel, Lese-Token), `Companion/test_feedback_e2e.sh` (echter Launcher gegen den
 Worker-Code mit Wegwerf-Code: Anhänge, lesbarer Mitschnitt, Bild, kein Code, fremde Gruppe).
+
+## 20. „In Questie öffnen“ repariert, /qb debug (Addon 0.9.2, im Client ungeprüft)
+- **Befund** (Owner aus dem Spiel, 05.12.: Klick tut nichts). Geprüft gegen Questie auf GitHub,
+  Release `bundle/v12.18.0+v1.1.10` (Commit `6c70af1`, 02.12.2026, die aktuelle Forever-Version,
+  `Questie_Forever.toc` Zeile 1 `Interface: 16001`, Zeile 25 `Version: 12.18.0`) und `master`
+  (`84fb343`, 05.12.2026):
+  - Questbond 0.5.0 rief `QuestieJourney.OpenSource("zone:<id>")`. Das gibt es nur auf `master`
+    (`Modules/Journey/QuestieJourney.lua:139`), nicht im Release 12.18.0: dort hat
+    `QuestieJourney.lua` nur `Initialize`, `BuildMainFrame`, `IsShown` (184),
+    `ToggleJourneyWindow` (189) und die Quest-Ereignisse; `OpenSource` kommt im ganzen Release nicht vor.
+  - `QuestieLoader:ImportModule` legt für jeden Namen eine leere Tabelle an und gibt nie `nil`
+    zurück (`Modules/Libs/QuestieLoader.lua:165–178`). Der alte Code fand also immer ein Modul,
+    sah `OpenSource == nil` und gab still `false` zurück.
+  - Im Fenster gab es gar keinen Klick: der Tooltip versprach „Klick: Zone in Questie öffnen“,
+    aber der Scroll-Inhalt hatte nur `OnHyperlinkEnter/Leave`.
+  - Erreichbarkeit und Ladereihenfolge sind in Ordnung: `QuestieLoader` ist global
+    (`QuestieLoader.lua:3`), `Questie` ebenso (`Modules/VersionCheck.lua:45`, AceAddon),
+    `Questie.started` wird in `Modules/QuestieInit.lua:376` gesetzt. Questbonds TOC lädt nach
+    `QuestieDB, Questie` (`## OptionalDeps`), aufgerufen wird ohnehin erst beim Klick.
+  - Kein Taint- oder Secure-Thema: die Journey ist ein AceGUI-Fenster ohne geschützte Aufrufe;
+    Questie öffnet sie selbst aus einem `MenuUtil`-Eintrag (`Modules/QuestieMenu/QuestieMenu.lua:537–543`).
+- **Umsetzung** (`Q.OpenInQuestie`, `Q.QuestieState`, `T.OpenZoneInQuestie`, `UI.LinkClick`):
+  1. hat Questie `QuestieJourney.OpenSource` (künftiges Release), dann `OpenSource("zone:<id>")`;
+  2. sonst wie Questies eigener Menüeintrag „Quests by Zone“: Zone vorwählen, dann
+     `QuestieJourney.tabGroup:SelectTab("zone")` und `ToggleJourneyWindow()`, falls nicht offen.
+     Vorwahl über die private Auswahl `QuestieJourney.private.lastZoneSelection = {Kategorie, Area}`
+     (`QuestsByZoneTab.lua:118–131`), Kategorie aus `QuestieJourney.zones`. Kennt die Journey die
+     Zone nicht, wird die alte Auswahl gelöscht, dann zeigt der Reiter die Zone des Spielers
+     (`QuestsByZoneTab.lua:98–129`, `QuestiePlayer:GetCurrentZoneId`).
+  3. sonst eine Chatzeile statt Stille: Questie nicht geladen, lädt noch, Version ohne passenden
+     Weg (mit Versionsnummer), Fehler von Questie (Text), im Kampf.
+  Fenster und Tracker nutzen denselben Weg.
+- **/qb debug [an|aus]** schreibt in `QuestbondDB.debugLog` (Ringpuffer 200, Einträge
+  „<GetTime> <Text>“): beim Einschalten Addon-, Client- und Questie-Version sowie die gefundenen
+  Teile (`loader`, `addon`, `started`, `openSource`, `tabGroup`, QuestieDB). Jeder Klick auf
+  „In Questie öffnen“ wird auch ohne Debug festgehalten: Zone, Ergebnis-Code, gefundene Teile.
+  Auf die Platte kommt das bei /reload oder Ausloggen; „Feedback senden“ im Launcher nimmt
+  `QuestbondDB` ganz mit.
+- **Tests:** `test_sim.lua` +16 (Release-Weg mit Vorwahl, schon offen, unbekannte Zone,
+  `master`-Weg, nicht geladen, lädt noch, kein Weg, Fehler, Kampf, Klick im Fenster,
+  /qb debug an/aus mit Kopfzeile, Ringpuffer).
+- **Im Spiel prüfen:** Owner: `/qb debug`, auf eine Quest im Tracker und im Fenster klicken,
+  `/qb debug aus`, `/reload`, dann im Launcher „Feedback senden“.

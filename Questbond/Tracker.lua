@@ -310,6 +310,23 @@ end
 
 local function rowLeave() if GameTooltip then GameTooltip:Hide() end end
 
+-- Left click on a quest row: Questie's Journey on this zone, or a clear line in the chat why
+-- not (before 0.9.2 a missing Questie call did nothing at all).
+function T.OpenZoneInQuestie(area)
+  area = area or last.area
+  if inCombat() then
+    if ns.Trace then ns.Trace("questie open area=" .. tostring(area) .. " -> combat", true) end
+    ns.Print(L.QO_COMBAT); return false
+  end
+  local ok, code, detail = Q.OpenInQuestie(area)
+  if ok then return true end
+  if code == "noquestie" then ns.Print(L.QO_NONE)
+  elseif code == "loading" then ns.Print(L.QO_LOADING)
+  elseif code == "error" then ns.Print(L.QO_ERROR:format(tostring(detail)))
+  else ns.Print(L.QO_NOJOURNEY:format(tostring(Q.QuestieState().version or "?"))) end
+  return false
+end
+
 function T.Menu(owner)
   if not (MenuUtil and MenuUtil.CreateContextMenu) then ns.Print(L.TR_HELP); return end
   MenuUtil.CreateContextMenu(owner, function(_, root)
@@ -395,7 +412,7 @@ local function build()
     r:SetScript("OnLeave", rowLeave)
     r:SetScript("OnClick", function(self, button)
       if button == "RightButton" then T.Menu(self); return end
-      if self.entry and not inCombat() then Q.OpenInQuestie(last.area) end
+      if self.entry then T.OpenZoneInQuestie() end
     end)
     r:Hide()
     rows[i] = r

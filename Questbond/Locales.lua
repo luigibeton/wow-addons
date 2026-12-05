@@ -50,7 +50,7 @@ L.enUS = {
   REPAIRED = "List entry repaired: %s -> %s",
   DROPPED = "List entry removed: %s (name incomplete; add again with /qb add First Surname).",
   CLEARED = "List and friends' states cleared (your own characters are kept).",
-  HELP = "/qb - window | /qb add Name[-Realm] or First Surname | /qb remove Name | /qb clear | /qb tracker | /qb minimap | /qb turnin | /qb list | /qb sync | /qb reload | /qb status",
+  HELP = "/qb - window | /qb add Name[-Realm] or First Surname | /qb remove Name | /qb clear | /qb tracker | /qb minimap | /qb turnin | /qb list | /qb sync | /qb reload | /qb status | /qb debug [on|off]",
   STATUS = "Version %d, %d quests, %d messages queued, lockdown: %s",
   COMPANION = "Companion app (%s): states updated: %d.",
   LOCKDOWN = "Addon messages are blocked here (encounter, M+ or PvP). Sync resumes later.",
@@ -120,6 +120,12 @@ L.enUS = {
   MM_DRAG = "Drag: move along the minimap",
   DEBUG = "Debug: %s",
   DEBUG_REPAIRED = "Characters repaired: %d",
+  DEBUG_SAVE = "The log is saved in QuestbondDB.debugLog on /reload or logout; then 'Send feedback' in the launcher.",
+  QO_NONE = "Questie is not loaded, so no zone can be opened in Questie.",
+  QO_LOADING = "Questie is still loading. Please click again in a moment.",
+  QO_NOJOURNEY = "This Questie version (%s) has no zone view Questbond can open. Details: /qb debug, click again, /qb debug off.",
+  QO_ERROR = "Questie reported an error while opening: %s",
+  QO_COMBAT = "Not possible in combat. Click again after the fight.",
 }
 
 L.deDE = {
@@ -168,7 +174,7 @@ L.deDE = {
   REPAIRED = "Listeneintrag repariert: %s -> %s",
   DROPPED = "Listeneintrag entfernt: %s (Name unvollständig; neu eintragen mit /qb add Vorname Nachname).",
   CLEARED = "Liste und Stände der Freunde geleert (deine eigenen Charaktere bleiben).",
-  HELP = "/qb - Fenster | /qb add Name[-Realm] oder Vorname Nachname | /qb remove Name | /qb clear | /qb tracker | /qb minimap | /qb abgabe | /qb list | /qb sync | /qb reload | /qb status",
+  HELP = "/qb - Fenster | /qb add Name[-Realm] oder Vorname Nachname | /qb remove Name | /qb clear | /qb tracker | /qb minimap | /qb abgabe | /qb list | /qb sync | /qb reload | /qb status | /qb debug [an|aus]",
   STATUS = "Version %d, %d Quests, %d Nachrichten in der Warteschlange, Sperre: %s",
   COMPANION = "Begleit-App (%s): Stände aktualisiert: %d.",
   LOCKDOWN = "Addon-Nachrichten sind hier gesperrt (Bosskampf, M+ oder PvP). Abgleich folgt später.",
@@ -238,6 +244,12 @@ L.deDE = {
   MM_DRAG = "Ziehen: am Minimap-Rand verschieben",
   DEBUG = "Debug: %s",
   DEBUG_REPAIRED = "Charaktere repariert: %d",
+  DEBUG_SAVE = "Das Protokoll steht nach /reload oder Ausloggen in QuestbondDB.debugLog; dann im Launcher „Feedback senden“.",
+  QO_NONE = "Questie ist nicht geladen, darum lässt sich keine Zone in Questie öffnen.",
+  QO_LOADING = "Questie lädt noch. Bitte gleich noch einmal klicken.",
+  QO_NOJOURNEY = "Diese Questie-Version (%s) hat keine Zonenansicht, die Questbond öffnen kann. Details: /qb debug, erneut klicken, /qb debug aus.",
+  QO_ERROR = "Questie meldete beim Öffnen einen Fehler: %s",
+  QO_COMBAT = "Im Kampf geht das nicht. Nach dem Kampf erneut klicken.",
 }
 
 local locale = GetLocale and GetLocale() or "enUS"

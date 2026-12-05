@@ -678,6 +678,109 @@ fire(NQ, "QUEST_LOG_UPDATE"); run(2)
 check("cases without Questie: own log quests of this zone", entryOf(NQ.ns.Tracker.Last().list, 702)
   and entryOf(NQ.ns.Tracker.Last().list, 703) and entryOf(NQ.ns.Tracker.Last().list, 703).state == "ready")
 
+-------------------------------------------------------------------------------------------
+-- "Open in Questie" (0.9.2). Questie 12.18.0 (release for Forever) has no
+-- QuestieJourney.OpenSource, only its master does; QuestieLoader:ImportModule returns an empty
+-- table for any name. The release way is Questie's own menu entry "Quests by Zone":
+-- tabGroup:SelectTab("zone") + ToggleJourneyWindow(). Every click lands in QuestbondDB.debugLog.
+-------------------------------------------------------------------------------------------
+local function fakeQuestie(c, kind)
+  local calls, mods = {}, {}
+  local loader = {_modules = mods}
+  function loader:ImportModule(n) mods[n] = mods[n] or {private = {}}; return mods[n] end
+  local qj = loader:ImportModule("QuestieJourney")
+  if kind == "release" then
+    qj.private.lastZoneSelection = {9, 1581, "x"}   -- an old choice of the player in the Journey
+    qj.zones = {[1] = {[EL] = "Elwynn Forest"}}
+    local shown = false
+    qj.tabGroup = {SelectTab = function(_, t) calls[#calls + 1] = "SelectTab:" .. t end}
+    function qj:IsShown() return shown end
+    function qj:ToggleJourneyWindow() shown = not shown; calls[#calls + 1] = "Toggle" end
+  elseif kind == "master" then
+    function qj.OpenSource(src) calls[#calls + 1] = "OpenSource:" .. tostring(src) end
+  elseif kind == "broken" then
+    function qj.OpenSource() error("boom") end
+  end
+  c.env.QuestieLoader = kind ~= "none" and loader or nil
+  c.env.Questie = kind ~= "none" and {started = kind ~= "loading"} or nil
+  c.env.C_AddOns = {GetAddOnMetadata = function(a, f)
+    if f == "Version" then return a == "Questie" and kind ~= "none" and "12.18.0" or (a == "Questbond" and "0.9.2" or nil) end end}
+  return calls, qj
+end
+local function clickRow(c)   -- any quest row: the click opens the zone, not the quest
+  for _, f in ipairs(c.frames) do
+    if rawget(f, "entry") and rawget(f, "_shown") then rawget(f, "_OnClick")(f, "LeftButton"); return end
+  end
+  error("no quest row shown")
+end
+local function lastPrint(c) return c.printed[#c.printed] or "" end
+local function logText(c)
+  local t = {}
+  for _, e in pairs((c.ns.db.debugLog or {}).entries or {}) do t[#t + 1] = e end
+  return table.concat(t, "\n")
+end
+FA.ns.db.debugLog = nil
+
+local calls, qj = fakeQuestie(FA, "release")
+local before = #FA.printed
+clickRow(FA)
+check("open in Questie 12.18.0: zone tab of the Journey opened", table.concat(calls, ",") == "SelectTab:zone,Toggle"
+  and #FA.printed == before)
+check("open in Questie 12.18.0: this zone preselected", qj.private.lastZoneSelection[1] == 1
+  and qj.private.lastZoneSelection[2] == EL and qj.private.lastZoneSelection[3] == nil)
+check("open in Questie: click recorded without /qb debug", logText(FA):find("questie open area=" .. EL .. " -> zonetab cat1", 1, true)
+  and logText(FA):find("version=12.18.0", 1, true) and logText(FA):find("openSource=false tabGroup=true", 1, true))
+clickRow(FA)
+check("open in Questie: already shown, not closed again", table.concat(calls, ",") == "SelectTab:zone,Toggle,SelectTab:zone")
+qj.zones = {}
+clickRow(FA)
+check("open in Questie: unknown zone falls back to the player's zone", qj.private.lastZoneSelection[1] == nil
+  and qj.private.lastZoneSelection[2] == nil)
+
+calls = fakeQuestie(FA, "master")
+clickRow(FA)
+check("open in Questie (master): OpenSource with the zone", calls[1] == "OpenSource:zone:" .. EL)
+
+fakeQuestie(FA, "none")
+clickRow(FA)
+check("open in Questie: not loaded -> message", lastPrint(FA):find("Questie is not loaded", 1, true) ~= nil
+  and logText(FA):find("-> noquestie", 1, true))
+fakeQuestie(FA, "loading")
+clickRow(FA)
+check("open in Questie: still loading -> message", lastPrint(FA):find("still loading", 1, true) ~= nil)
+fakeQuestie(FA, "old")
+clickRow(FA)
+check("open in Questie: no known way -> message with version", lastPrint(FA):find("(12.18.0)", 1, true) ~= nil
+  and logText(FA):find("-> nojourney", 1, true))
+fakeQuestie(FA, "broken")
+clickRow(FA)
+check("open in Questie: Questie error -> message", lastPrint(FA):find("error while opening", 1, true) ~= nil
+  and lastPrint(FA):find("boom", 1, true) ~= nil)
+calls = fakeQuestie(FA, "release")
+FA.combat = true
+clickRow(FA)
+check("open in Questie: combat -> message, Questie untouched", #calls == 0 and lastPrint(FA):find("combat", 1, true) ~= nil)
+FA.combat = false
+
+-- the window: a click on a quest of the start page opens the same (before 0.9.2: nothing)
+calls = fakeQuestie(FA, "release")
+FA.ns.UI.OverviewText()
+FA.ns.UI.LinkClick("qbquest:700")
+check("open in Questie from the window", table.concat(calls, ",") == "SelectTab:zone,Toggle")
+
+-- /qb debug on|off: header with versions and found Questie parts, kept entries, hint to save
+slash(FA, "debug on")
+check("/qb debug on: header", FA.ns.debug == true and logText(FA):find("debug on addon=0.9.2", 1, true)
+  and logText(FA):find("questie=12.18.0 loader=true addon=true started=true openSource=false tabGroup=true questieDB=true", 1, true))
+check("/qb debug on: earlier clicks kept", logText(FA):find("-> nojourney", 1, true) ~= nil)
+slash(FA, "debug aus")
+check("/qb debug aus: off, saving hint", FA.ns.debug == false and logText(FA):find("debug off", 1, true)
+  and lastPrint(FA):find("debugLog", 1, true) ~= nil)
+for _ = 1, 250 do FA.ns.Trace("x", true) end
+local nlog = 0
+for _ in pairs(FA.ns.db.debugLog.entries) do nlog = nlog + 1 end
+check("debug log is a ring buffer of 200", nlog == 200)
+
 -- without Questie: a hint, no error
 check("tracker without Questie", A.ns.Tracker.Last().status == "NEED_QUESTIE")
 
