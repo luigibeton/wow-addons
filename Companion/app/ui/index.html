@@ -67,10 +67,20 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
   border-radius: 50%; animation: r .8s linear infinite; vertical-align: -2px; }
 @keyframes r { to { transform: rotate(360deg); } }
 .empty { padding: 18px; color: var(--muted); }
-.overlay { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.45); display: grid; place-items: start center;
-  padding: 24px 16px; overflow-y: auto; }
-.dialog { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; width: min(720px, 100%);
-  padding: 18px 20px 20px; display: grid; gap: 14px; }
+/* The column is at most 720px and never wider than the window: no content (a long line in an
+   attachment) can widen it and push the dialog out of sight (FB-E0C9-7XY6-74TP-14ZV). */
+.overlay { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.45); display: grid;
+  grid-template-columns: minmax(0, 720px); justify-content: center; align-items: start;
+  padding: 24px 16px; overflow-y: auto; overflow-x: hidden; }
+.overlay.sub { z-index: 11; }
+.dialog { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; width: 100%; min-width: 0;
+  padding: 18px 20px 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.dialog > * { min-width: 0; }
+.dialog .head { display: flex; align-items: center; gap: 12px; }
+.dialog .head h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.viewer { max-height: calc(100vh - 220px); min-height: 120px; overflow: auto; margin: 0;
+  font: 12px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; background: var(--bg); border-radius: 6px;
+  padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dialog h2 { font-size: 17px; margin: 0; }
 .dialog .field { display: grid; gap: 6px; }
 .dialog .k { color: var(--muted); font-size: 12.5px; font-weight: 600; }
@@ -79,11 +89,12 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
 .dialog textarea { min-height: 120px; resize: vertical; }
 .kinds { display: flex; gap: 16px; flex-wrap: wrap; }
 .kinds label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
-.att { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 2px; }
-.att label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.att { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; gap: 8px 12px;
+  align-items: center; flex-wrap: wrap; }
+.att label { display: flex; gap: 8px; align-items: center; cursor: pointer; flex: 1 1 260px; min-width: 0; }
+.att label > span:first-of-type { overflow-wrap: anywhere; }
 .att .size { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
-.att pre { max-height: 260px; overflow: auto; font: 12px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace;
-  background: var(--bg); border-radius: 6px; padding: 8px; }
+.att button { padding: 4px 10px; font-size: 12.5px; }
 .shot { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .shot img { max-height: 90px; max-width: 160px; border-radius: 6px; border: 1px solid var(--line); }
 .drop { border: 1px dashed var(--line); border-radius: 8px; padding: 10px; color: var(--muted); font-size: 12.5px; }
@@ -188,6 +199,15 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
     <div class="buttons"><button id="fbCopy"></button><button class="primary" id="fbClose"></button></div>
   </div>
 </div>
+
+<!-- "Inhalt anzeigen": one attachment, readable, over the feedback dialog. -->
+<div class="overlay sub" id="fbView" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="fbViewTitle">
+    <div class="head"><h2 id="fbViewTitle"></h2><span class="muted" id="fbViewSize"></span></div>
+    <pre class="viewer" id="fbViewText" tabindex="0"></pre>
+    <div class="buttons"><button class="primary" id="fbViewClose"></button></div>
+  </div>
+</div>
 <script>
 "use strict";
 const T = {
@@ -272,6 +292,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
 for (const id of ["check", "updateAll", "pickWoW", "copyCode", "changeCode", "syncNow", "openLog", "installQB",
   "feedback", "fbPick", "fbShotDel", "fbCancel", "fbNext", "fbBack", "fbSend", "fbCopy", "fbClose"]) $(id).textContent = t(id);
+$("fbViewClose").textContent = t("fbClose");
 
 function when(ts) {
   if (!ts || ts.startsWith("0001")) return t("none");
@@ -413,10 +434,43 @@ async function fbOpen() {
     $("fbAtts").innerHTML = fbPreview.items.map((it, i) => `<div class="att">
       <label><input type="checkbox" data-att="${esc(it.id)}" checked><span>${esc(it.title)}</span>
         <span class="size">${esc(it.name)} · ${fbSize(it.size)}${it.note ? " · " + esc(it.note) : ""}</span></label>
-      <details><summary>${t("fbShow")}</summary><pre>${esc(it.text)}</pre></details></div>`).join("");
+      <button type="button" data-show="${i}">${t("fbShow")}</button></div>`).join("");
   } catch (e) { $("fbAtts").innerHTML = ""; $("fbErr1").textContent = e.message; }
 }
-function fbCloseAll() { $("fb").hidden = true; fbReady = null; fbShot = null; }
+// The content opens in its own dialog (FB-E0C9-7XY6-74TP-14ZV: shown inline, a long line
+// widened the form until it left the window and only the dark overlay was left).
+let fbViewFrom = null;
+function fbViewOpen(i) {
+  const it = fbPreview && fbPreview.items[i];
+  if (!it) return;
+  fbViewFrom = document.activeElement;
+  $("fbViewTitle").textContent = it.title;
+  $("fbViewSize").textContent = it.name + " · " + fbSize(it.size);
+  $("fbViewText").textContent = it.text;
+  $("fbView").hidden = false;
+  $("fbViewText").scrollTop = 0;
+  $("fbViewClose").focus();
+}
+function fbViewClose() {
+  $("fbView").hidden = true;
+  $("fbViewText").textContent = "";
+  if (fbViewFrom && document.contains(fbViewFrom)) fbViewFrom.focus();
+  fbViewFrom = null;
+}
+$("fbAtts").addEventListener("click", e => {
+  const b = e.target.closest("button[data-show]");
+  if (b) fbViewOpen(+b.dataset.show);
+});
+$("fbViewClose").onclick = fbViewClose;
+$("fbView").addEventListener("click", e => { if (e.target === $("fbView")) fbViewClose(); });
+function fbCloseAll() { fbViewClose(); $("fb").hidden = true; fbReady = null; fbShot = null; }
+// Escape closes the topmost dialog: first the content view, then the feedback dialog
+// (not while a report is being sent; the number comes after that).
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (!$("fbView").hidden) { e.preventDefault(); fbViewClose(); return; }
+  if (!$("fb").hidden && !$("fbSend").disabled) { e.preventDefault(); fbCloseAll(); }
+});
 $("feedback").onclick = fbOpen;
 $("fbCancel").onclick = fbCloseAll;
 $("fbClose").onclick = fbCloseAll;

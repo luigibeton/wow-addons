@@ -73,6 +73,10 @@ type Launcher struct {
 	fresh    map[string]bool // catalog addons that are new since the last catalog the user saw
 	relCache *ReleaseCache   // ETag of the releases API (Refresh every 5 minutes)
 	lastRef  time.Time       // last catalog refresh (throttles the refresh on opening the window)
+	// Last update check (Check: at start, every 30 minutes, "Nach Updates suchen") and its
+	// result, for versions.txt in "Feedback senden" (checkDone).
+	upChecked time.Time
+	upResult  string
 
 	fb feedbackState // "Feedback senden" (feedback.go, launcher_feedback.go)
 
@@ -114,15 +118,17 @@ func (l *Launcher) Check() []string {
 	if err != nil {
 		l.log("Update-Prüfung: " + err.Error())
 		l.set(func() { l.catErr, l.checked = err.Error(), time.Now() })
+		l.checkDone(nil, []string{"Katalog: " + err.Error()}, "")
 		return nil
 	}
 	l.applyCatalog(c)
 	cfg := l.host.Config()
-	var done []string
+	var done, errs []string
 	if IsWoWDir(cfg.WoW) {
 		if old, v, err := u.Takeover(c); old != "" {
 			if err != nil {
 				l.log("Questbond als Ersatz für " + old + ": " + err.Error())
+				errs = append(errs, "Questbond als Ersatz für "+old+": "+err.Error())
 			} else {
 				done = append(done, "Questbond "+v)
 				l.set(func() { l.takeover = old })
@@ -130,18 +136,51 @@ func (l *Launcher) Check() []string {
 			}
 		}
 	}
-	if IsWoWDir(cfg.WoW) && cfg.autoUpdate() {
+	note := ""
+	if !IsWoWDir(cfg.WoW) {
+		note = "kein WoW-Ordner"
+	} else if cfg.autoUpdate() {
 		upd, uerr := u.AutoUpdate(c, false)
 		done = append(done, upd...)
 		err = uerr
+		if uerr != nil {
+			errs = append(errs, "Addons: "+uerr.Error())
+		}
+	} else {
+		note = "Addon-Auto-Update aus"
 	}
 	l.installed(done, err)
 	if v, err := u.DownloadApp(c, l.appOS); err != nil {
 		l.log("App-Update: " + err.Error())
+		errs = append(errs, "App-Update: "+err.Error())
 	} else {
 		l.set(func() { l.appReady = v })
+		if v != "" {
+			done = append(done, "Launcher "+v+" bereit (aktiv nach Neustart)")
+		}
 	}
+	l.checkDone(done, errs, note)
 	return done
+}
+
+// checkDone keeps the time and result of the last update check (Check) for versions.txt in
+// "Feedback senden": "aktualisiert: …", "nichts zu tun" or "Fehler: …".
+func (l *Launcher) checkDone(done, errs []string, note string) {
+	var parts []string
+	if len(done) > 0 {
+		parts = append(parts, "aktualisiert: "+strings.Join(done, ", "))
+	}
+	if len(errs) > 0 {
+		parts = append(parts, "Fehler: "+strings.Join(errs, "; "))
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "nichts zu tun")
+	}
+	res := strings.Join(parts, "; ")
+	if note != "" {
+		res += " (" + note + ")"
+	}
+	l.set(func() { l.upChecked, l.upResult = time.Now(), res })
 }
 
 // loadCatalog reads the newest release and its catalog; an unchanged release (304) keeps the

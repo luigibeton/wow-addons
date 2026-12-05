@@ -76,11 +76,10 @@ func (l *Launcher) feedbackAllowed() bool {
 // FeedbackPreview collects the attachments for the window. Nothing leaves the computer.
 func (l *Launcher) FeedbackPreview() (string, []FeedbackItem) {
 	cfg := l.host.Config()
-	release := ""
-	if c := l.catalog(); c != nil {
-		release = c.Release
-	}
-	items := CollectFeedback(cfg.WoW, cfg.Code, release)
+	l.mu.Lock()
+	info := FeedbackVersionInfo{Catalog: l.cat, CatalogErr: l.catErr, Checked: l.upChecked, Result: l.upResult}
+	l.mu.Unlock()
+	items := CollectFeedback(cfg.WoW, cfg.Code, info)
 	id := randomHex(12)
 	l.set(func() {
 		if l.fb.preview == nil {

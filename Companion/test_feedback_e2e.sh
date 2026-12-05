@@ -4,8 +4,12 @@
 #   1. allowed group: the button is there; opening the form and the review send nothing;
 #      only the click on "Senden" (POST /api/feedback/send) stores exactly one report;
 #      it has all attachments, the /tl debug log readable, the screenshot, no group code;
-#   2. a foreign (valid, not allowed) group code: no button, the API refuses.
-# Needs go, node 18+, python3, curl.
+#      versions.txt has installed/newest per addon and the last update check with its result;
+#   3. the window in a headless Chromium (tools/ui_check.py): "Inhalt anzeigen" of the Questbond
+#      SavedVariables opens a readable dialog, no empty overlay, Escape/close work everywhere
+#      (screenshots before/after the click into $SHOTS if set);
+#   4. a foreign (valid, not allowed) group code: no button, the API refuses.
+# Needs go, node 18+, python3, curl and for step 3 Chrome/Chromium/Edge (BROWSER=…; in CI required).
 set -euo pipefail
 cd "$(dirname "$0")"
 node -e 'process.exit(+process.versions.node.split(".")[0] < 18 ? 1 : 0)' || { echo "node 18+ nötig, gefunden: $(node --version)"; exit 2; }
@@ -52,6 +56,9 @@ TankListDB = {
 }
 EOF
 printf 'WeakAurasSaved = { ["x"] = "FOREIGN-ADDON-DATA" }\n' > "$SV/WeakAuras.lua"
+# Questbond with a very long line: shown inline, it pushed the form out of the window
+# (FB-E0C9-7XY6-74TP-14ZV, step 3).
+python3 -c "import sys; open(sys.argv[1], 'w').write('QuestbondDB = {\n[\"log\"] = {\n' + ''.join(f'\"{i} QUEST_TURNED_IN quest={1000+i}\",\n' for i in range(400)) + '},\n[\"blob\"] = \"' + 'x' * 20000 + '\",\n}\n')" "$SV/Questbond.lua"
 
 start() { # <name> <code> <port>
   "$TMP/gsc" -config "$TMP/$1.json" -wow "$W" -code "$2" -release-api "http://127.0.0.1:1/latest" \
@@ -68,7 +75,7 @@ for _ in $(seq 1 40); do s=$(curl -m 20 -sf -H "X-Token: e2e" http://127.0.0.1:$
 [ "$(field 's["feedback"]' <<<"$s")" = True ] && ok "Knopf 'Feedback senden' sichtbar" || bad "kein Knopf: $s"
 pv=$(api $PA '{}' preview)
 ids=$(field '",".join(i["id"] for i in s["items"])' <<<"$pv")
-[ "$ids" = "versions,os,debug:1,sv:1:TankList" ] && ok "Anhänge: $ids" || bad "Anhänge: $ids"
+[ "$ids" = "versions,os,sv:1:Questbond,debug:1,sv:1:TankList" ] && ok "Anhänge: $ids" || bad "Anhänge: $ids"
 grep -q "FOREIGN-ADDON-DATA\|E2EACCOUNT\|$CODE" <<<"$pv" && bad "fremde Daten, Kontoname oder Code in der Vorschau" || ok "nur unsere SavedVariables, kein Kontoname, kein Code"
 PNG=$(python3 -c "import base64; print(base64.b64encode(b'\x89PNG\r\n\x1a\n'+bytes(range(64))).decode())")
 form=$(python3 -c "import json,sys; print(json.dumps({'preview':sys.argv[1],'kind':'bug','addon':'TankList','text':'Gegnerzauber fehlt','include':['versions','os','debug:1','sv:1:TankList'],'shot':{'name':'bild.png','data':sys.argv[2]}}))" \
@@ -91,8 +98,27 @@ grep -q $'100.000 debug on\n101.500 target Kobold castInfo=secret,secret,nil\n10
 grep -q "$CODE" <<<"$rep" && bad "Gruppencode in der Meldung" || ok "kein Gruppencode in der Meldung"
 admin "feedback/$id/shot" | cmp -s - <(base64 -d <<<"$PNG" 2>/dev/null || base64 -D <<<"$PNG") && ok "Screenshot unverändert" || bad "Screenshot"
 grep -q "Gegnerzauber fehlt" "$TMP/a.log" && bad "Inhalt im Launcher-Log" || ok "Log ohne Inhalt"
+vt=$(field '[i["text"] for i in s["items"] if i["id"]=="versions"][0]' <<<"$pv")
+grep -q "Letzte Update-Prüfung: " <<<"$vt" && grep -q "Ergebnis: Fehler: Katalog: " <<<"$vt" \
+  && grep -q "TankList: installiert 1.5.2, neueste laut Katalog unbekannt" <<<"$vt" \
+  && ok "versions.txt: installiert/neueste je Addon, letzte Update-Prüfung mit Ergebnis" || bad "versions.txt: $vt"
 
-echo "== 2. Fremder Gruppencode"
+echo "== 3. Fenster im Browser: 'Inhalt anzeigen' der Questbond-SavedVariables"
+BROWSER=${BROWSER:-}
+for b in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge \
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "/Applications/Chromium.app/Contents/MacOS/Chromium" \
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge" "/Applications/Helium.app/Contents/MacOS/Helium"; do
+  [ -n "$BROWSER" ] && break
+  command -v "$b" >/dev/null 2>&1 && BROWSER=$(command -v "$b")
+  [ -x "$b" ] && BROWSER=$b
+done
+if [ -z "$BROWSER" ]; then
+  [ -n "${CI:-}" ] && bad "kein Chromium-Browser für den Fenstertest" || echo "SKIP kein Chromium-Browser (BROWSER=… setzen)"
+else
+  python3 -I "$ROOT/tools/ui_check.py" "$BROWSER" "http://127.0.0.1:$PA/?t=e2e" "${SHOTS:-}" || fail=1
+fi
+
+echo "== 4. Fremder Gruppencode"
 start b "$OTHER" $PB
 sleep 2
 s=$(curl -m 20 -sf -H "X-Token: e2e" http://127.0.0.1:$PB/api/state)
