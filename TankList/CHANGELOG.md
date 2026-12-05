@@ -1,7 +1,7 @@
 # TankList 1.4.0
 
-- Ein verblassendes Symbol und ein Balken zeigen dir pro Gegner, wie sicher du die Aggro hältst oder wie nah du daran bist, sie zu ziehen.
-- A fading icon and bar show how securely you hold aggro or how close you are to pulling it.
+- Symbol und Balken verblassen, wenn die Aggro knapp wird, und das entsperrte Fenster kannst du unten rechts auf deine Wunschgröße ziehen.
+- The icon and bar fade as aggro gets close, and you can resize the unlocked window from its bottom-right corner.
 
 # TankList 1.3.0
 

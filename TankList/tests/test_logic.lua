@@ -50,10 +50,31 @@ function IsInRaid() return false end
 function IsInGroup() return true end
 function GetNumSubgroupMembers() return 2 end
 -- Frame-Stubs
-local dummy; dummy = setmetatable({}, {__index = function() return function() return dummy end end})
-function CreateFrame() return dummy end
-UIParent = dummy; SlashCmdList = {}
-function InCombatLockdown() return false end
+local frameMethods = {}
+local function frame()
+  return setmetatable({scripts = {}}, {__index = function(_, k) return frameMethods[k] or function() end end})
+end
+function frameMethods:SetScript(event, callback) self.scripts[event] = callback end
+function frameMethods:GetScript(event) return self.scripts[event] end
+function frameMethods:SetSize(w, h) self.width, self.height = w, h end
+function frameMethods:SetWidth(w) self.width = w end
+function frameMethods:GetWidth() return self.width end
+function frameMethods:GetHeight() return self.height end
+function frameMethods:SetPoint(...) self.point = {...} end
+function frameMethods:GetPoint() return unpack(self.point) end
+function frameMethods:GetLeft() return 100 end
+function frameMethods:GetTop() return 500 end
+function frameMethods:GetEffectiveScale() return 2 end
+function frameMethods:GetFont() return "Fonts/mock.ttf", 10 end
+function frameMethods:SetFont(_, size) self.fontSize = size end
+function frameMethods:Hide() self.visible = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end
+function frameMethods:Show() self.visible = true end
+frameMethods.CreateTexture, frameMethods.CreateFontString = frame, frame
+CreateFrame = frame
+UIParent = frame(); SlashCmdList = {}
+local combat, cursorX, cursorY = false, 0, 0
+function InCombatLockdown() return combat end
+function GetCursorPosition() return cursorX, cursorY end
 function GetTime() return 0 end
 
 TankList_TEST = {}
@@ -254,6 +275,46 @@ if T.classify then
   T.slash("mode quatsch"); local m4 = db.mode
   print = realPrint
   check("/tl mode tank | heiler | auto | quatsch -> tank, dd, auto, auto", m1 == "tank" and m2 == "dd" and m3 == "auto" and m4 == "auto")
+
+  local window, grip = T.window, T.grip
+  local function event(name) window:GetScript("OnEvent")(window, name, "TankList") end
+  local function drag(name) grip:GetScript(name)(grip) end
+  TankListDB = {scale = 2}
+  event("ADDON_LOADED")
+  local row = T.rows[1]
+  local w, h = window:GetWidth(), window:GetHeight()
+  local oldFont, oldLead, oldPitch = row.stage.fontSize, row.track.width, -T.rows[2].point[3]
+  drag("OnDragStart")
+  cursorX, cursorY = 400, -240
+  drag("OnDragStop")
+  check("Fenster: skaliertes Ziehen speichert Breite und Höhe", TankListDB.width == w + 200 and TankListDB.height == h + 120)
+  check("Fenster: Schrift, Balken und Zeilenhöhe wachsen", row.stage.fontSize > oldFont and row.track.width > oldLead and -T.rows[2].point[3] > oldPitch)
+  check("Fenster: Stufentext und Balken liegen nebeneinander", row.stage.point[2] + row.stage.width < row.track.point[2])
+  event("ADDON_LOADED")
+  check("Fenster: gespeicherte Größe nach Laden", window:GetWidth() == w + 200 and window:GetHeight() == h + 120)
+  drag("OnDragStart")
+  cursorX, cursorY = -3000, 3000
+  drag("OnDragStop")
+  check("Fenster: Mindestgröße mit sichtbaren Zeilen", window:GetWidth() == 304 and window:GetHeight() == 290 and row.stage.fontSize >= 10)
+  print = function() end
+  T.slash("lock")
+  drag("OnDragStart")
+  cursorX, cursorY = 0, 0
+  drag("OnDragStop")
+  print = realPrint
+  check("Fenster: gesperrter Griff verändert Größe nicht", grip.visible == false and window:GetWidth() == 304)
+  print = function() end
+  T.slash("unlock")
+  print = realPrint
+  drag("OnDragStart")
+  combat = true
+  event("PLAYER_REGEN_DISABLED")
+  cursorX, cursorY = 500, -500
+  drag("OnDragStop")
+  check("Fenster: Kampfbeginn bricht Ziehen ab", grip.visible == false and window:GetWidth() == 304)
+  combat = false
+  event("PLAYER_REGEN_ENABLED")
+  check("Fenster: Griff nach dem Kampf wieder sichtbar", grip.visible == true)
 end
 print(label .. ": " .. (fails == 0 and "ALLE OK" or (fails .. " Fehler")))
 if fails > 0 then os.exit(1) end

@@ -43,6 +43,7 @@ der mit dir oder deiner Gruppe kämpft, mit Leben, deiner Bedrohung und wer die 
 - Texte in der Sprache des Spiels (Deutsch oder Englisch).
 
 ### Bedienung
+- Mit `/tl unlock` kannst du das Fenster außerhalb des Kampfes verschieben und unten rechts in Breite und Höhe anpassen. Die Größe wird gespeichert. `/tl lock` sperrt beides.
 `/tl lock | unlock | reset | scale <0.5-2> | all | mode tank|dd|auto | debug` – `all` zeigt auch untätige feindliche Gegner (grau).
 
 Lizenz: MIT

@@ -16,8 +16,9 @@
 -- the player in DD mode). Unreadable values cannot provide that proof.
 local _, ns = ...
 local L = ns.L
-local CLICK_ROWS, EXTRA_ROWS, ROW_H, WIDTH = 10, 6, 18, 296
-local LEAD_WIDTH = 53
+local CLICK_ROWS, EXTRA_ROWS = 10, 6
+local ROW_COUNT, HEADER_H, FOOTER_H = CLICK_ROWS + EXTRA_ROWS, 20, 14
+local WIDTH, HEIGHT = 340, HEADER_H + FOOTER_H + ROW_COUNT * 18
 local C = {
   -- mode "tank": you are the tank
   mine  = {0.05, 0.82, 0.62}, -- you have aggro
@@ -43,13 +44,27 @@ local function num(v) if open(v) and type(v) == "number" then return v end end
 local function str(v) if open(v) and type(v) == "string" and v ~= "" then return v end end
 local db, lastErr
 local PULL_PCT = 80 -- mode dd: own threat (100 = pulls it) from which the row turns yellow
+local function bounded(value, fallback, low, high)
+  if type(value) ~= "number" or value ~= value then return fallback end
+  return math.max(low, math.min(high, value))
+end
+local function windowSize(width, height)
+  return bounded(width, WIDTH, 304, 640), bounded(height, HEIGHT, 290, 578)
+end
 
 local f = CreateFrame("Frame", "TankListFrame", UIParent, "BackdropTemplate")
-f:SetSize(WIDTH, 22 + (CLICK_ROWS + EXTRA_ROWS) * ROW_H)
+f:SetSize(WIDTH, HEIGHT)
 f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton"); f:SetClampedToScreen(true)
-f:SetScript("OnDragStart", function(s) if not db.locked and not InCombatLockdown() then s:StartMoving() end end)
+local moving, resizing
+local function savePosition()
+  local p, _, rp, x, y = f:GetPoint()
+  db.pos = {p, rp, x, y}
+end
+f:SetScript("OnDragStart", function(s)
+  if db and not db.locked and not resizing and not InCombatLockdown() then s:StartMoving(); moving = true end
+end)
 f:SetScript("OnDragStop", function(s)
-  s:StopMovingOrSizing(); local p, _, rp, x, y = s:GetPoint(); db.pos = {p, rp, x, y}
+  if moving then s:StopMovingOrSizing(); moving = nil; savePosition() end
 end)
 if f.SetBackdrop then
   f:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1})
@@ -79,25 +94,22 @@ local function makeRow(i, clickable)
   else
     r = CreateFrame("Frame", nil, f)
   end
-  r:SetSize(WIDTH - 8, ROW_H - 2); r:SetPoint("TOPLEFT", 4, -18 - (i - 1) * ROW_H)
   r.bar = CreateFrame("StatusBar", nil, r); r.bar:SetAllPoints()
   r.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar"); r.bar:SetMinMaxValues(0, 1)
   r.bg = r.bar:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints(); r.bg:SetColorTexture(0, 0, 0, 0.5)
   r.mark = r.bar:CreateTexture(nil, "OVERLAY")
-  local track = r.bar:CreateTexture(nil, "ARTWORK", nil, 1)
-  track:SetSize(LEAD_WIDTH, 3); track:SetPoint("LEFT", 181, -5)
-  track:SetColorTexture(0.06, 0.07, 0.08, 0.9)
+  r.track = r.bar:CreateTexture(nil, "ARTWORK", nil, 1)
+  r.track:SetColorTexture(0.06, 0.07, 0.08, 0.9)
   r.lead = r.bar:CreateTexture(nil, "OVERLAY")
-  r.lead:SetPoint("LEFT", track, "LEFT"); r.lead:SetHeight(3)
+  r.lead:SetPoint("LEFT", r.track, "LEFT")
   r.stage = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.stage:SetPoint("LEFT", 181, 3); r.stage:SetWidth(LEAD_WIDTH)
   r.stage:SetJustifyH("LEFT"); r.stage:SetWordWrap(false)
   r.name = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.name:SetPoint("LEFT", 24, 0); r.name:SetWidth(105); r.name:SetJustifyH("LEFT"); r.name:SetWordWrap(false)
+  r.name:SetJustifyH("LEFT"); r.name:SetWordWrap(false)
   r.who = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.who:SetPoint("LEFT", 132, 0); r.who:SetWidth(46); r.who:SetJustifyH("LEFT"); r.who:SetWordWrap(false)
+  r.who:SetJustifyH("LEFT"); r.who:SetWordWrap(false)
   r.dist = r.bar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  r.dist:SetPoint("RIGHT", -3, 0); r.dist:SetWidth(48); r.dist:SetJustifyH("RIGHT"); r.dist:SetWordWrap(false)
+  r.dist:SetJustifyH("RIGHT"); r.dist:SetWordWrap(false)
   -- Target highlight: bright border and arrow on the left.
   r.hl = CreateFrame("Frame", nil, r, "BackdropTemplate"); r.hl:SetPoint("TOPLEFT", -2, 2); r.hl:SetPoint("BOTTOMRIGHT", 2, -2)
   if r.hl.SetBackdrop then
@@ -119,6 +131,72 @@ end
 local rows, extras = {}, {}
 for i = 1, CLICK_ROWS do rows[i] = makeRow(i, true) end
 for i = 1, EXTRA_ROWS do extras[i] = makeRow(CLICK_ROWS + i, false) end
+
+local function setFontSize(text, size)
+  local font, _, flags = text:GetFont()
+  if type(font) == "string" then text:SetFont(font, size, flags or "") end
+end
+
+local function layout(width, height)
+  f:SetSize(width, height)
+  local pitch = (height - HEADER_H - FOOTER_H) / ROW_COUNT
+  local font = math.floor(math.min(16, width / 29, 10 + (pitch - 16) / 3))
+  local rowWidth = width - 8
+  local nameX = 12 + font
+  local stageWidth = font * 6
+  local distanceWidth = font * 5
+  local leadWidth = math.floor(width * 0.12)
+  local leadX = rowWidth - distanceWidth - leadWidth - 10
+  local stageX = leadX - stageWidth - 4
+  local whoWidth = math.floor((stageX - nameX) * 0.30)
+  local whoX = stageX - whoWidth - 4
+  for i = 1, ROW_COUNT do
+    local r = rows[i] or extras[i - CLICK_ROWS]
+    r:SetPoint("TOPLEFT", 4, -HEADER_H - (i - 1) * pitch)
+    r:SetSize(rowWidth, pitch - 2)
+    r.leadWidth, r.markScale = leadWidth, math.min(pitch / 18, font / 10)
+    r.track:SetPoint("LEFT", leadX, 0); r.track:SetSize(leadWidth, pitch / 5)
+    r.lead:SetHeight(pitch / 5)
+    r.name:SetPoint("LEFT", nameX, 0); r.name:SetWidth(whoX - nameX - 4)
+    r.who:SetPoint("LEFT", whoX, 0); r.who:SetWidth(whoWidth)
+    r.stage:SetPoint("LEFT", stageX, 0); r.stage:SetWidth(stageWidth)
+    r.dist:SetPoint("RIGHT", -3, 0); r.dist:SetWidth(distanceWidth)
+    setFontSize(r.name, font); setFontSize(r.who, font)
+    setFontSize(r.stage, font); setFontSize(r.dist, font)
+  end
+end
+
+local grip = CreateFrame("Button", nil, f)
+grip:SetSize(14, FOOTER_H); grip:SetPoint("BOTTOMRIGHT", -2, 1)
+local gripTexture = grip:CreateTexture(nil, "ARTWORK")
+gripTexture:SetAllPoints()
+gripTexture:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+grip:Hide()
+local function updateGrip()
+  if db.locked or InCombatLockdown() then grip:Hide() else grip:Show() end
+end
+grip:RegisterForDrag("LeftButton")
+grip:SetScript("OnDragStart", function()
+  if not db or db.locked or moving or resizing or InCombatLockdown() then return end
+  local x, y = GetCursorPosition()
+  local left, top = f:GetLeft(), f:GetTop()
+  if not left or not top then return end
+  resizing = {x = x, y = y, width = f:GetWidth(), height = f:GetHeight(), scale = f:GetEffectiveScale()}
+  f:ClearAllPoints()
+  f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+  savePosition()
+end)
+local function resizeFromCursor()
+  if not resizing or InCombatLockdown() then return end
+  local x, y = GetCursorPosition()
+  local width, height = windowSize(resizing.width + (x - resizing.x) / resizing.scale,
+    resizing.height - (y - resizing.y) / resizing.scale)
+  if width == f:GetWidth() and height == f:GetHeight() then return end
+  layout(width, height)
+  db.width, db.height = width, height
+end
+grip:SetScript("OnDragStop", function() resizeFromCursor(); resizing = nil end)
+grip:SetScript("OnHide", function() resizing = nil end)
 
 local function groupUnits()
   local t = {"player"}
@@ -367,16 +445,16 @@ local LEAD_LABEL = {
 }
 
 local function paintLead(r, state, lead, c)
-  local size = lead and (4 + 8 * lead) or (state == "lost" and 12 or 6)
-  r.mark:SetSize(size, lead and size or 2)
-  r.mark:SetPoint("LEFT", r.bar, "LEFT", 13 - size / 2, 0)
+  local size = (lead and (4 + 8 * lead) or (state == "lost" and 12 or 6)) * r.markScale
+  r.mark:SetSize(size, lead and size or 2 * r.markScale)
+  r.mark:SetPoint("LEFT", r.bar, "LEFT", math.max(1, 10 - size / 2), 0)
   if lead then
     -- Blend from dim amber to bright mint continuously. Keep the weakest mark visible.
     local red, green, blue = 1 - 0.60 * lead, 0.58 + 0.38 * lead, 0.22 + 0.51 * lead
     local alpha = 0.55 + 0.45 * lead
     r.mark:SetColorTexture(red, green, blue, alpha)
     r.lead:SetColorTexture(red, green, blue, alpha)
-    r.lead:SetWidth(math.max(1, LEAD_WIDTH * lead))
+    r.lead:SetWidth(math.max(1, r.leadWidth * lead))
     r.lead:Show()
   else
     local mark = state == "lost" and c or C.none
@@ -452,8 +530,12 @@ local function draw()
   title:SetText(#found > 0 and L.TITLE_N:format(#found) or L.TITLE)
 end
 
-local acc = 0
+local acc, resizeAcc = 0, 0
 f:SetScript("OnUpdate", function(_, dt)
+  if resizing then
+    resizeAcc = resizeAcc + dt
+    if resizeAcc >= 1 / 30 then resizeAcc = 0; resizeFromCursor() end
+  end
   acc = acc + dt; if acc < 0.15 then return end; acc = 0
   local ok, err = pcall(draw)
   if not ok and err ~= lastErr then lastErr = err; print("|cffff5555" .. L.ERROR .. "|r " .. tostring(err)) end
@@ -501,11 +583,23 @@ end
 if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.C, TankList_TEST.rank = info, colorFor, C, rank
   TankList_TEST.classify, TankList_TEST.detectMode, TankList_TEST.currentMode, TankList_TEST.LEGEND = classify, detectMode, currentMode, LEGEND
   TankList_TEST.leadFor, TankList_TEST.groupUnits = leadFor, groupUnits
+  TankList_TEST.window, TankList_TEST.grip, TankList_TEST.rows = f, grip, rows
   TankList_TEST.slash = function(msg) SlashCmdList.TANKLIST(msg) end
   TankList_TEST.setdb = function(t) db = t end end
 f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("SPELLS_CHANGED")
+f:RegisterEvent("PLAYER_REGEN_DISABLED"); f:RegisterEvent("PLAYER_REGEN_ENABLED")
 f:SetScript("OnEvent", function(_, ev, name)
   if ev == "SPELLS_CHANGED" then known = nil; return end
+  if ev == "PLAYER_REGEN_DISABLED" or ev == "PLAYER_REGEN_ENABLED" then
+    if db then
+      if ev == "PLAYER_REGEN_DISABLED" then
+        resizing = nil
+        if moving then f:GetScript("OnDragStop")(f) end
+      end
+      updateGrip()
+    end
+    return
+  end
   if name ~= "TankList" then return end
   TankListDB = TankListDB or {}; db = TankListDB
   if db.all ~= true then db.all = false end -- default: only enemies linked to your group
@@ -514,6 +608,8 @@ f:SetScript("OnEvent", function(_, ev, name)
   if db.pos then f:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
   else f:SetPoint("RIGHT", UIParent, "RIGHT", -260, 80) end
   f:SetScale(db.scale or 1)
+  layout(windowSize(db.width, db.height))
+  updateGrip()
 end)
 
 local function show(v) if secret(v) then return "SECRET" end return tostring(v) end
@@ -521,8 +617,11 @@ SLASH_TANKLIST1 = "/tl"
 SlashCmdList.TANKLIST = function(msg)
   local cmd, arg = msg:match("^(%S*)%s*(.*)$")
   if InCombatLockdown() and (cmd == "reset" or cmd == "scale") then print(L.COMBAT_LOCKED); return end
-  if cmd == "lock" then db.locked = true; print(L.LOCKED)
-  elseif cmd == "unlock" then db.locked = false; print(L.UNLOCKED)
+  if cmd == "lock" then
+    db.locked = true
+    if moving then f:GetScript("OnDragStop")(f) end
+    updateGrip(); print(L.LOCKED)
+  elseif cmd == "unlock" then db.locked = false; updateGrip(); print(L.UNLOCKED)
   elseif cmd == "reset" then db.pos = nil; f:ClearAllPoints(); f:SetPoint("RIGHT", UIParent, "RIGHT", -260, 80)
   elseif cmd == "scale" and tonumber(arg) then db.scale = math.max(0.5, math.min(2, tonumber(arg))); f:SetScale(db.scale)
   elseif cmd == "all" then db.all = not db.all; print(L.IDLE:format(db.all and L.ON or L.OFF))
