@@ -476,5 +476,33 @@ do
   check("leaving with a new seat list saves my own chips", D.db.chips[D.full] == 1000, D.db.chips[D.full])
 end
 
+-------------------------------------------------------------------------------------------
+-- 16. A table lost for good is said out loud, with the chips the player keeps (0.3.3, decision
+--     of the owner: no silent difference).
+-------------------------------------------------------------------------------------------
+do
+  local A, B = unpack(world(2))
+  online[A.full] = false
+  B = reload(B)
+  run(40)
+  local line
+  for _, l in ipairs(B.printed) do if l:find("Table lost", 1, true) then line = l end end
+  check("lost table: clear line with my chips", line and line:find(tostring(B.db.chips[B.full]), 1, true) ~= nil, line)
+  check("lost table: status line says it", (B.ns.Game.StatusLine()):find("Table lost", 1, true) ~= nil, (B.ns.Game.StatusLine()))
+end
+
+-------------------------------------------------------------------------------------------
+-- 17. The dealer's turn timer does not creep: each state he sent used to reset his own deadline to
+--     the rounded-up time left (a hand stood 75 s while players kept standing up).
+-------------------------------------------------------------------------------------------
+do
+  local A, B, C = unpack(world(3))
+  A.ns.Game.Pause(); run(8.1)
+  local d0 = G(A).deadline
+  check("hand running with a deadline", T(A).phase ~= "idle" and d0 ~= nil)
+  for _ = 1, 20 do step(0.2); step(0.2); A.ns.Game.SendState() end
+  check("deadline stays where it was", G(A).deadline == d0, (G(A).deadline or 0) - (d0 or 0))
+end
+
 print(("regress: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

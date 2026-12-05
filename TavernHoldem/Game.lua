@@ -213,6 +213,7 @@ end
 -- After every change of the table. acted: the player to act changed (new turn timer).
 local function afterChange(acted)
   local t = G.t
+  if Game.OnAfterChange then Game.OnAfterChange(acted) end   -- tests: who restarts the turn timer
   if t.phase == "idle" and t.results and G.resultsSent ~= t.hand then
     G.resultsSent = t.hand
     local W = resultsMsg(t)
@@ -448,6 +449,11 @@ local function hostRequest(sender, f)
       if sender == ns.me then G.status, G.waiting = L.ERR[err] or err, nil; refresh()
       else Net.Whisper(sender, join({"E", G.tid, err})); sendState(sender) end
     end
+  elseif kind == "L" and seat.leaving then
+    -- he repeats his L (my K was lost): K again, nothing else changes
+    if not (seat.allin and seat.inHand and t.phase ~= "idle") then
+      Net.Whisper(sender, join({"K", G.tid, seat.chips}))
+    end
   elseif kind == "L" then
     local before = t.toAct
     Engine.RemovePlayer(t, sender)    -- in a hand: folds, the seat goes after the hand
@@ -549,8 +555,10 @@ function Game.Tick()
   elseif G.joining then
     -- repeat the join request; no answer for 30 s: give up
     if t0 - (G.joinStart or t0) > Game.JOIN_GIVEUP then
-      local host = G.host
-      reset(); say(L.JOIN_FAILED:format(short(host or "?"))); refresh()
+      local host, back = G.host, G.rejoining
+      reset()
+      if back then Game.TableLost() else say(L.JOIN_FAILED:format(short(host or "?"))) end
+      refresh()
     elseif t0 - (G.joinSent or 0) >= Game.JOIN_RETRY then
       G.joinSent = t0
       Net.offlineUntil[G.host] = nil
@@ -569,7 +577,7 @@ function Game.Tick()
       local k = math.floor((silent - Game.TAKEOVER_AFTER) / Game.TAKEOVER_AFTER) + 1
       local cand = Game.Successor(k)
       if not cand then
-        reset(); say(L.LOST); refresh(); return
+        reset(); Game.TableLost(); refresh(); return
       elseif cand == ns.me then
         Game.TakeOver()
       end
@@ -702,10 +710,18 @@ local function send(msg)
   if Game.IsHost() then hostRequest(ns.me, Net.Fields(msg)) else Net.Whisper(G.host, msg) end
 end
 
+-- The table is gone for good (no dealer, no answer): say so, with the chips I keep. Not silent:
+-- without a server, the last hand may count for some players and not for others.
+function Game.TableLost()
+  G.note, G.noteUntil = L.LOST:format(Game.MyChips()), now() + 60
+  say(G.note)
+end
+
 local function startJoin(tid, host, text)
   reset()
   Game.SetLeaving(nil)   -- sitting down again ends an unanswered stand-up (else L would repeat)
   G.tid, G.host, G.seq, G.rv, G.joining, G.epoch = tid, host, 0, -1, true, 0
+  G.rejoining = (text == L.REJOINING) or nil
   G.joinStart, G.joinSent = now(), now()
   G.lastHeard = now()
   remember()
@@ -871,7 +887,7 @@ local function playerMessage(f)
     G.snapRoster = {}
     for i, n in ipairs(G.roster) do G.snapRoster[i] = n end
     local left = tonumber(f[6]) or 0
-    G.deadline = now() + left
+    if not Game.IsHost() then G.deadline = now() + left end   -- the dealer's own timer is his (no rounding drift)
     local turnKey = snap.hand .. ":" .. tostring(snap.toAct) .. ":" .. (f[10] or "")
     if turnKey ~= G.turnKey then G.turnKey, G.turnMax = turnKey, tonumber(f[11] or "") or math.max(left, Game.TURN_TIME) end
     local dealIn = tonumber(f[8] or "")

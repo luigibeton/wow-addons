@@ -76,7 +76,11 @@ Wer aufsteht, passt; wer dabei all-in ist, spielt die Hand bis zum Showdown mit 
   bei allen, die an dem Tisch saßen und bei ihm keinen Platz haben, damit sich getrennte Teile finden.
   Die Übergabe (`M`) wird wiederholt, bis der neue Dealer spricht. Aktionen tragen die Nummer der
   Entscheidung: verspätete oder doppelte werden verworfen.
-- **Grenze**: Geht der Dealer mitten in einer Hand verloren, ist die Hand beim neuen Dealer nichtig.
+- **Grenze: Ohne Server ist ein verlorener Tisch nicht für alle gleich wiederherstellbar.** Geht ein
+  Tisch ganz verloren (kein Dealer mehr), steht im Chat und in der Statuszeile „Tisch verloren … deine
+  Chips stehen auf dem letzten Stand, den du gesehen hast: N“; je nachdem, wer das Ende der letzten
+  Hand noch gesehen hat, kann sie für den einen zählen und für den anderen nicht.
+  Geht der Dealer mitten in einer Hand verloren, ist die Hand beim neuen Dealer nichtig.
   Wer ihr Ende (oder einen Rebuy) noch beim alten Dealer gesehen hat, und der alte Dealer selbst,
   können einen anderen gespeicherten Stand behalten; setzt sich der alte Dealer wieder hin, gilt der
   Stand des neuen Tisches. Eine feste Instanz für die Chips gibt es ohne Server nicht.

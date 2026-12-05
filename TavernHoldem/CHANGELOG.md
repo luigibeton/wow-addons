@@ -1,3 +1,9 @@
+# Tavern Hold'em 0.3.4
+
+- Eine Hand konnte deutlich länger als 60 s auf einen Spieler warten: jede Zustandsnachricht des Dealers verschob seine eigene Zugzeit um bis zu 1 s (wenn mehrere Spieler gleichzeitig aufstanden, um viele Sekunden). Jetzt bleibt die Zugzeit fest; wiederholtes Aufstehen löst keine Rundsendung mehr aus.
+- Geht ein Tisch ganz verloren, sagt eine klare Zeile (Chat und Statuszeile), dass deine Chips auf dem letzten Stand stehen, den du gesehen hast: ohne Server ist ein verlorener Tisch nicht für alle gleich wiederherstellbar.
+- A hand could wait far longer than 60 s for a player: every state message of the dealer pushed his own turn timer by up to 1 s. Fixed. A table lost for good now says so clearly (chat and status line): your chips are at the last state you saw; without a server a lost table cannot be restored the same for everyone.
+
 # Tavern Hold'em 0.3.3
 
 Nachtrag zur Prüfung (seltene Fälle aus 10.000-Hände-Läufen):

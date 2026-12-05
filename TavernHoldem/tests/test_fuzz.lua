@@ -244,6 +244,11 @@ local function newClient(first, surname, opts)
     end
     return whisper(target, msg, kind)
   end
+  ns.Game.OnAfterChange = function(acted)
+    if acted and ns.G.t and ns.G.t.phase ~= "idle" then
+      c.lastTimerReset = {at = clock, toAct = ns.G.t.toAct, where = debug.traceback("", 2)}
+    end
+  end
   local takeover = ns.Game.TakeOver
   ns.Game.TakeOver = function(...) stats.takeoverCalls = (stats.takeoverCalls or 0) + 1; return takeover(...) end
   ns.Net.Group = function(msg, kind)
@@ -570,7 +575,11 @@ local function liveness()
   if key ~= live.key then live.key, live.since = key, clock end
   local still = clock - live.since
   if t.phase ~= "idle" and still > h.ns.Game.TURN_TIME + 15 then
-    violation("hang", ("hand %d stands still for %d s (phase %s, toAct %s)"):format(t.hand, still, t.phase, tostring(t.toAct)))
+    local s = t.toAct and t.seats[t.toAct]
+    violation("hang", ("hand %d stands still for %d s (phase %s, toAct %s %s; deadline in %s s, turn %s, away %s, slow %s, host lockdown %s, legal %s, key since %.1f)"):format(
+      t.hand, still, t.phase, tostring(t.toAct), s and s.name or "-", g.deadline and ("%.1f"):format(g.deadline - clock) or "nil",
+      tostring(g.turnTime), tostring(s and s.away), tostring(s and s.slow), tostring(h.lockdown), tostring(h.ns.Engine.Legal(t, t.toAct) ~= nil), live.since))
+    if h.lastTimerReset then print(("  last timer restart at %.1f (toAct %s):%s"):format(h.lastTimerReset.at, tostring(h.lastTimerReset.toAct), h.lastTimerReset.where)) end
     live.since = clock
   end
   if t.phase == "idle" and not g.paused and h.ns.Engine.CanStart(t) and still > h.ns.Game.DEAL_DELAY + 15 then
