@@ -23,6 +23,8 @@ jobs:
         run: luajit tests/test_core.lua && luajit tests/test_sim.lua
       - name: TankList tests
         run: luajit TankList/tests/test_logic.lua TankList/TankList.lua TankList
+      - name: Locale check (every text in enUS and deDE, no literal text in the code)
+        run: luajit tests/test_locales.lua
       - name: Tavern Hold'em tests (hand evaluation, betting, side pots, protocol)
         working-directory: TavernHoldem
         run: luajit tests/test_engine.lua && luajit tests/test_sim.lua && luajit tests/test_flow.lua

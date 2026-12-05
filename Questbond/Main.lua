@@ -190,7 +190,7 @@ function ns.MigrateNames()
   local n = #Core.RepairKeys(db.chars, ns.Norm, newer)
   Core.RepairKeys(db.seen, ns.Norm)
   Core.RepairKeys(db.own, ns.Norm)
-  if n > 0 and ns.debug then msg("chars repaired: " .. n) end
+  if n > 0 and ns.debug then msg(L.DEBUG_REPAIRED:format(n)) end
   db.schema = SCHEMA
 end
 
@@ -248,6 +248,7 @@ local function init()
   ns.MergeCompanion()
   Comm.Init()
   if ns.Tracker then ns.Tracker.Init(db) end
+  if ns.Minimap then ns.Minimap.Init(db) end
   sync.loaded = GetTime()
   C_Timer.After(8, function() refreshOwn(); syncBaseline(); ns.GossipRound(true); ns.CheckSync() end)
   C_Timer.NewTicker(GOSSIP_EVERY, function() ns.GossipRound(false) end)
@@ -301,6 +302,7 @@ SlashCmdList.QUESTBOND = function(input)
   elseif (cmd == "remove" or cmd == "del") and arg ~= "" then removeMember(arg)
   elseif cmd == "clear" then clearAll()
   elseif cmd == "tracker" then if ns.Tracker then ns.Tracker.Slash(arg) end
+  elseif cmd == "minimap" or cmd == "knopf" or cmd == "button" then if ns.Minimap then ns.Minimap.Slash(arg) end
   elseif cmd == "abgabe" or cmd == "turnin" then if ns.Tracker then ns.Tracker.SlashTurnIn(arg) end
   elseif cmd == "list" then
     local t = {}
@@ -315,11 +317,11 @@ SlashCmdList.QUESTBOND = function(input)
   elseif cmd == "status" then
     local st = db.chars[ns.me]
     msg(L.STATUS:format(st.v or 0, Core.Count(Core.Decode(st.q or "") or {}), Comm.QueueSize(),
-      tostring(Comm.Lockdown())))
+      Comm.Lockdown() and L.TR_ON or L.TR_OFF))
     if ns.companion then
       msg(L.COMPANION:format(ns.companion.t and date("%Y-%m-%d %H:%M", ns.companion.t) or "?", ns.companion.n))
     end
   elseif cmd == "debug" then
-    ns.debug = not ns.debug; msg("debug " .. tostring(ns.debug))
+    ns.debug = not ns.debug; msg(L.DEBUG:format(ns.debug and L.TR_ON or L.TR_OFF))
   else msg(L.HELP) end
 end

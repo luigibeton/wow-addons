@@ -1,7 +1,9 @@
 -- Tracker: a small, always visible list in the style of the quest tracker. It shows the
--- quests of the CURRENT zone that all other group members (with a known state) have
--- completed and I have not; with Questie only those I can do now. Optional: "at least one
--- has it". Movable (position saved), lockable, collapsible, right-click menu, /qb tracker.
+-- quests of the CURRENT zone that at least one other group member (with a known state) has
+-- completed and I have not (0.8.0; before: all others); with Questie only those I can do now.
+-- Each row ends in "n/m" (how many of the others have it): gold when all have it, grey when
+-- only some; the tooltip names who has it and who not. Optional: "everyone else has it".
+-- Movable (position saved), lockable, collapsible, right-click menu, /qb tracker.
 -- Turn-in info stays discreet (0.7.1): tooltip line "Abgabe: <NPC> in <Zone>" on each quest, a
 -- small "?" behind a quest of my log that is finished and turned in here, and optionally
 -- (/qb abgabe an, default off) one chat line when I enter the turn-in zone of a finished quest.
@@ -27,7 +29,10 @@ function T.Defaults(db)
   db.tracker = db.tracker or {}
   local c = db.tracker
   if c.shown == nil then c.shown = true end
-  if c.mode ~= "any" then c.mode = "all" end
+  -- 0.8.0: default "any" (at least one has it). A mode picked by hand (menu or slash, stored
+  -- as modeChosen) is kept; everyone else moves to the new default, including the old stored
+  -- "all" that was only the former default.
+  if c.modeChosen ~= true or c.mode ~= "all" then c.mode = "any" end
   c.turninHint = c.turninHint == true   -- chat line in the turn-in zone: off unless switched on
   return c
 end
@@ -67,11 +72,9 @@ local function turnIns(r)
   end
 end
 
-function T.Compute()
-  local r = {list = {}, dropped = 0, others = 0}
-  local area = Q.CurrentArea()
-  r.area, r.zone = area, Q.CurrentZoneName(area)
-  turnIns(r)
+-- Fills r (area, zone set) with the catch-up list of the zone for mode "any" or "all".
+local function zoneList(r, mode)
+  local area = r.area
   if not Q.HasQuestie() then r.status = "NEED_QUESTIE"; return r end
   local idx = Q.ZoneIndex()
   if not idx then
@@ -94,7 +97,33 @@ function T.Compute()
   local me = {quests = Q.CompletedSet(), lvl = facts.lvl, race = facts.race, class = facts.class}
   r.log = Q.LogSet()
   r.list, r.dropped = Core.ZoneCatchUp(me, others, idx[area] or {}, Q.Info,
-    {mode = cfg().mode, keep = Q.Obtainable})
+    {mode = mode, keep = Q.Obtainable})
+  r.names = {}
+  for _, o in ipairs(others) do r.names[#r.names + 1] = o.char end
+  return r
+end
+
+function T.Compute()
+  local r = {list = {}, dropped = 0, others = 0}
+  r.area = Q.CurrentArea()
+  r.zone = Q.CurrentZoneName(r.area)
+  turnIns(r)
+  return zoneList(r, cfg().mode)
+end
+
+-- Zone overview of the window (start page): every quest of the current zone that at least one
+-- other has and I have not, independent of the tracker mode; no chat side effects.
+-- r.all / r.some: entries everyone else has / only some have.
+function T.Overview()
+  local r = {list = {}, dropped = 0, others = 0}
+  r.area = Q.CurrentArea()
+  r.zone = Q.CurrentZoneName(r.area)
+  zoneList(r, "any")
+  r.all, r.some = {}, {}
+  for _, e in ipairs(r.list) do
+    local t = (#e.holders >= r.others) and r.all or r.some
+    t[#t + 1] = e
+  end
   return r
 end
 
@@ -158,10 +187,15 @@ local function rowEnter(row)
   GameTooltip:SetOwner(row, "ANCHOR_LEFT")
   GameTooltip:AddLine(Q.Name(e.id) or ("#" .. e.id), 1, 0.82, 0)
   if e.lvl and e.lvl > 0 then GameTooltip:AddLine(L.TR_LEVEL:format(e.lvl), 0.8, 0.8, 0.8) end
-  GameTooltip:AddLine(L.TR_HAVE, 0.6, 0.8, 1)
+  GameTooltip:AddLine(L.TR_HAVE_N:format(#e.holders, last.others or #e.holders), 0.6, 0.8, 1)
+  local has = {}
   for _, char in ipairs(e.holders) do
+    has[char] = true
     GameTooltip:AddDoubleLine(Core.ShortName(char, ns.realm), whenText(char, e.id), 1, 1, 1, 0.7, 0.7, 0.7)
   end
+  local missing = {}
+  for _, char in ipairs(last.names or {}) do if not has[char] then missing[#missing + 1] = Core.ShortName(char, ns.realm) end end
+  if #missing > 0 then GameTooltip:AddLine(L.TR_NOT_YET:format(table.concat(missing, ", ")), 0.6, 0.6, 0.6, true) end
   if last.log and last.log[e.id] then GameTooltip:AddLine(L.TR_IN_LOG, 0.5, 1, 0.5) end
   if last.doneHere and last.doneHere[e.id] then GameTooltip:AddLine(TURNIN_MARK .. " " .. L.TI_DONE_HERE, 1, 0.82, 0) end
   addPlaceLines(e.id)
@@ -181,6 +215,9 @@ function T.Menu(owner)
     root:CreateRadio(L.TR_MODE_ANY, function() return cfg().mode == "any" end, function() T.SetMode("any") end)
     root:CreateCheckbox(L.TR_HIDE_EMPTY, function() return cfg().hideEmpty end, function() cfg().hideEmpty = not cfg().hideEmpty; T.Refresh() end)
     root:CreateCheckbox(L.TI_OPT, function() return cfg().turninHint end, function() T.SetTurnInHint(not cfg().turninHint) end)
+    root:CreateCheckbox(L.MM_OPT, function() return ns.Minimap and ns.Minimap.Shown() end,
+      function() if ns.Minimap then ns.Minimap.SetShown(not ns.Minimap.Shown()) end end)
+    root:CreateButton(L.OPEN_WINDOW, function() if ns.UI then ns.UI.Open() end end)
     root:CreateButton(L.TR_HIDE, function() T.SetShown(false) end)
   end)
 end
@@ -203,10 +240,22 @@ local function build()
   header:RegisterForDrag("LeftButton")
   header:SetScript("OnDragStart", startMove)
   header:SetScript("OnDragStop", stopMove)
+  -- 0.8.0: a click on the header opens the window; "+"/"–" on the left collapses.
   header:SetScript("OnClick", function(self, button)
-    if button == "RightButton" then T.Menu(self) else T.SetCollapsed(not cfg().collapsed) end
+    if button == "RightButton" then T.Menu(self) elseif ns.UI and ns.UI.Open then ns.UI.Open() end
   end)
-  toggle = header:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  header:SetScript("OnEnter", function(self)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:AddLine(L.TITLE, 1, 0.82, 0)
+    GameTooltip:AddLine(L.TR_HEAD_TIP, 0.8, 0.8, 0.8, true)
+    GameTooltip:Show()
+  end)
+  header:SetScript("OnLeave", rowLeave)
+  local fold = CreateFrame("Button", nil, header)
+  fold:SetSize(14, HEADER_H); fold:SetPoint("LEFT", 0, 0)
+  fold:SetScript("OnClick", function() T.SetCollapsed(not cfg().collapsed) end)
+  toggle = fold:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   toggle:SetPoint("LEFT", 0, 0)
   title = header:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   title:SetPoint("LEFT", 14, 0); title:SetPoint("RIGHT", -18, 0)
@@ -231,8 +280,10 @@ local function build()
     r:RegisterForDrag("LeftButton")
     r:SetScript("OnDragStart", startMove)
     r:SetScript("OnDragStop", stopMove)
+    r.count = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.count:SetPoint("RIGHT"); r.count:SetJustifyH("RIGHT")
     r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.text:SetPoint("LEFT"); r.text:SetPoint("RIGHT")
+    r.text:SetPoint("LEFT"); r.text:SetPoint("RIGHT", r.count, "LEFT", -4, 0)
     r.text:SetJustifyH("LEFT"); r.text:SetWordWrap(false)
     r:SetScript("OnEnter", rowEnter)
     r:SetScript("OnLeave", rowLeave)
@@ -243,6 +294,13 @@ local function build()
     r:Hide()
     rows[i] = r
   end
+end
+
+-- "n/m" behind a quest: n of the m others (known state) have it. Gold = all, grey = some.
+-- Empty with a single other member (then "all" and "at least one" are the same).
+function T.CountMark(n, m)
+  if not m or m < 2 then return "" end
+  return (n >= m and "|cffffd100" or "|cff8a8f98") .. n .. "/" .. m .. "|r"
 end
 
 local STATUS_TEXT = {NEED_QUESTIE = "TR_NEED_QUESTIE", LOADING = "TR_LOADING", NO_ZONE = "TR_NO_ZONE",
@@ -263,6 +321,7 @@ function T.Render()
       local r = rows[1]
       r.entry = nil
       r.text:SetText("|cff8a8f98" .. L[STATUS_TEXT[last.status] or "TR_NOTHING"] .. "|r")
+      r.count:SetText("")
       r:Show()
     else
       for i = 1, math.min(#list, MAX_ROWS) do
@@ -272,6 +331,7 @@ function T.Render()
         local mark = (last.log and last.log[e.id]) and " |cff80ff80•|r" or ""
         if last.doneHere and last.doneHere[e.id] then mark = mark .. " " .. TURNIN_MARK end
         r.text:SetText(lvl .. (Q.Name(e.id) or ("#" .. e.id)) .. mark)
+        r.count:SetText(T.CountMark(#e.holders, last.others or 0))
         r:Show()
         n = i
       end
@@ -280,6 +340,7 @@ function T.Render()
         local r = rows[n]
         r.entry = nil
         r.text:SetText("|cff8a8f98" .. L.TR_MORE:format(#list - MAX_ROWS) .. "|r")
+        r.count:SetText("")
         r:Show()
       end
     end
@@ -300,6 +361,7 @@ function T.Refresh()
     dirty = false
     if cfg().shown then last = T.Compute() else last = {list = {}, status = "OFF"} end
     T.Render()
+    if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
   end)
 end
 
@@ -347,7 +409,11 @@ function T.SlashTurnIn(arg)
   elseif arg == "" then T.SetTurnInHint(not cfg().turninHint)
   else ns.Print(L.TI_OPT_HELP) end
 end
-function T.SetMode(mode) cfg().mode = (mode == "any") and "any" or "all"; T.Refresh() end
+function T.SetMode(mode)
+  cfg().mode = (mode == "all") and "all" or "any"
+  cfg().modeChosen = true   -- picked by hand: kept by later default changes
+  T.Refresh()
+end
 
 function T.Init(db)
   T.Defaults(db)

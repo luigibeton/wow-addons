@@ -1,7 +1,7 @@
 -- Texts: English base, German overrides.
 local _, ns = ...
 local L = {
-  TITLE = "Tavern Hold'em",
+  TITLE = "Tavern Hold'em", DEBUG = "Debug: %s",
   HELP = "/poker - window with the open tables of your Questbond group  |  open [small big] - open a table (you deal, your group is invited)  |  invite [Name] - invite your Questbond group again, or one member  |  join - accept the last invitation  |  leave  |  host Name - hand the dealer over  |  rebuy - back to 1000 chips at 0  |  pause - stop/continue dealing  |  close  |  letters - card letters instead of suit symbols  |  sound on|off - sound when it is your turn  |  status - what is going on at the table",
   NEED_QUESTBOND = "Tavern Hold'em plays with your Questbond group: install Questbond (launcher) and add your friends with /qb add First Surname.",
   NEED_MEMBERS = "Your Questbond group is empty: add your friends with /qb add First Surname.",
@@ -60,8 +60,9 @@ local L = {
   CAT = {"High card", "Pair", "Two pair", "Three of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"},
   CAT_ROYAL = "Royal flush",
 }
-if GetLocale and GetLocale() == "deDE" then
-  local de = {
+local de; do   -- German; tests/test_locales.lua (repo root) checks it against English
+  de = {
+    TITLE = "Tavern Hold'em", DEBUG = "Debug: %s",
     HELP = "/poker - Fenster mit den offenen Tischen deiner Questbond-Gruppe  |  open [klein groß] - Tisch eröffnen (du gibst, deine Gruppe wird eingeladen)  |  invite [Name] - Questbond-Gruppe erneut einladen, oder ein Mitglied  |  join - letzte Einladung annehmen  |  leave - aufstehen  |  host Name - Dealer übergeben  |  rebuy - bei 0 wieder 1000 Chips  |  pause - Geben anhalten/weiter  |  close - Tisch schließen  |  letters - Kartenbuchstaben statt Farbsymbole  |  sound an|aus - Ton, wenn du dran bist  |  status - was am Tisch gerade los ist",
     NEED_QUESTBOND = "Tavern Hold'em spielt mit deiner Questbond-Gruppe: Questbond installieren (Launcher) und Freunde eintragen mit /qb add Vorname Nachname.",
     NEED_MEMBERS = "Deine Questbond-Gruppe ist leer: Freunde eintragen mit /qb add Vorname Nachname.",
@@ -118,6 +119,8 @@ if GetLocale and GetLocale() == "deDE" then
     CAT = {"Höchste Karte", "Paar", "Zwei Paare", "Drilling", "Straße", "Flush", "Full House", "Vierling", "Straight Flush"},
     CAT_ROYAL = "Royal Flush",
   }
-  for k, v in pairs(de) do L[k] = v end
+  ns.Locales = {enUS = {}, deDE = de}
+  for k, v in pairs(L) do ns.Locales.enUS[k] = v end
+  if GetLocale and GetLocale() == "deDE" then for k, v in pairs(de) do L[k] = v end end
 end
 ns.L = L

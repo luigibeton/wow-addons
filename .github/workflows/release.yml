@@ -42,6 +42,7 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q luajit
           (cd Questbond && luajit tests/test_core.lua && luajit tests/test_sim.lua)
           luajit TankList/tests/test_logic.lua TankList/TankList.lua TankList
+          luajit tests/test_locales.lua
           (cd TavernHoldem && luajit tests/test_engine.lua && luajit tests/test_sim.lua && luajit tests/test_flow.lua)
 
   check-version:

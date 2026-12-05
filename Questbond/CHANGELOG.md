@@ -1,3 +1,14 @@
+# Questbond 0.8.0 (Launcher 0.8.6)
+
+- Tracker und Fenster zeigen jetzt standardmäßig alle Quests, die **mindestens einer** aus der Gruppe abgeschlossen hat (vorher: alle anderen). Hinter jeder Quest steht dezent „2/3“: gold, wenn alle anderen sie haben, grau, wenn nur einige; der Tooltip nennt, wer sie hat und wer noch nicht. „Alle anderen haben sie“ bleibt im Rechtsklick-Menü und mit `/qb tracker all` wählbar; wer den Modus selbst gewählt hat, behält ihn ab jetzt, alle anderen bekommen den neuen Standard.
+- Neue Startseite im Fenster „Diese Zone“: zwei Abschnitte „Alle haben sie abgeschlossen“ und „Mindestens einer hat sie abgeschlossen“, je Quest Stufe, Name, Markierung und wer. Die Vergleiche mit einem Freund stehen weiter als Reiter daneben (Klick auf einen Namen links).
+- Minimap-Knopf öffnet das Fenster (Rechtsklick: Tracker-Optionen, Ziehen: am Rand verschieben, `/qb minimap an|aus`); Tooltip mit Kurzstand („3 Quests hier aufzuholen“). Ein Klick auf den Tracker-Kopf öffnet ebenfalls das Fenster, einklappen geht über „–“ links.
+- Alle Texte in der Sprache des Spiels (Deutsch, sonst Englisch), auch Debug- und Statuszeilen.
+- Tracker and window now show by default every quest that **at least one** of the group has done (before: everyone else). A discreet "2/3" follows each quest: gold when everyone else has it, grey when only some; the tooltip names who has it and who not yet. "Everyone else has it" stays in the right-click menu and `/qb tracker all`; a mode you pick yourself is kept from now on, everyone else gets the new default.
+- New start page in the window, "This zone": two sections "Everyone has done it" and "At least one has done it", each quest with level, name, mark and who. Comparing with one friend stays as tabs next to it (click a name on the left).
+- Minimap button opens the window (right-click: tracker options, drag: move along the rim, `/qb minimap on|off`); its tooltip shows a short state ("3 quests to catch up here"). A click on the tracker header opens the window too; collapse with "–" on the left.
+- All texts in the game's language (German, else English), including debug and status lines.
+
 # Questbond 0.7.1 (Launcher 0.8.3)
 
 - Tracker wieder wie vorher: Zone als Kopf, darunter nur die Quests zum Aufholen (die anderen haben sie, du nicht). Die Abschnitte „Hier abgeben“ und „Abgabe woanders“ sind raus. Die Abgabe steht dezent im Tooltip („Abgabe: <NPC> in <Zone>“); ist eine dieser Quests in deinem Log fertig und wird hier abgegeben, steht ein kleines „?“ hinter dem Namen. Die Chatzeile beim Betreten der Abgabezone ist jetzt eine Option, standardmäßig aus: `/qb abgabe an|aus` (oder Rechtsklick auf den Tracker).

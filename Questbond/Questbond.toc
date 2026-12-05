@@ -3,7 +3,7 @@
 ## Notes: Quest progress of your friend group: who did which quest, where everyone is, what to catch up together.
 ## Notes-deDE: Quest-Stand deiner Freundesgruppe: wer hat welche Quest, wo steht wer, was holt man gemeinsam nach.
 ## Author: Bibi
-## Version: 0.7.1
+## Version: 0.8.0
 ## OptionalDeps: QuestieDB, Questie, QuestbondData
 ## SavedVariables: QuestbondDB
 Locales.lua
@@ -13,3 +13,4 @@ Comm.lua
 Main.lua
 UI.lua
 Tracker.lua
+Minimap.lua

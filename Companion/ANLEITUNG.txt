@@ -1,4 +1,4 @@
-Questbond Launcher 0.8.5 (Addons Questbond, TankList und Tavern Hold'em für WoW Forever)
+Questbond Launcher 0.8.6 (Addons Questbond, TankList und Tavern Hold'em für WoW Forever)
 Download: https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe
 
 DEUTSCH
@@ -19,8 +19,9 @@ DEUTSCH
 6. Während des Spiels: Knopf „Jetzt synchronisieren“ im Questbond-Fenster oder im Tracker (oder
    /qb reload, nicht im Kampf). Der Bildschirm lädt kurz neu; deine Quests gehen hoch, die Stände
    der Freunde, die offline sind, kommen an. Wer gleichzeitig online ist, gleicht ohnehin live ab.
-   Der Tracker zeigt die Quests deiner Zone, die die anderen schon haben und du nicht; im Tooltip
-   steht, wo du sie abgibst. Chatzeile beim Betreten der Abgabezone: /qb abgabe an (Standard aus).
+   Der Tracker zeigt die Quests deiner Zone, die mindestens einer schon hat und du nicht („2/3“:
+   gold = alle, grau = einige); im Tooltip steht, wer und wo du sie abgibst. Klick auf den
+   Tracker-Kopf oder den Minimap-Knopf öffnet das Fenster mit der Übersicht deiner Zone. Chatzeile beim Betreten der Abgabezone: /qb abgabe an (Standard aus).
 7. Poker (Tavern Hold'em, nur Spielchips, spielt mit eurer Questbond-Gruppe): /poker öffnet das
    Fenster, „Tisch eröffnen“ lädt alle Online-Freunde der Gruppe ein (Häkchen weg = nicht einladen),
    die anderen klicken „Mitspielen“ oder im Fenster bei „Tisch von …“ auf „Beitreten“.
@@ -46,8 +47,9 @@ ENGLISH
 6. While playing: "Sync now" in the Questbond window or tracker (or /qb reload, not in combat). The
    screen reloads briefly; your quests go up and offline friends' states come in. Friends who are
    online at the same time sync live anyway.
-   The tracker shows the quests of your zone the others have done and you have not; the tooltip
-   says where to turn them in. Chat line in the turn-in zone: /qb turnin on (off by default).
+   The tracker shows the quests of your zone at least one other has done and you have not ("2/3":
+   gold = everyone, grey = some); the tooltip says who and where to turn them in. A click on the
+   tracker header or the minimap button opens the window with the overview of your zone. Chat line in the turn-in zone: /qb turnin on (off by default).
 7. Poker (Tavern Hold'em, play chips only, plays with your Questbond group): /poker opens the window,
    "Open a table" invites everyone of the group who is online (untick to leave someone out); the
    others click "Join" in the invitation or next to "… 's table" in the window.

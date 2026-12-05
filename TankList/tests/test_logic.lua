@@ -61,7 +61,16 @@ local src = io.open(file):read("a")
 if not src:find("TankList_TEST") then -- alte Version: Hook anhängen
   src = src .. "\nTankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.C = info, colorFor, C\nTankList_TEST.setdb = function(t) db = t end\n"
 end
-assert(load(src, "=" .. file))()
+-- Locales.lua next to TankList.lua (1.2+): same ns as in the client (GetLocale stubbed).
+local ns = {}
+local locFile = file:gsub("[^/\\]*$", "") .. "Locales.lua"
+local lf = io.open(locFile)
+if lf then
+  lf:close()
+  GetLocale = function() return os.getenv("TL_LOCALE") or "enUS" end
+  assert(loadfile(locFile))("TankList", ns)
+end
+assert(load(src, "=" .. file))("TankList", ns)
 local T = TankList_TEST
 local function colorName(c) for k, v in pairs(T.C) do if v == c then return k end end return "?" end
 

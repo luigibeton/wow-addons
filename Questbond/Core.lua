@@ -462,7 +462,7 @@ end
 -- Tracker: quests of one zone that the others already did and I did not.
 -- me = {quests=set, lvl=, race=, class=}; others = list of {char=, quests=set} (only
 -- characters whose state is known); candidates = quest ids of the zone.
--- opts.mode "all" (default): every other has it; "any": at least one has it.
+-- opts.mode "any" (default since 0.8.0): at least one has it; "all": every other has it.
 -- With quest facts (Questie) only quests I can do now are kept: level (opts.slack levels of
 -- tolerance), race/faction, class, prerequisites, no either-or alternative done.
 -- opts.keep(id) can drop more (e.g. not obtainable). Returns list of {id=, holders={char,...}}
@@ -471,7 +471,7 @@ function Core.ZoneCatchUp(me, others, candidates, info, opts)
   opts = opts or {}
   local out, dropped = {}, 0
   if #others == 0 then return out, 0 end
-  local need = (opts.mode == "any") and 1 or #others
+  local need = (opts.mode == "all") and #others or 1
   for _, id in ipairs(candidates) do
     if not me.quests[id] then
       local holders = {}

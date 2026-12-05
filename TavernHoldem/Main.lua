@@ -69,7 +69,7 @@ SlashCmdList.TAVERNHOLDEM = function(input)
     elseif a == "aus" or a == "off" then ns.db.sound = false
     else ns.db.sound = (ns.db.sound == false) end
     msg(ns.db.sound == false and L.SOUND_OFF or L.SOUND_ON)
-  elseif cmd == "debug" then ns.debug = not ns.debug; msg("debug " .. tostring(ns.debug))
+  elseif cmd == "debug" then ns.debug = not ns.debug; msg(L.DEBUG:format(tostring(ns.debug)))
   else
     for part in L.HELP:gmatch("[^|]+") do msg(part:gsub("^%s+", ""):gsub("%s+$", "")) end
   end

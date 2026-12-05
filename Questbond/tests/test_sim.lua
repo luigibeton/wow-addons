@@ -1,6 +1,6 @@
 -- Simulation: loads the whole addon into three fake WoW clients and lets them talk over a
 -- fake whisper bus. Run from the Questbond folder: lua tests/test_sim.lua  (Lua 5.2+)
-local FILES = {"Locales.lua", "Core.lua", "Quests.lua", "Comm.lua", "Main.lua", "UI.lua", "Tracker.lua"}
+local FILES = {"Locales.lua", "Core.lua", "Quests.lua", "Comm.lua", "Main.lua", "UI.lua", "Tracker.lua", "Minimap.lua"}
 
 local clock = 0
 local bus = {}            -- pending deliveries {to=, from=, prefix=, text=}
@@ -60,6 +60,8 @@ local function newClient(name, realm, quests, opts)
   env.C_Map = {GetBestMapForUnit = function() return c.map end, GetMapInfo = function(id) return {name = (opts.mapNames or {})[id] or ("Map" .. id)} end,
     GetAreaInfo = function(id) return (opts.areaNames or {})[id] or ("Area" .. id) end}
   env.InCombatLockdown = function() return c.combat or false end
+  env.Minimap = opts.minimap and noopObj() or nil
+  env.GetCursorPosition = function() return 0, 0 end
   if opts.questie then
     -- Fake QuestieDB: facts[id] = {zone=, lvl=, req=, races=, classes=, pre=, excl=}
     local facts = opts.questie
@@ -360,7 +362,7 @@ local facts = {
 }
 local function qs(list) local t = {} for _, id in ipairs(list) do t[id] = true end return t end
 local TQ = newClient("Tara", "", qs({100}), {level = 10, surname = "Quell", map = 1433,
-  questie = facts, areaNames = {[Z] = "Map1433", [40] = "Map1429"}})
+  questie = facts, areaNames = {[Z] = "Map1433", [40] = "Map1429"}, minimap = true})
 local TR = newClient("Rita", "", qs({100, 101, 102, 103, 104, 105, 106, 107, 108, 200}), {level = 40, surname = "Rot"})
 local TS = newClient("Sven", "", qs({100, 101, 102, 103, 105, 106, 107, 108, 200}), {level = 40, surname = "Stein"})
 slash(TQ, "add Rita Rot"); slash(TQ, "add Sven Stein")
@@ -373,9 +375,28 @@ local function trackerIds(c)
 end
 local last = TQ.ns.Tracker.Last()
 check("tracker: zone found", last.area == Z and last.status == nil and last.others == 2)
-check("tracker: everyone has it, doable", trackerIds(TQ) == "108,101")
+-- 0.8.0: default "at least one has it", each row with an n/m mark (gold all, grey some)
+check("tracker: default at least one", TQ.ns.db.tracker.mode == "any" and not TQ.ns.db.tracker.modeChosen
+  and trackerIds(TQ) == "108,101,104")
+check("tracker: mark gold for all, grey for some", TQ.ns.Tracker.CountMark(2, 2) == "|cffffd1002/2|r"
+  and TQ.ns.Tracker.CountMark(1, 2) == "|cff8a8f981/2|r" and TQ.ns.Tracker.CountMark(1, 1) == "")
+local ov = TQ.ns.Tracker.Overview()
+local function idsOf(l) local t = {} for _, e in ipairs(l) do t[#t + 1] = e.id end return table.concat(t, ",") end
+check("overview: all / at least one", ov.others == 2 and idsOf(ov.all) == "108,101" and idsOf(ov.some) == "104"
+  and ov.some[1].holders[1] == "Rita Rot")
+local ovText = TQ.ns.UI.OverviewText()
+check("overview text: sections, mark, who", ovText:find("Everyone has done it (2)", 1, true)
+  and ovText:find("At least one has done it (1)", 1, true) and ovText:find("Quest 104  |cff8a8f981/2|r", 1, true)
+  and ovText:find("Rita Rot, Sven Stein", 1, true))
+check("minimap: summary", TQ.ns.Minimap.Summary() == "3 quests to catch up here" and TQ.ns.Minimap.Shown())
+slash(TQ, "minimap off")
+check("minimap: off saved", TQ.ns.db.minimap.hide == true and not TQ.ns.Minimap.Shown())
+slash(TQ, "minimap on")
+check("minimap: on again", TQ.ns.db.minimap.hide == false)
+slash(TQ, "tracker all"); run(2)
+check("tracker: everyone has it, doable", trackerIds(TQ) == "108,101" and TQ.ns.db.tracker.modeChosen == true)
 check("tracker: holders", #TQ.ns.Tracker.Last().list[1].holders == 2)
-check("tracker: excluded counted", last.dropped == 5)
+check("tracker: excluded counted", TQ.ns.Tracker.Last().dropped == 5)
 slash(TQ, "tracker any"); run(2)
 check("tracker: at least one has it", trackerIds(TQ) == "108,101,104")
 slash(TQ, "tracker all"); run(2)
@@ -420,8 +441,25 @@ local Lq = TQ.ns.L
 check("tracker menu: lock state shown", items[Lq.TR_LOCK] and items[Lq.TR_LOCK][1]() == true)
 items[Lq.TR_LOCK][2](); items[Lq.TR_MODE_ANY][2](); run(2)
 check("tracker menu: unlock and mode", TQ.ns.db.tracker.locked == false and TQ.ns.db.tracker.mode == "any")
+check("tracker menu: open window and minimap entries", items[Lq.OPEN_WINDOW] and items[Lq.MM_OPT])
+-- tooltip of a quest only some have: who has it, who not yet
+tipLines = {}
+for _, fr in ipairs(TQ.frames) do
+  local h, e = rawget(fr, "_OnEnter"), rawget(fr, "entry")
+  if h and e and e.id == 104 then h(fr); break end
+end
+tip = table.concat(tipLines, "\n")
+check("tracker tooltip: 1 of 2, not yet", tip:find("Done by 1 of 2:", 1, true) and tip:find("Not yet: Sven Stein", 1, true))
 items[Lq.TR_HIDE][2]()
 check("tracker menu: hide", TQ.ns.db.tracker.shown == false)
+
+-- Migration 0.8.0: the old stored default "all" becomes "any"; a mode picked by hand stays.
+local M1 = newClient("Mona", "Realm", set(1, 1), {db = {members = {}, tracker = {mode = "all"}}})
+check("migration: old default all -> any", M1.ns.db.tracker.mode == "any")
+local M2 = newClient("Mats", "Realm", set(1, 1), {db = {members = {}, tracker = {mode = "all", modeChosen = true}}})
+check("migration: chosen all kept", M2.ns.db.tracker.mode == "all")
+local M3 = newClient("Mila", "Realm", set(1, 1), {db = {members = {}}, locale = "deDE"})
+check("deDE: texts in German", M3.ns.L.OV_ALL == "Alle haben sie abgeschlossen (%d)" and M3.ns.L.TR_MODE_ANY:find("Mindestens", 1, true))
 
 -------------------------------------------------------------------------------------------
 -- Turn-in places (0.7.1: discreet): "Detonation at a Distance" is listed under Westfall and

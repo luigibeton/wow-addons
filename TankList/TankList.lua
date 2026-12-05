@@ -1,4 +1,5 @@
--- TankList 1.1: enemy list like the enmity list in FFXIV.
+-- TankList 1.2: enemy list like the enmity list in FFXIV. Texts in the client language
+-- (Locales.lua, English fallback).
 -- Shows enemies fighting you or your group: health, your threat, who has them.
 -- Click a row to target that enemy. WoW blocks reassigning clickable rows in combat:
 -- the assignment is frozen when combat starts; enemies joining mid-combat appear in the
@@ -10,6 +11,8 @@
 -- holds a group member, it targets a group member, or a group member in combat targets it).
 -- Red only when a group member (not you, not another tank) provably has it. A value the
 -- client keeps secret or does not return never counts: then the row is neutral, not red.
+local _, ns = ...
+local L = ns.L
 local CLICK_ROWS, EXTRA_ROWS, ROW_H, WIDTH = 10, 6, 18, 240
 local C = {
   mine  = {0.05, 0.82, 0.62}, -- you have aggro
@@ -41,7 +44,7 @@ if f.SetBackdrop then
   f:SetBackdropColor(0, 0, 0, 0.45); f:SetBackdropBorderColor(0, 0, 0, 0.8)
 end
 local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-title:SetPoint("TOPLEFT", 4, -3); title:SetText("Enemies")
+title:SetPoint("TOPLEFT", 4, -3); title:SetText(L.TITLE)
 
 local function makeRow(i, clickable)
   local r
@@ -78,7 +81,7 @@ local function makeRow(i, clickable)
     r.heal:SetBackdrop({edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 2}); r.heal:SetBackdropBorderColor(1, 0.2, 0.9, 1)
   end
   r.healIcon = r.heal:CreateFontString(nil, "OVERLAY", "GameFontNormal"); r.healIcon:SetPoint("LEFT", r, "RIGHT", 3, 0)
-  r.healIcon:SetText("|cffff33e6+ Healer|r")
+  r.healIcon:SetText("|cffff33e6" .. L.HEALER .. "|r")
   r.heal:Hide()
   r:SetAlpha(0)
   return r
@@ -167,7 +170,7 @@ local function rangeBand(u)
   end
   return any and 4 or nil
 end
-local BAND_TXT = {"melee", "charge", "30 yd", "far"}
+local BAND_TXT = {L.BAND_MELEE, L.BAND_CHARGE, L.BAND_30, L.BAND_FAR}
 local BAND_ALPHA = {1.0, 0.9, 0.7, 0.4}
 
 -- Threat status (0-3) of group unit g on enemy u, or nil if not on its threat table
@@ -289,14 +292,14 @@ local function draw()
     if not used[e.u] and k < EXTRA_ROWS then k = k + 1; paint(extras[k], e) end
   end
   for i = k + 1, EXTRA_ROWS do paint(extras[i], nil) end
-  title:SetText(#found > 0 and ("Enemies (" .. #found .. ")") or "Enemies")
+  title:SetText(#found > 0 and L.TITLE_N:format(#found) or L.TITLE)
 end
 
 local acc = 0
 f:SetScript("OnUpdate", function(_, dt)
   acc = acc + dt; if acc < 0.15 then return end; acc = 0
   local ok, err = pcall(draw)
-  if not ok and err ~= lastErr then lastErr = err; print("|cffff5555TankList error:|r " .. tostring(err)) end
+  if not ok and err ~= lastErr then lastErr = err; print("|cffff5555" .. L.ERROR .. "|r " .. tostring(err)) end
 end)
 
 if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.C, TankList_TEST.rank = info, colorFor, C, rank
@@ -317,12 +320,12 @@ local function show(v) if secret(v) then return "SECRET" end return tostring(v) 
 SLASH_TANKLIST1 = "/tl"
 SlashCmdList.TANKLIST = function(msg)
   local cmd, arg = msg:match("^(%S*)%s*(.*)$")
-  if InCombatLockdown() and (cmd == "reset" or cmd == "scale") then print("TankList: locked in combat"); return end
-  if cmd == "lock" then db.locked = true; print("TankList: locked")
-  elseif cmd == "unlock" then db.locked = false; print("TankList: unlocked (drag with left mouse button, out of combat)")
+  if InCombatLockdown() and (cmd == "reset" or cmd == "scale") then print(L.COMBAT_LOCKED); return end
+  if cmd == "lock" then db.locked = true; print(L.LOCKED)
+  elseif cmd == "unlock" then db.locked = false; print(L.UNLOCKED)
   elseif cmd == "reset" then db.pos = nil; f:ClearAllPoints(); f:SetPoint("RIGHT", UIParent, "RIGHT", -260, 80)
   elseif cmd == "scale" and tonumber(arg) then db.scale = math.max(0.5, math.min(2, tonumber(arg))); f:SetScale(db.scale)
-  elseif cmd == "all" then db.all = not db.all; print("TankList: idle enemies " .. (db.all and "on" or "off"))
+  elseif cmd == "all" then db.all = not db.all; print(L.IDLE:format(db.all and L.ON or L.OFF))
   elseif cmd == "debug" then
     local n = 0
     for i = 1, 40 do
@@ -342,11 +345,11 @@ SlashCmdList.TANKLIST = function(msg)
           if g ~= "player" then
             local _, gs = UnitDetailedThreatSituation(g, u)
             local gs2 = UnitThreatSituation(g, u)
-            print("   " .. g .. " detail=" .. show(gs) .. " simple=" .. show(gs2) .. " guid=" .. show(UnitGUID(g)))
+            print("   " .. g .. " detail=" .. show(gs) .. " simple=" .. show(gs2) .. " guid=" .. show(UnitGUID(g))) -- locale: ignore (raw API values)
           end
         end
       end
     end
-    print("TankList: " .. n .. " nameplates, last error: " .. tostring(lastErr))
-  else print("TankList: /tl lock | unlock | reset | scale 1.2 | all | debug") end
+    print(L.DEBUG_SUMMARY:format(n, tostring(lastErr)))
+  else print(L.HELP) end
 end

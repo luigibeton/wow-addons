@@ -1,13 +1,16 @@
--- Window (/qb): group on the left, comparison with the selected friend on the right.
+-- Window (/qb, minimap button, click on the tracker header): group on the left. Start page
+-- (0.8.0, tab "This zone"): quests of the current zone the others have done and I have not, in
+-- two sections "everyone has done it" and "at least one has done it", each quest with level,
+-- "n/m" mark (as in the tracker) and who. The other tabs compare me with the selected friend.
 local _, ns = ...
 local Core, Q, L = ns.Core, ns.Quests, ns.L
 local UI = {}
 ns.UI = UI
 
-local W, H, LEFT_W, ROW_H, MAX_ROWS, MAX_LINES = 680, 440, 220, 38, 9, 700
+local W, H, LEFT_W, ROW_H, MAX_ROWS, MAX_LINES = 760, 440, 220, 38, 9, 700
 local MUTED, SOFT, ACCENT = "ff8a8f98", "ffc8ccd2", "ff7fb8d8"
 local frame, rows, tabs, content, scroll, header, selected, syncBtn
-local tab = "THEY"
+local tab = "ZONE"
 
 local function color(c, t) return "|c" .. c .. t .. "|r" end
 
@@ -109,7 +112,46 @@ local function togetherCandidates(me, other)
   return list
 end
 
+-- Start page: the current zone for the whole group.
+local function levelText(lvl)
+  if not lvl or lvl <= 0 then return "" end
+  local c = GetQuestDifficultyColor and GetQuestDifficultyColor(lvl)
+  local hex = type(c) == "table" and c.r and string.format("ff%02x%02x%02x", c.r * 255, c.g * 255, c.b * 255) or SOFT
+  return color(hex, "[" .. lvl .. "] ")
+end
+
+local function overviewText(o)
+  local lines = {color(MUTED, L.OV_INTRO), " "}
+  if o.status then
+    local key = ({NEED_QUESTIE = "NEED_QUESTIE", LOADING = "TR_LOADING", NO_ZONE = "TR_NO_ZONE",
+      NO_FRIENDS = "TR_NO_FRIENDS"})[o.status]
+    lines[#lines + 1] = color(MUTED, L[key or "NONE"])
+    if o.status == "LOADING" then Q.BuildZoneIndex(function() UI.Refresh() end) end
+  else
+    local mine = Q.LogSet and Q.LogSet() or {}
+    local function section(title, list)
+      lines[#lines + 1] = color(SOFT, title:format(#list))
+      if #list == 0 then lines[#lines + 1] = color(MUTED, "   " .. L.NONE) end
+      for _, e in ipairs(list) do
+        local who = {}
+        for _, char in ipairs(e.holders) do who[#who + 1] = shortName(char) end
+        local mark = ns.Tracker.CountMark(#e.holders, o.others)
+        lines[#lines + 1] = "   " .. levelText(e.lvl) .. (Q.Name(e.id) or ("#" .. e.id))
+          .. (mark ~= "" and ("  " .. mark) or "") .. color(MUTED, "  · " .. table.concat(who, ", "))
+          .. (mine[e.id] and color(ACCENT, "  · " .. L.IN_LOG:format(L.YOU)) or "")
+      end
+      lines[#lines + 1] = " "
+    end
+    section(L.OV_ALL, o.all)
+    if o.others >= 2 then section(L.OV_SOME, o.some) end
+    if o.dropped and o.dropped > 0 then lines[#lines + 1] = color(MUTED, L.HIDDEN:format(o.dropped)) end
+  end
+  lines[#lines + 1] = color(MUTED, L.OV_FRIENDS)
+  return table.concat(lines, "\n")
+end
+
 local function buildText()
+  if tab == "ZONE" then return overviewText(ns.Tracker.Overview()) end
   if not selected or not ns.db.chars[selected] or not ns.db.chars[selected].v then
     return color(MUTED, selected and L.NO_DATA or L.HINT_SELECT)
   end
@@ -174,7 +216,12 @@ local function memberRow(i)
   r.x:SetScript("OnClick", function() if r.char then ns.RemoveMember(r.char) end end)
   r.x:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_RIGHT"); GameTooltip:SetText(L.REMOVE); GameTooltip:Show() end)
   r.x:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  r:SetScript("OnClick", function() if r.char and r.char ~= ns.me then selected = r.char; UI.Refresh() end end)
+  r:SetScript("OnClick", function()
+    if not r.char then return end
+    if r.char == ns.me then tab = "ZONE"
+    else selected = r.char; if tab == "ZONE" then tab = "THEY" end end
+    UI.Refresh()
+  end)
   return r
 end
 
@@ -230,7 +277,7 @@ local function create()
   header = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   header:SetPoint("TOPLEFT", LEFT_W + 8, -12); header:SetPoint("RIGHT", -186, 0); header:SetWordWrap(false); header:SetJustifyH("LEFT")
 
-  tabs = {makeTab("THEY", 0), makeTab("ME", 104), makeTab("TOGETHER", 208), makeTab("LOG", 312)}
+  tabs = {makeTab("ZONE", 0), makeTab("THEY", 104), makeTab("ME", 208), makeTab("TOGETHER", 312), makeTab("LOG", 416)}
 
   scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
   scroll:SetPoint("TOPLEFT", LEFT_W + 8, -62); scroll:SetPoint("BOTTOMRIGHT", -30, 12)
@@ -274,15 +321,17 @@ function UI.Refresh()
   end
   local who = selected and shortName(selected)
   for _, b in ipairs(tabs) do
-    local label = b.key == "THEY" and L.TAB_THEY:format(who or "?") or b.key == "ME" and L.TAB_ME:format(who or "?")
+    local label = b.key == "ZONE" and L.TAB_ZONE or b.key == "THEY" and L.TAB_THEY:format(who or "?") or b.key == "ME" and L.TAB_ME:format(who or "?")
       or b.key == "TOGETHER" and L.TAB_TOGETHER or L.TAB_LOG
     b.t:SetText(label)
     if b.SetBackdropBorderColor then
       if b.key == tab then b:SetBackdropBorderColor(0.50, 0.72, 0.85, 1) else b:SetBackdropBorderColor(0.25, 0.27, 0.30, 1) end
     end
-    b:SetShown(selected ~= nil)
+    b:SetShown(b.key == "ZONE" or selected ~= nil)
   end
-  if selected then
+  if tab == "ZONE" then
+    header:SetText(color(SOFT, Q.CurrentZoneName(Q.CurrentArea()) or L.UNKNOWN_ZONE))
+  elseif selected then
     local st = ns.db.chars[selected] or {}
     local cn = Q.ClassName(st.class)
     header:SetText(color(Q.ClassColor(st.class), shortName(selected)) ..
@@ -291,7 +340,7 @@ function UI.Refresh()
   else
     header:SetText(color(MUTED, L.HINT_ADD))
   end
-  content:SetText(selected and buildText() or color(MUTED, L.HINT_ADD))
+  content:SetText((tab == "ZONE" or selected) and buildText() or color(MUTED, L.HINT_ADD))
   content:GetParent():SetHeight(math.max(10, content:GetStringHeight() + 10))
 end
 
@@ -319,6 +368,16 @@ local soon
 function UI.RefreshSoon()
   if soon then return end
   soon = C_Timer.NewTimer(0.5, function() soon = nil; UI.Refresh() end)
+end
+
+function UI.OverviewText() return overviewText(ns.Tracker.Overview()) end   -- tests
+
+-- Open on the start page (tracker header, minimap button).
+function UI.Open()
+  if not frame then create() end
+  tab = "ZONE"
+  frame:Show(); UI.Refresh()
+  if ns.CheckSync then ns.CheckSync() end
 end
 
 function UI.Toggle()

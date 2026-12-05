@@ -7,7 +7,10 @@ where everyone is, and what you can still catch up on together. Works with or wi
 
 ## Features
 - Group window: your friends' characters with level, zone, last seen and quest progress.
-- Zone tracker: quests of your current zone that everyone else has done, but you have not.
+- Start page of the window and zone tracker: quests of your current zone that at least one of your
+  group has done, but you have not. "2/3" behind a quest: gold = everyone else has it, grey = only
+  some; the tooltip says who. `/qb tracker all` shows only quests everyone else has.
+- Minimap button and a click on the tracker header open the window (`/qb minimap on|off`).
   The tooltip says where a quest is turned in; a small "?" marks a quest of your log that is
   finished and turned in here. `/qb turnin on` adds a chat line when you enter the turn-in zone
   of a finished quest (off by default).
@@ -16,7 +19,7 @@ where everyone is, and what you can still catch up on together. Works with or wi
 ## Usage
 - `/qb` opens the window (aliases `/hb`, `/gs`, `/questbond`).
 - `/qb add First Surname` adds a friend, `/qb remove Name` removes one, `/qb list`, `/qb status`.
-- `/qb tracker` toggles the zone tracker.
+- `/qb tracker` toggles the zone tracker. Texts follow the game language (German or English).
 
 ## Questbond Launcher (installs and updates the addons)
 The desktop app **Questbond Launcher** (Windows, macOS) installs and updates Questbond and TankList
@@ -37,7 +40,10 @@ wer, was holt man gemeinsam nach. Läuft mit und ohne Questie.
 
 ### Funktionen
 - Gruppenfenster: Charaktere deiner Freunde mit Stufe, Zone, zuletzt gesehen und Quest-Stand.
-- Zonen-Tracker: Quests der aktuellen Zone, die alle anderen haben und du nicht.
+- Startseite des Fensters und Zonen-Tracker: Quests der aktuellen Zone, die mindestens einer aus
+  der Gruppe hat und du nicht. „2/3“ hinter der Quest: gold = alle anderen haben sie, grau = nur
+  einige; der Tooltip sagt, wer. `/qb tracker alle` zeigt nur, was alle anderen haben.
+- Minimap-Knopf und ein Klick auf den Tracker-Kopf öffnen das Fenster (`/qb minimap an|aus`).
   Im Tooltip steht, wo du eine Quest abgibst; ein kleines „?“ markiert eine Quest aus deinem Log,
   die fertig ist und hier abgegeben wird. `/qb abgabe an` schaltet eine Chatzeile beim Betreten
   der Abgabezone einer fertigen Quest ein (Standard aus).
@@ -46,7 +52,7 @@ wer, was holt man gemeinsam nach. Läuft mit und ohne Questie.
 ### Bedienung
 - `/qb` öffnet das Fenster (auch `/hb`, `/gs`, `/questbond`).
 - `/qb add Vorname Nachname` trägt einen Freund ein, `/qb remove Name` entfernt ihn, `/qb list`, `/qb status`.
-- `/qb tracker` schaltet den Zonen-Tracker um.
+- `/qb tracker` schaltet den Zonen-Tracker um. Texte in der Sprache des Spiels (Deutsch oder Englisch).
 
 ### Questbond Launcher (installiert und aktualisiert die Addons)
 Die Desktop-App **Questbond Launcher** (Windows, macOS) installiert und aktualisiert Questbond und

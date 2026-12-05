@@ -1,6 +1,6 @@
 # Questbond – Design
 
-Stand 05.12.2026, Version 0.7.1 (Tracker wieder schlicht, Abschnitt 15); 0.7.0 Abgabeort (Abschnitt 13); 0.5.0 Zonen-Tracker (Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
+Stand 05.12.2026, Version 0.8.0 (mindestens einer als Standard, Zonen-Startseite, Minimap-Knopf, Sprache, Abschnitt 16); 0.7.1 (Tracker wieder schlicht, Abschnitt 15); 0.7.0 Abgabeort (Abschnitt 13); 0.5.0 Zonen-Tracker (Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
 sehen, wer welche Quest schon hat, wo der andere steht, was man aufholen muss und was man
 gemeinsam nachholen kann. Optional mit Questie.
 
@@ -700,3 +700,32 @@ App-Weg (Freunde, die offline sind).
 - `Core.TurnIn`, `Core.TurnInSections` (nur noch für die Markierung und die Chatzeile) und
   `Q.LogTurnIns` bleiben. Tests: `test_sim.lua` angepasst (Aufhol-Layout ohne Abschnitte,
   Markierung, Tooltip mit Abgabe und Warnung, Chatzeile standardmäßig aus, an/aus per Befehl).
+
+## 16. Mindestens einer, Zonen-Startseite, Minimap-Knopf, Sprache (Addon 0.8.0, Launcher 0.8.6)
+- Owner (05.12.): „Default sollen alle angezeigt werden, die mindestens einer abgeschlossen hat,
+  gern mit einer Markierung zwischen alle und mindestens einer.“ Dazu: ein Knopf, der die UI
+  öffnet, und eine erste Seite, die klar sagt, was mindestens einer bzw. alle haben.
+- **Standard „any“:** `Core.ZoneCatchUp` ohne `opts.mode` = mindestens einer; „all“ nur noch auf
+  Wunsch. **Migration** in `T.Defaults`: `db.tracker.modeChosen` setzt nur `T.SetMode` (Menü,
+  `/qb tracker all|any`). Ohne das Flag wird der Modus „any“, auch ein gespeichertes „all“ (das
+  war bis 0.7.1 nur der Standard; eine bewusste Wahl „all“ ließ sich damals nicht unterscheiden).
+- **Markierung** `T.CountMark(n, m)`: „n/m“ rechts in der Zeile (eigener FontString, damit
+  lange Namen sie nicht abschneiden), gold `ffd100` bei n = m, grau `8a8f98` sonst; leer bei nur
+  einem anderen (dann sind alle und mindestens einer gleich). Tooltip: „Erledigt von n von m:“,
+  die Namen mit Zeit, dazu „Noch nicht: …“.
+- **Startseite** (Reiter „Diese Zone“, Standard; `T.Overview()` = Zonenliste mit „any“ ohne
+  Chat-Nebenwirkung, geteilt in `all`/`some`): eine Zeile Erklärung, „Alle haben sie
+  abgeschlossen (n)“, „Mindestens einer hat sie abgeschlossen (n)“ (nur bei ≥ 2 anderen), je
+  Quest Stufe, Name, Markierung, wer, „im Questlog von du“. Klick auf einen Freund links öffnet
+  dessen Vergleich, Klick auf sich selbst wieder die Startseite. Fenster 760 breit (5 Reiter).
+- **Öffnen:** Minimap-Knopf (`Minimap.lua`, ohne Bibliothek im Stil von LibDBIcon: Rand der
+  Minimap, Winkel in `db.minimap.angle`, `db.minimap.hide`; Linksklick Fenster, Rechtsklick
+  Tracker-Menü, Ziehen verschiebt; Tooltip mit `M.Summary()` „3 Quests hier aufzuholen“ und
+  „alle: x, mindestens einer: y“). Klick auf den Tracker-Kopf öffnet das Fenster (`UI.Open`,
+  immer auf der Startseite), „+/–“ links ist jetzt ein eigener Knopf zum Einklappen.
+- **Sprache:** alle sichtbaren Texte über `ns.L` (Locales.lua, `GetLocale`, Englisch als
+  Rückfall), auch Debug-, Status- und Minimap-Zeilen. `tests/test_locales.lua` (Repo-Wurzel)
+  prüft alle drei Addons: fehlende/überzählige Schlüssel je Sprache, Platzhalter, `L.X` im Code
+  ohne Eintrag und Text direkt in `print`/`SetText`/`AddLine`/Menü-Aufrufen.
+- Tests: `test_core.lua` (Standard any), `test_sim.lua` +12 (Standard, Markierung, Übersicht und
+  Text, Minimap-Kurzstand und an/aus, Tooltip „Noch nicht“, Migration alt/gewählt, deDE).

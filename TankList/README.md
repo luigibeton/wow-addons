@@ -12,6 +12,7 @@ fighting you or your group, its health, your threat and who has aggro.
   dark grey (only with `/tl all`) = hostile, no link to your group.
 - Values the client keeps secret never count as red: the row stays neutral.
 - Click a row to target the enemy. Enemies joining mid-combat appear in extra rows (visible, not clickable).
+- Texts in the game language (German or English).
 
 ## Usage
 `/tl lock | unlock | reset | scale <0.5-2> | all | debug` — `all` also shows idle hostile enemies (grey).
@@ -30,6 +31,7 @@ der mit dir oder deiner Gruppe kämpft, mit Leben, deiner Bedrohung und wer die 
   Dunkelgrau (nur mit `/tl all`) = feindlich, ohne Bezug zur Gruppe.
 - Werte, die der Client geheim hält, zählen nie als Rot: die Zeile bleibt neutral.
 - Klick auf eine Zeile wählt den Gegner als Ziel. Gegner, die mitten im Kampf dazukommen, erscheinen in Zusatzzeilen (sichtbar, nicht klickbar).
+- Texte in der Sprache des Spiels (Deutsch oder Englisch).
 
 ### Bedienung
 `/tl lock | unlock | reset | scale <0.5-2> | all | debug` – `all` zeigt auch untätige feindliche Gegner (grau).

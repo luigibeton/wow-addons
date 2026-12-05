@@ -365,7 +365,7 @@ local facts = zinfo({
 })
 
 test("tracker: everyone has it, I can do it", function()
-  local list, dropped = C.ZoneCatchUp(me, others, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, facts)
+  local list, dropped = C.ZoneCatchUp(me, others, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, facts, {mode = "all"})
   local ids = {}
   for _, e in ipairs(list) do ids[#ids + 1] = e.id end
   assert(eqList(ids, {9, 2}), table.concat(ids, ","))           -- sorted by level: 9 (7), 2 (8)
@@ -374,7 +374,7 @@ test("tracker: everyone has it, I can do it", function()
 end)
 
 test("tracker: at least one has it", function()
-  local list = C.ZoneCatchUp(me, others, {2, 4, 9, 10}, facts, {mode = "any"})
+  local list = C.ZoneCatchUp(me, others, {2, 4, 9, 10}, facts)   -- default since 0.8.0: "any"
   local ids = {}
   for _, e in ipairs(list) do ids[#ids + 1] = e.id .. ":" .. #e.holders end
   assert(eqList(ids, {"4:1", "10:1", "9:2", "2:2"}), table.concat(ids, ","))   -- 4 unknown to Questie: level 0
