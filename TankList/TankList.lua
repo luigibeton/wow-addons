@@ -12,7 +12,8 @@
 -- Grey rows (only with /tl all): hostile enemies in view with no link to your group,
 -- e.g. not pulled yet or fighting other players.
 -- Listed by default: only enemies with a proven link to your group (its threat table
--- holds a group member, it targets a group member, or a group member in combat targets it).
+-- holds a group member, it targets a group member, a group member in combat targets it, or
+-- (1.6.3) it is in combat inside a dungeon or raid instance, where only your group fights).
 -- Red requires proof of a group member holding aggro (a non-tank in tank mode,
 -- the player in DD mode). Unreadable values cannot provide that proof.
 local _, ns = ...
@@ -573,6 +574,14 @@ end
 -- Links (readable values only): a group member is on its threat table; it targets a
 -- group member; a group member in combat targets it. Distance and the enemy's own
 -- combat state do not matter. Not linked: nil, or a grey idle row with /tl all.
+-- Dungeon or raid instance ("party"/"raid"): no players outside your group fight there.
+-- Not battlegrounds, arenas or scenarios.
+local function groupInstance()
+  if not IsInInstance then return false end
+  local inside, kind = IsInInstance()
+  kind = str(kind)
+  return yes(inside) and (kind == "party" or kind == "raid")
+end
 -- 1.6.2: a hidden enemy also returns why (for /tl debug): "friendly", "dead", "nolink"
 -- (readable values, no link) or "secret" (no link, but some proof was unreadable).
 local function info(u, group)
@@ -611,6 +620,13 @@ local function info(u, group)
         linked = true; why = "focus"; break
       end
     end
+  end
+  -- 1.6.3: in a dungeon or raid instance only your group fights its enemies, so an enemy in
+  -- combat is linked to your group (FB-TSN0: party fighting, player not yet, threat, target
+  -- GUIDs and names secret, nothing listed). UnitAffectingCombat and IsInInstance carry no
+  -- secret flag in Forever 1.60.1 (UnitDocumentation.lua:614, InstanceDocumentation.lua:170).
+  if not linked and groupInstance() and yes(UnitAffectingCombat(u)) then
+    linked = true; why = "instance"
   end
   if not linked then
     if db and db.all == true then
@@ -1203,7 +1219,7 @@ SlashCmdList.TANKLIST = function(msg)
       trace(("addon=%s client=%s build=%s interface=%s"):format(show(addonVersion), show(version), show(build), show(interface)))
     end
     -- 1.6.2: the snapshot always names the list state and the last error.
-    local state = resizeState() .. " " .. listState .. " lastError=" .. show(lastErr)
+    local state = resizeState() .. " " .. listState .. " instance=" .. show(groupInstance()) .. " lastError=" .. show(lastErr)
     trace("snapshot " .. state)
     print(L.DEBUG_ON)
     print(state)

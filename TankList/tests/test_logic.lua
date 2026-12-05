@@ -49,6 +49,8 @@ function UnitThreatSituation(g, t) local r = th(g, t)
   return val(r[2]) end
 function IsInRaid() return false end
 function IsInGroup() return true end
+-- IsInInstance (InstanceDocumentation.lua:170, no secret flag): isInInstance, instanceType.
+function IsInInstance() if W and W.instance then return true, W.instance end return false, "none" end
 function GetNumSubgroupMembers() return 2 end
 -- Frame-Stubs, gebunden an Blizzards Forever-Dokumentation 1.60.1 (wow-ui-source, Zweig
 -- forever, Commit e52e9b10ac9a, Blizzard_APIDocumentationGenerated/*.lua):
@@ -915,6 +917,44 @@ if T.hint then
     and log:find("nameplate1 listed=true why=target:other state=none", 1, true)
     and log:find("nameplate2 listed=false why=nolink", 1, true) or realPrint(log))
   T.slash("debug off")
+
+  -- 1.6.3 regression (FB-TSN0, 1.6.1 in a dungeon): the party fights, the player not yet;
+  -- threat, target GUIDs and names are secret; enemies cast. Nothing was listed. In a
+  -- dungeon/raid instance only the group fights, so an enemy in combat is linked.
+  local function tsn0(instance)
+    W = base()
+    W.instance = instance
+    W.nameSecret, W.guidSecret, W.threatMode = true, true, "secret"
+    W.units.player.combat = false
+    for i = 1, 3 do
+      local token = "nameplate" .. i
+      W.units[token] = {guid = "Creature-0-" .. i, name = "Mob " .. i, enemy = true, combat = true}
+      W.tgt[token] = i == 3 and "stranger" or "party2"
+    end
+    W.units.nameplate4 = {guid = "Creature-0-4", name = "Mob 4", enemy = true, combat = false}
+    W.casts = {nameplate2 = {kind = "cast", name = "Schattenblitz", start = 0, finish = 2000}}
+    local d = {mode = "tank", all = false}
+    T.setdb(d)
+    T.slash("debug"); fire("UNIT_SPELLCAST_START", "nameplate2"); tick(); tick()
+    local text = table.concat(d.debugLog.entries, "\n")
+    T.slash("debug off")
+    W.casts = nil
+    return text
+  end
+  log = tsn0("party")
+  check("Dungeon, Party kämpft, Spieler nicht, alles geheim: Gegner im Kampf gelistet (why=instance)",
+    T.title.text == ns.L.TITLE_N:format(3) and not T.hint.visible
+    and log:find("nameplate1 listed=true why=instance:none", 1, true)
+    and log:find("nameplate2 listed=true why=instance:none state=cast", 1, true)
+    and log:find("nameplate4 listed=false why=secret", 1, true)
+    and log:find("instance=true", 1, true) or realPrint(log))
+  log = tsn0("raid")
+  check("Schlachtzug: Gegner im Kampf gelistet", T.title.text == ns.L.TITLE_N:format(3) or realPrint(log))
+  for _, where in ipairs{false, "pvp", "arena", "scenario"} do
+    log = tsn0(where)
+    check(("Ohne Dungeon/Schlachtzug (%s): Gegner im Kampf ohne Beleg bleiben verborgen"):format(tostring(where)),
+      (T.title.text == ns.L.TITLE and T.hint.visible) or realPrint(log))
+  end
   print = realPrint
 end
 print(label .. ": " .. (fails == 0 and "ALLE OK" or (fails .. " Fehler")))

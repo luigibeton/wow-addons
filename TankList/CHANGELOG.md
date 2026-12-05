@@ -1,3 +1,8 @@
+# TankList 1.6.3
+
+- Repariert: Im Dungeon und im Schlachtzug erscheinen Gegner, sobald sie mit deiner Gruppe kämpfen, auch wenn du selbst noch nicht im Kampf bist. Dort hält WoW Ziel und Bedrohung oft geheim, aber außer deiner Gruppe kämpft dort niemand. Wer die Aggro hat, bleibt dann unbekannt (hellgrau). In der offenen Welt bleiben Gegner fremder Spieler weiter verborgen. Im Spiel noch ungeprüft.
+- Fixed: in dungeons and raids, enemies now appear as soon as they fight your group, even before you are in combat yourself. WoW often keeps target and threat secret there, but only your group fights there. Who has aggro then stays unknown (light grey). In the open world, enemies of other players stay hidden. Not yet tested in the game.
+
 # TankList 1.6.2
 
 - Repariert: In Dungeons konnte die Liste im Kampf leer bleiben. WoW hält dort die Gegnernamen geheim, und TankList stolperte beim Kürzen der Namen darüber. Jetzt zeichnet jede Zeile für sich: Klappt bei einem Gegner etwas nicht, siehst du die anderen trotzdem, und der Fehler steht einmal rot im Chat. Im Spiel noch ungeprüft.

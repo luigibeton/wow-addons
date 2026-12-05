@@ -208,6 +208,33 @@ Arial Narrow statt Friz Quadrata, flache Texturen, einfaches Schild statt Atlas.
   ([UnitFrameUtil.lua, Zeile 487](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_UnitFrame/Shared/UnitFrameUtil.lua#L487)):
   `SetAlphaFromBoolean` statt `SetShown`. Übernommen, ebenso die Schwester `SetVertexColorFromBoolean`.
 
+## Gruppenbezug (wer in die Liste kommt)
+
+Gelistet wird nur ein angreifbarer, lebender Gegner mit nachweisbarem Bezug zur eigenen Gruppe.
+Gegner, die mit fremden Spielern kämpfen, erscheinen nie (mit `/tl all` grau). Belege, in
+dieser Reihenfolge, nur lesbare Werte:
+
+1. `threat`: Ein Gruppenmitglied steht auf der Bedrohungsliste (`UnitDetailedThreatSituation`,
+   sonst `UnitThreatSituation`). Laut [SecretPredicatesDocumentation.lua, Zeile 160–168](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SecretPredicatesDocumentation.lua#L160-L168)
+   ist das bei Spieler oder Verbündetem gegen Namensplakette „generally not secret“, nicht immer.
+2. `target`: Sein Ziel ist ein Gruppenmitglied (`UnitIsUnit`, sonst GUID, sonst Spielername).
+   Im Dungeon geheim: Vergleiche mit zusammengesetzten Tokens wie `nameplate1target` sind auf
+   Dungeon- und Schlachtzugskarten immer geheim (`SecretWhenUnitComparisonRestricted`, Zeile 120–123),
+   GUIDs fremder Einheiten ebenso (`SecretWhenUnitIdentityRestricted`, Zeile 130–133).
+3. `focus`: Ein Gruppenmitglied im Kampf hat ihn als Ziel (gleiche Einschränkung).
+4. `instance` (1.6.3): In einem Dungeon oder Schlachtzug (`IsInInstance()` mit Typ `party` oder
+   `raid`) kämpft niemand außer der eigenen Gruppe. Dort reicht `UnitAffectingCombat(Gegner)`.
+   Beide tragen kein Secret-Flag ([UnitDocumentation.lua, Zeile 614](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua#L614-L627),
+   [InstanceDocumentation.lua, Zeile 170](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/InstanceDocumentation.lua#L170-L178)).
+   Nicht in Schlachtfeldern, Arenen und Szenarien. Wer die Aggro hat, bleibt damit unbekannt:
+   Die Zeile ist hellgrau, bis Bedrohung oder Ziel lesbar werden.
+
+Anlass FB-TSN0 (1.6.1, Dungeon): Die Gruppe kämpfte, der Spieler noch nicht. Gegner zauberten
+(Namen geheim), alle standen auf `listed=false`. Regressionstest in `tests/test_logic.lua`: Party
+im Kampf, Spieler nicht, Bedrohung, GUIDs und Namen geheim, ein Gegner zaubert, einer kämpft
+nicht. Gelistet werden die drei kämpfenden Gegner, im Schlachtzug ebenso. Außerhalb von Dungeon
+und Schlachtzug (offene Welt, PvP, Arena, Szenario) bleiben sie verborgen.
+
 ## Fehlerfestigkeit und leere Liste (1.6.2)
 
 **Ursache FB-JZZ8 (Owner im Dungeon mit 1.6.1: „zeigt nichts an“), aus dem Code und der
@@ -232,7 +259,7 @@ steckt seit den gekürzten Namen (vor 1.5.0) im Code, ein Rückschritt auf 1.5.2
   höchstens fünf verschiedene je Sitzung. Die letzte steht im `/tl debug`-Snapshot.
 - Leere Liste: eine dezente graue Zeile in Spielsprache, „Keine Gegner mit Gruppenbezug. /tl all
   zeigt alle.“ (mit `/tl all`: „Keine Gegner in Sicht.“). Sie verschwindet, sobald ein Gegner
-  gelistet ist. Ungepullte Gegner stehen absichtlich nicht in der Liste (Gruppenbezug, siehe oben).
+  gelistet ist. Ungepullte Gegner stehen absichtlich nicht in der Liste (siehe „Gruppenbezug“).
   Im Mitschnitt von FB-JZZ8 standen außerhalb des Kampfes fünf Namensplaketten, keine gelistet.
 
 Regressionstest in `tests/test_logic.lua`: Dungeon mit geheimen Namen und GUIDs, vier Gegner in
@@ -255,9 +282,9 @@ Fehler (`error row|cast|draw|debug: …`). Bei Änderung und in jedem Snapshot s
 `list total=<Namensplaketten> shown=<gelistet> nolink=… secret=… friendly=… dead=…`: `nolink` =
 lesbare Werte, aber kein Gruppenbezug; `secret` = kein Bezug nachweisbar, weil Bedrohung oder
 Ziel geheim waren. Die Entfernung ist kein Grund, sie blendet nichts aus. Der Snapshot endet mit
-`lastError=<letzter Fehler oder nil>`. Die Zeile je Namensplakette
+`instance=<Dungeon oder Schlachtzug>` und `lastError=<letzter Fehler oder nil>`. Die Zeile je Namensplakette
 (`nameplateN listed=… why=… state=… cast[…] channel[…]`) wird bei jedem Wechsel neu geschrieben.
 `why` ist der Grund fürs Ausblenden oder, wenn gelistet, Bezug und Farbe (etwa `threat:mine`,
-`target:other`, `idle`). `cast[true]` ohne weitere Werte heißt: Der Aufruf gelang, kein Zauber
+`target:other`, `instance:none`, `idle`). `cast[true]` ohne weitere Werte heißt: Der Aufruf gelang, kein Zauber
 läuft. Ein geheimer Wert stünde dort als `secret`. Geheime Werte stehen nur als `secret` darin; bei geheimer Unterbrechbarkeit steht
 nur `colour=boolean shield=boolean`.

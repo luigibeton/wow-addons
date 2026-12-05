@@ -15,7 +15,7 @@ fighting you or your group, its health, your threat and who has aggro.
   red = a group member (not you, not another tank) has it, teal = another tank has it, light grey = fighting your group, aggro unknown;
   dark grey (only with `/tl all`) = hostile, no link to your group.
 - Values the client keeps secret never count as red: the row stays neutral.
-- Enemies you have not pulled yet are not listed. An empty list says so in a grey line ("/tl all shows all").
+- Enemies you have not pulled yet are not listed. In dungeons and raids every enemy fighting there is listed (only your group fights there). An empty list says so in a grey line ("/tl all shows all").
 - Enemy casts: a thin bar under the name fills while the enemy casts. Yellow-orange = can be interrupted,
   grey with a shield = cannot, pale blue = unknown, red = interrupted. Plain melee shows nothing.
 - Click a row to target the enemy. Enemies joining mid-combat appear in extra rows (visible, not clickable).
@@ -51,7 +51,7 @@ der mit dir oder deiner Gruppe kämpft, mit Leben, deiner Bedrohung und wer die 
 - Modus **Tank**, Farben: Grün = du hast Aggro, Gelb = jemand holt auf, Orange = du hast die höchste Bedrohung, aber er schlägt jemand anderen,
   Rot = ein Gruppenmitglied (nicht du, kein anderer Tank) hat ihn, Türkis = ein anderer Tank hat ihn, Hellgrau = kämpft mit der Gruppe, Aggro unbekannt;
   Dunkelgrau (nur mit `/tl all`) = feindlich, ohne Bezug zur Gruppe.
-- Gegner, die du noch nicht gezogen hast, stehen nicht in der Liste. Eine leere Liste sagt das in einer grauen Zeile („/tl all zeigt alle“).
+- Gegner, die du noch nicht gezogen hast, stehen nicht in der Liste. Im Dungeon und Schlachtzug steht jeder kämpfende Gegner drin (dort kämpft nur deine Gruppe). Eine leere Liste sagt das in einer grauen Zeile („/tl all zeigt alle“).
 - Gegnerzauber: Eine schmale Leiste unter dem Namen füllt sich, solange der Gegner zaubert. Gelb-orange = unterbrechbar,
   grau mit Schild = nicht unterbrechbar, hellblau = unbekannt, rot = unterbrochen. Im reinen Nahkampf erscheint nichts.
 - Klick auf eine Zeile wählt den Gegner als Ziel. Gegner, die mitten im Kampf dazukommen, erscheinen in Zusatzzeilen (sichtbar, nicht klickbar).
