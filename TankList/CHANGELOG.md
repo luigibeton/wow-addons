@@ -1,3 +1,8 @@
+# TankList 1.5.2
+
+- Neu, im Spiel noch ungeprüft: Bei Gegnerzaubern siehst du wieder „+“ (unterbrechbar) oder „×“ (nicht unterbrechbar), auch wenn WoW die Angabe geheim hält. Das Spiel blendet das passende Zeichen ein, TankList liest den Wert nicht. Wenn es nicht klappt: bitte `/tl debug`, normal spielen, `/reload` und die Datei `TankList.lua` aus `WTF/…/SavedVariables` an uns schicken.
+- New, not yet tested in the game: enemy casts show "+" (interruptible) or "×" (cannot be interrupted) again, even when WoW keeps that secret. The game shows the matching sign, TankList does not read the value. If it does not work: please type `/tl debug`, play normally, `/reload` and send the file `TankList.lua` from `WTF/…/SavedVariables` to us.
+
 # TankList 1.5.1
 
 - Repariert: Nach `/tl unlock` lässt sich das Fenster unten rechts wieder größer ziehen, und die Gegnerzauber erscheinen jetzt wirklich in der Zeile. Wenn bei euch etwas nicht geht: bitte `/tl debug` eingeben, normal spielen, `/reload` und die Datei `TankList.lua` aus `WTF/…/SavedVariables` an uns schicken.

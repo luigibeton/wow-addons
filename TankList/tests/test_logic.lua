@@ -133,7 +133,15 @@ function frameMethods:GetEffectiveScale() return 2 end
 function frameMethods:GetFont() return "Fonts/mock.ttf", 10 end
 function frameMethods:SetFont(_, size) self.fontSize = size end
 function frameMethods:SetText(value) self.text = value end
+-- SetAlphaFromBoolean(value bool Nilable=false, alphaIfTrue SingleColorValue, alphaIfFalse
+-- SingleColorValue), SimpleFrameAPIDocumentation.lua: records what the renderer receives.
+function frameMethods:SetAlphaFromBoolean(value, alphaIfTrue, alphaIfFalse)
+  assert(issecretvalue(value) or type(value) == "boolean", "SetAlphaFromBoolean: bool expected")
+  assert(type(alphaIfTrue) == "number" and type(alphaIfFalse) == "number")
+  self.alphaFrom = {value, alphaIfTrue, alphaIfFalse}
+end
 function frameMethods:SetValue(value) self.value = value end
+function frameMethods:SetStatusBarColor(r, g, b) self.color = {r, g, b} end
 function frameMethods:SetMinMaxValues(low, high) self.min, self.max = low, high end
 function frameMethods:GetStringWidth()
   assert(not issecretvalue(self.text))
@@ -479,7 +487,27 @@ if T.classify then
     check(m .. ": Fortschritt über SetMinMaxValues/SetValue mit geheimen Zeiten",
       row.castProgress.visible and issecretvalue(row.castProgress.min) and issecretvalue(row.castProgress.max)
       and row.castProgress.value == 1500)
-    check(m .. ": geheime Unterbrechbarkeit bleibt neutral", row.castMark.text == "?")
+    local plus, cross = row.castPlus, row.castCross
+    check(m .. ": geheime Unterbrechbarkeit: + und × da, Sichtbarkeit nur per SetAlphaFromBoolean",
+      row.castMark.text == "" and plus.visible and cross.visible
+      and row.castPlusText.text == "+" and row.castCrossText.text == "×"
+      and issecretvalue(plus.alphaFrom[1]) and plus.alphaFrom[1] == cross.alphaFrom[1]
+      and plus.alphaFrom[2] == 0 and plus.alphaFrom[3] == 1
+      and cross.alphaFrom[2] == 1 and cross.alphaFrom[3] == 0)
+    -- Not stored: the secret flag appears nowhere in the row except in the setter record.
+    local flag, stored = plus.alphaFrom[1], false
+    local function scan(t, seen)
+      if type(t) ~= "table" or seen[t] or issecretvalue(t) then return end
+      seen[t] = true
+      for k, v in pairs(t) do
+        if v == flag and k ~= 1 then stored = true end
+        if k ~= "alphaFrom" and k ~= "parent" then scan(v, seen) end
+      end
+    end
+    scan(row, {})
+    check(m .. ": geheimes Flag nirgends gespeichert", not stored)
+    local c = row.castProgress.color
+    check(m .. ": Balkenfarbe bei geheimem Flag neutral", c[1] == 0.8 and c[2] == 0.8 and c[3] == 0.8)
     check(m .. ": Platz für Gegner, Aggroziel, Zauber und Bedrohungsbalken",
       row.name.width > 0 and row.whoColumn.point[2] + row.who.width < row.cast.point[2] and
       row.cast.point[2] + row.cast.width < row.track.point[2])
@@ -493,7 +521,7 @@ if T.classify then
   fire("UNIT_SPELLCAST_START", "nameplate1")
   T.draw()
   check("Nie geheimer Zauber: gekürzt, unterbrechbar, Fortschritt lesbar",
-    row.castName.text:match("…$") and row.castMark.text == "+" and row.castProgress.min == 1000
+    row.castName.text:match("…$") and row.castMark.text == "+" and not row.castPlus.visible and not row.castCross.visible and row.castProgress.min == 1000
     and row.castProgress.max == 3000 and row.castProgress.value == 1500)
   fire("UNIT_SPELLCAST_INTERRUPTED", "nameplate1")
   T.draw()

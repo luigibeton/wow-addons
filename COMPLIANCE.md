@@ -81,6 +81,23 @@ und per Screenshot-Klickerei (EULA 1.C.2). Auf dem PC dürfen Agenten nur unsere
 Addon-Ordner und SavedVariables lesen oder schreiben, installierte Versionen prüfen und
 Logs lesen. Das ist nur bei geschlossenem WoW oder auf Wunsch des Owners erlaubt.
 
+## Belege für Setter mit geheimen Werten
+
+Blizzard gibt bestimmte Setter ausdrücklich für geheime Werte aus Addon-Code frei. Nur solche
+Setter dürfen geheime Werte erhalten, und nur unverändert.
+
+- **`SetAlphaFromBoolean`** (TankList 1.5.2, Unterbrechbarkeit von Gegnerzaubern). Blizzard,
+  Forever 1.60.1, [UnitFrameUtil.lua, Zeile 487](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_UnitFrame/Shared/UnitFrameUtil.lua#L487):
+  „Tainted callers must apply showRoleIcon with SetAlphaFromBoolean; SetShown does not accept
+  secret arguments from tainted execution.“ Dazu die API-Doku
+  [SimpleFrameAPIDocumentation.lua, Zeile 1145–1156](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleFrameAPIDocumentation.lua#L1145-L1156)
+  und [SimpleRegionAPIDocumentation.lua, Zeile 134–145](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleRegionAPIDocumentation.lua#L134-L145):
+  `SetAlphaFromBoolean`, `SecretArguments = "AllowedWhenTainted"`,
+  `SecretArgumentsAddAspect = { Enum.SecretAspect.Alpha }`.
+- **`FontString:SetText`, `StatusBar:SetMinMaxValues`, `StatusBar:SetValue`** (TankList 1.5.1):
+  ebenfalls `SecretArguments = "AllowedWhenTainted"`, Quellen in
+  [TankList/DESIGN.md](TankList/DESIGN.md).
+
 ## Stand je Addon (05.12.2026)
 
 Legende: **konform** = nach heutigem Wissen erlaubt; **prüfen** = vermutlich erlaubt, aber
@@ -89,7 +106,7 @@ Wortlaut nicht eindeutig; **Risiko** = konkreter Verstoß oder naheliegender Ver
 | Teil | Stand | Begründung |
 | --- | --- | --- |
 | **Questbond** (Addon) | konform | Kostenlos, MIT, offener Code, keine Werbung. Nur Whisper-Addon-Nachrichten an selbst eingetragene Freunde, eigene Drosselung (Vorrat 8, 1/s) unter der Servergrenze, wertet Throttle/Lockdown aus (`Questbond/Comm.lua`). Daten nur aus der offiziellen Quest-API. Neu laden nur per Klick oder `/qb reload`, nie im Kampf (`Questbond/Main.lua`). Bildschirm-Auslesen wurde bewusst verworfen (`Questbond/DESIGN.md` Abschnitt 12.1). |
-| **TankList** | konform | 1.5.1: Prüfliste 1–11 geprüft. 1–2 und 8–10 unverändert erfüllt. Größe ändern nur per Mausdruck auf den Griff nach `/tl unlock`, außerhalb des Kampfes, mit Blizzards `StartSizing`/`StopMovingOrSizing` (3). Gegnerzauber kommen aus `UnitCastingInfo`/`UnitChannelInfo` und den `UNIT_SPELLCAST_*`-Events der eigenen Nameplate- und Ziel-Tokens. Forever hält sie für Gegner immer geheim. Name und Zeiten gehen unverändert an Setter, die Blizzard für geheime Werte aus Addon-Code freigibt (`AllowedWhenTainted`), der Client zeichnet sie. Der Addon-Code wertet sie nie aus, geheime Unterbrechbarkeit bleibt neutral (4–5). Keine Addon-Nachrichten (6). Bestehender 150-ms-Takt, Diagnose nur auf Befehl, auf 400 Einträge begrenzt, geheime Werte nur als Marker (7). Das Protokoll liegt lokal in TankListDB, der Spieler gibt seine Datei selbst weiter (11). Quellen in [TankList/DESIGN.md](TankList/DESIGN.md). Im Client durch den Owner oder Freunde mit `/tl debug` zu bestätigen (MID, FOR). |
+| **TankList** | konform | 1.5.2: Prüfliste 1–11 geprüft. 1–2 und 8–10 unverändert erfüllt. Größe ändern nur per Mausdruck auf den Griff nach `/tl unlock`, außerhalb des Kampfes, mit Blizzards `StartSizing`/`StopMovingOrSizing` (3). Gegnerzauber kommen aus `UnitCastingInfo`/`UnitChannelInfo` und den `UNIT_SPELLCAST_*`-Events der eigenen Nameplate- und Ziel-Tokens. Forever hält sie für Gegner immer geheim. Name und Zeiten gehen unverändert an Setter, die Blizzard für geheime Werte aus Addon-Code freigibt (`AllowedWhenTainted`), der Client zeichnet sie. Der Addon-Code wertet sie nie aus. Geheime Unterbrechbarkeit geht unverändert an `Frame:SetAlphaFromBoolean`, beide Zeichen sind da, der Client wählt das sichtbare (Beleg unten). Kein Verzweigen, Speichern oder Protokollieren des Werts (4–5). Keine Addon-Nachrichten (6). Bestehender 150-ms-Takt, Diagnose nur auf Befehl, auf 400 Einträge begrenzt, geheime Werte nur als Marker (7). Das Protokoll liegt lokal in TankListDB, der Spieler gibt seine Datei selbst weiter (11). Quellen in [TankList/DESIGN.md](TankList/DESIGN.md). Im Client durch den Owner oder Freunde mit `/tl debug` zu bestätigen (MID, FOR). |
 | **Tavern Hold'em** | prüfen | Nur Spielchips in den SavedVariables, kein Gold, kein Echtgeld, kostenloses Nachkaufen (`/poker rebuy`), keine Rangliste. EULA 1.C.3 (v) verbietet Wetten auf den Ausgang „of Blizzard's Games“ auch ohne Echtgeld. Ein Pokerspiel im Addon ist kein Ereignis eines Blizzard-Spiels, die Chips haben keinen Wert; nach heutigem Wortlaut also kein Verstoß. Unklar: (a) ob Blizzard simuliertes Glücksspiel unter AOP 6 (Altersfreigabe) anders sieht, (b) wenn Spieler privat Gold auf Chipstände setzen, wäre das ihr Verstoß; das Addon darf das nie erleichtern (kein Gold-Feld, kein Handel, keine Auszahlung). Nachrichten über `PARTY`/`RAID`/`WHISPER` mit Byte-Drosselung (`TavernHoldem/Net.lua`). |
 | **Questbond Launcher** (`Companion/`) | prüfen | Liest SavedVariables (vom Addon selbst geschrieben) und schreibt `QuestbondData/Data.lua` sowie die Addon-Ordner unter `Interface/AddOns`. Ändert keine Spieldateien, liest keinen Spielspeicher, startet oder steuert WoW nicht, beendet nur eigene alte Apps (`KillOldApps`). Gleiches Muster wie WeakAuras Companion, Raider.IO-Client, CurseForge. Unklar: EULA 1.C.2.d und 1.C.6 verbieten „nicht ausdrücklich erlaubte“ Software, die Informationen „reads“ bzw. Gameplay „facilitates“. Blizzard hat solche Companion-Apps nie ausdrücklich erlaubt, duldet sie aber seit Jahren. Deshalb „prüfen“, nicht „konform“. |
 

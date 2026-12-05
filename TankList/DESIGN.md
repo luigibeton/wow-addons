@@ -78,11 +78,18 @@ Namen und zeigte deshalb nie einen Zauber.
   ([SimpleStatusBarAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleStatusBarAPIDocumentation.lua#L229-L240)).
   Der Client zeichnet sie, TankList vergleicht, rechnet oder prüft sie nie. Der Balken füllt
   sich beim Wirken und beim Kanalisieren (ein Leerlaufen ginge nur mit Rechnen auf geheimen Zeiten).
-- *Unterbrechbar:* Nur ein lesbares `notInterruptible` (Position 8 bei Zaubern, 7 bei
-  Kanalisierungen) ergibt „+“ oder „×“. Geheim oder fehlend bleibt neutral „?“.
-  `Region:SetAlphaFromBoolean` würde ein geheimes Flag darstellen können
-  ([SimpleRegionAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleRegionAPIDocumentation.lua#L134-L145)).
-  Das bleibt bewusst aus, bis der Owner entscheidet.
+- *Unterbrechbar:* `notInterruptible` steht an Position 8 bei Zaubern und 7 bei
+  Kanalisierungen. Lesbar `false` ergibt „+“, lesbar `true` „×“, fehlend „?“.
+- *Geheime Unterbrechbarkeit (1.5.2, Freigabe Bibi):* Beide Zeichen liegen als eigene kleine
+  Frames übereinander. Das geheime Flag geht direkt an `Frame:SetAlphaFromBoolean(flag, 0, 1)`
+  für „+“ und `(flag, 1, 0)` für „×“. Der Client blendet das passende Zeichen ein. TankList
+  prüft nur `issecretvalue`, nie den Wert. Das Flag wird nicht gespeichert, nicht ins
+  Debug-Protokoll geschrieben (dort steht nur „secret“) und nur als Rückgabe von `castFor`
+  direkt an den Setter gereicht. Der Fortschrittsbalken bleibt dann neutral grau.
+  Belege: [SimpleFrameAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleFrameAPIDocumentation.lua#L1145-L1156)
+  (`SecretArguments = "AllowedWhenTainted"`) und Blizzards Hinweis in
+  [UnitFrameUtil.lua](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_UnitFrame/Shared/UnitFrameUtil.lua#L487), siehe
+  [COMPLIANCE.md](../COMPLIANCE.md). Im Client noch ungeprüft.
 
 ## Diagnose `/tl debug`
 

@@ -127,6 +127,17 @@ local function clippedName(bar)
   return text, column
 end
 
+local function glyphFrame(parent, glyph, red, green, blue)
+  local holder = CreateFrame("Frame", nil, parent)
+  holder:SetAllPoints()
+  local text = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  text:SetPoint("LEFT", 0, 1)
+  text:SetText(glyph)
+  text:SetTextColor(red, green, blue)
+  holder:Hide()
+  return holder, text
+end
+
 local function makeRow(i, clickable)
   local r
   if clickable then
@@ -152,6 +163,10 @@ local function makeRow(i, clickable)
   r.castName, r.castColumn = clippedName(r.cast)
   r.castMark = r.cast:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   r.castMark:SetPoint("LEFT", 0, 1)
+  -- Secret notInterruptible: both glyphs exist, the client picks the visible one through
+  -- Frame:SetAlphaFromBoolean (see paintCast). Addon code never branches on the flag.
+  r.castPlus, r.castPlusText = glyphFrame(r.cast, "+", 0.38, 0.90, 1)
+  r.castCross, r.castCrossText = glyphFrame(r.cast, "×", 1, 0.69, 0.39)
   r.castProgress = CreateFrame("StatusBar", nil, r.cast)
   r.castProgress:SetPoint("BOTTOMLEFT")
   r.castProgress:SetPoint("BOTTOMRIGHT")
@@ -287,6 +302,7 @@ local function layout(width, height)
     setFontSize(r.name, font); setFontSize(r.who, font)
     setFontSize(r.stage, font); setFontSize(r.dist, font)
     setFontSize(r.castName, font); setFontSize(r.castMark, font)
+    setFontSize(r.castPlusText, font); setFontSize(r.castCrossText, font)
   end
   updatePanel()
 end
@@ -633,7 +649,8 @@ end
 -- * What: name, start and end go unmodified into setters documented as
 --   SecretArguments = "AllowedWhenTainted" (FontString:SetText, StatusBar:SetMinMaxValues,
 --   StatusBar:SetValue). Addon code never compares, computes or tests them.
--- * notInterruptible: only a readable true/false gives "x"/"+"; secret or missing stays "?".
+-- * notInterruptible: readable true/false gives "x"/"+", missing "?". A secret flag goes to
+--   Frame:SetAlphaFromBoolean on both glyphs (1.5.2), the client shows the matching one.
 -- * Fallback: until the first UNIT_SPELLCAST_* event arrives in this session, listed rows
 --   also ask the API each draw (as 1.5.0 did), in case a client does not deliver the events.
 local CAST_EVENTS = {
@@ -670,7 +687,9 @@ end
 watchCasts("target")
 for i = 1, 40 do watchCasts("nameplate" .. i) end
 
--- Returns name, startMs, endMs, status for the unit's current cast or channel.
+-- Returns name, startMs, endMs, status, flag for the unit's current cast or channel.
+-- status "secret": flag is the secret notInterruptible, returned only so that paintCast
+-- can hand it straight to SetAlphaFromBoolean. It is not stored, logged or tested.
 -- Cast and channel APIs put notInterruptible in different return slots.
 local function castFor(unit)
   if not castState[unit] and not castEventsSeen then seedCast(unit) end
@@ -687,6 +706,7 @@ local function castFor(unit)
   if not present(name) then castState[unit] = nil; return end
   local s, e = num(startMs), num(endMs)
   if s and e and GetTime() * 1000 >= e then return end
+  if secret(blocked) then return name, startMs, endMs, "secret", blocked end
   local status = "unknown"
   if open(blocked) and blocked == false then status = "interruptible"
   elseif yes(blocked) then status = "blocked" end
@@ -697,6 +717,7 @@ local CAST_MARK = {
   interruptible = {"+", 0.38, 0.90, 1},
   blocked = {"×", 1, 0.69, 0.39},
   unknown = {"?", 0.8, 0.8, 0.8},
+  secret = {"", 0.8, 0.8, 0.8}, -- glyph comes from castPlus/castCross, bar stays neutral
 }
 
 -- Progress bar: min/max are the cast's start and end, value is now. The bar fills as the
@@ -708,9 +729,21 @@ local function castTimes(startMs, endMs)
 end
 
 local function paintCast(r, unit)
-  local name, startMs, endMs, status
-  if unit then name, startMs, endMs, status = castFor(unit) end
+  local name, startMs, endMs, status, flag
+  if unit then name, startMs, endMs, status, flag = castFor(unit) end
   r.casting = secret(name) or name ~= nil
+  if status == "secret" then
+    -- Blizzard: "Tainted callers must apply showRoleIcon with SetAlphaFromBoolean"
+    -- (UnitFrameUtil.lua); SetAlphaFromBoolean is SecretArguments = "AllowedWhenTainted".
+    -- true = not interruptible -> "×" visible; false -> "+" visible.
+    -- pcall: an API error must not stop the whole list. Then neither glyph shows.
+    local ok = pcall(r.castPlus.SetAlphaFromBoolean, r.castPlus, flag, 0, 1)
+      and pcall(r.castCross.SetAlphaFromBoolean, r.castCross, flag, 1, 0)
+    if ok then r.castPlus:Show(); r.castCross:Show()
+    else r.castPlus:Hide(); r.castCross:Hide(); trace("SetAlphaFromBoolean failed") end
+  else
+    r.castPlus:Hide(); r.castCross:Hide()
+  end
   if not r.casting then
     r.cast:Hide()
     r.stage:Show()
