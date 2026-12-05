@@ -274,34 +274,39 @@ end
 -- lastZoneSelection {category, area} or else the player's zone (QuestsByZoneTab.lua
 -- _CreateContinentDropdown/_CreateZoneDropdown). Preselect `area` when the Journey lists it,
 -- otherwise clear the old choice so the tab falls back to where the player stands.
-local function presetZone(qj, area)
+-- questID: the third slot "<category>\001<questID>" makes the zone tab select that quest and
+-- show Questie's quest details (QuestsByZone.lua RestoreSavedQuestSelection: it looks the quest
+-- up in every category of the zone, so the category letter only has to be one Questie uses).
+local function presetZone(qj, area, questID)
   local sel = type(qj.private) == "table" and qj.private.lastZoneSelection
   if type(sel) ~= "table" then return "nosel" end
+  local pick = questID and ("a\001" .. questID) or nil
   for cat, zones in pairs(qj.zones or {}) do
     if type(zones) == "table" and area and zones[area] then
-      sel[1], sel[2], sel[3] = cat, area, nil
-      return "cat" .. tostring(cat)
+      sel[1], sel[2], sel[3] = cat, area, pick
+      return "cat" .. tostring(cat) .. (pick and " quest" or "")
     end
   end
   sel[1], sel[2], sel[3] = nil, nil, nil
   return "player"
 end
 
--- Open Questie's Journey on the quests of a zone (Questie has no public call for a single
--- quest). Returns ok, code, detail. Codes: "opensource" / "zonetab" (opened), "noquestie"
+-- Open Questie's Journey on the quests of a zone, with questID selected where Questie allows it.
+-- Returns ok, code, detail. Codes: "opensource" / "zonetab" (opened), "noquestie"
 -- (Questie not loaded), "loading" (Questie not started yet), "nojourney" (no known way in
 -- this Questie version), "error" (Questie raised one; detail = message).
 -- Two Journey generations (checked 05.12.2026 against github.com/Questie/Questie):
 --  * release 12.18.0: tabbed window; Questie's own menu entry "Quests by Zone" does
 --    QuestieJourney.tabGroup:SelectTab("zone") and ToggleJourneyWindow() if not shown
 --    (Modules/QuestieMenu/QuestieMenu.lua). There is no OpenSource.
---  * master after 12.18.0 (not released yet): QuestieJourney.OpenSource("zone:<areaID>").
-function Q.OpenInQuestie(area)
+--  * master after 12.18.0 (not released yet): QuestieJourney.OpenSource("zone:<areaID>"),
+--    only zones and factions, no single quest (Modules/Journey/Data/JourneyPlaces.lua).
+function Q.OpenInQuestie(area, questID)
   local s, qj = Q.QuestieState()
   local function done(ok, code, detail)
     if ns.Trace then
-      ns.Trace(("questie open area=%s -> %s %s | version=%s loader=%s addon=%s started=%s openSource=%s tabGroup=%s toggle=%s zones=%s")
-        :format(tostring(area), code, tostring(detail or ""), tostring(s.version), tostring(s.loader), tostring(s.addon),
+      ns.Trace(("questie open area=%s quest=%s -> %s %s | version=%s loader=%s addon=%s started=%s openSource=%s tabGroup=%s toggle=%s zones=%s")
+        :format(tostring(area), tostring(questID), code, tostring(detail or ""), tostring(s.version), tostring(s.loader), tostring(s.addon),
           tostring(s.started), tostring(s.openSource), tostring(s.tabGroup), tostring(s.toggle), tostring(s.zones)), true)
     end
     return ok, code, detail
@@ -315,7 +320,7 @@ function Q.OpenInQuestie(area)
   end
   if s.tabGroup and s.toggle then
     local ok, res = pcall(function()
-      local preset = presetZone(qj, area)
+      local preset = presetZone(qj, area, questID)
       qj.tabGroup:SelectTab("zone")
       if not (type(qj.IsShown) == "function" and qj:IsShown()) then qj:ToggleJourneyWindow() end
       return preset
@@ -338,22 +343,29 @@ local function questieDBs()
   return rawget(_G, "NpcDB"), rawget(_G, "ObjectDB"), rawget(_G, "ItemDB")
 end
 
--- Name and main zone (Questie area ID) of an NPC or object.
+-- Name, main zone (Questie area ID) and first spawn there (x, y in 0-100 of that zone's map,
+-- QuestieDB spawns = {[areaID] = {{x, y}, ...}}) of an NPC or object.
 local function place(db, id)
   if not db or not id then return nil end
   local name = db.name and safe(db.name, id)
   local area = db.zoneID and safe(db.zoneID, id)
+  local spawns = db.spawns and safe(db.spawns, id)
   if type(area) ~= "number" or area <= 0 then
     area = nil
-    local spawns = db.spawns and safe(db.spawns, id)
     if type(spawns) == "table" then
       for a in pairs(spawns) do if type(a) == "number" and a > 0 and (not area or a < area) then area = a end end
     end
   end
-  return (open(name) and name ~= "") and name or nil, area
+  local x, y
+  local at = area and type(spawns) == "table" and spawns[area]
+  local first = type(at) == "table" and at[1]
+  if type(first) == "table" and type(first[1]) == "number" and type(first[2]) == "number" and first[1] >= 0 then
+    x, y = first[1], first[2]
+  end
+  return (open(name) and name ~= "") and name or nil, area, x, y
 end
 
--- QuestieDB's starter/finisher: {npc=, zone=, area=, names={...}} or nil.
+-- QuestieDB's starter/finisher: {npc=, zone=, area=, x=, y=, names={...}} or nil.
 local function personDB(field, id)
   local npcDB, objDB = questieDBs()
   if not npcDB then return nil end
@@ -362,10 +374,10 @@ local function personDB(field, id)
   local first, names = nil, {}
   for g, db in ipairs({npcDB, objDB}) do
     for _, eid in ipairs(type(t[g]) == "table" and t[g] or {}) do
-      local name, area = place(db, eid)
+      local name, area, x, y = place(db, eid)
       if name then
         names[#names + 1] = name
-        if not first or (not first.area and area) then first = {npc = name, area = area} end
+        if not first or (not first.area and area) then first = {npc = name, area = area, x = x, y = y} end
       end
     end
   end
@@ -381,6 +393,43 @@ local function cachedPerson(field, id)
 end
 function Q.FinisherDB(id) return cachedPerson("finishedBy", id) end
 function Q.StarterDB(id) return cachedPerson("startedBy", id) end
+
+-- uiMapID of a Questie area ID: Questie's ZoneDB, else the player's map if that is the area.
+local function uiMapOfArea(area)
+  local zdb = questieModule("ZoneDB")
+  if zdb and type(zdb.GetUiMapIdByAreaId) == "function" then
+    local ok, id = pcall(zdb.GetUiMapIdByAreaId, zdb, area)
+    if ok and type(id) == "number" and id > 0 then return id end
+  end
+  local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  if open(map) and map and area and Q.CurrentArea() == area then return map end
+  return nil
+end
+
+-- World map on a zone, with a map pin (user waypoint) at x, y (0-100) if the client allows it
+-- there. Through the client only, like Questie on Forever (QuestieCompat.OpenWorldMap: calling
+-- WorldMapFrame:SetMapID from addon code would taint the map for the session); not in combat.
+-- Forever API (wowaddons.gg/forever-api/C_Map): OpenWorldMap([uiMapID]),
+-- CanSetUserWaypointOnMap(uiMapID), SetUserWaypoint(point) -> wasSet.
+-- Returns ok, code ("map" / "map+pin" / "combat" / "nomap" / "noapi"), uiMapID.
+function Q.ShowOnMap(area, x, y)
+  if InCombatLockdown and InCombatLockdown() then return false, "combat" end
+  if not (C_Map and C_Map.OpenWorldMap) then return false, "noapi" end
+  local ui = uiMapOfArea(area)
+  if not ui then return false, "nomap" end
+  local pin = false
+  if x and y and C_Map.SetUserWaypoint and C_Map.CanSetUserWaypointOnMap
+    and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+    local ok, res = pcall(function()
+      if not C_Map.CanSetUserWaypointOnMap(ui) then return false end
+      return C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(ui, x / 100, y / 100))
+    end)
+    pin = ok and open(res) and res == true
+  end
+  local ok = pcall(C_Map.OpenWorldMap, ui)
+  if not ok then return false, "noapi", ui end
+  return true, pin and "map+pin" or "map", ui
+end
 
 -- Questie area IDs of a quest's objectives (creatures, objects, item sources, trigger).
 local areaCache = {}

@@ -508,7 +508,8 @@ test("zone catch-up: friend's log, my state, my log skips filters", function()
   -- 1 not accepted (A did it), 2 in my log (B has it in his log), 3 finished (A did it),
   -- 4 in my log although above my level (I have it already), 5 turned in by me: not listed;
   -- duplicate candidates count once
-  assert(eqList(got, {"1:new:1", "2:log:1:B-log", "3:ready:1", "4:log:1:B-log"}), table.concat(got, ","))
+  -- 2 and 4: B only in his log, I am in mine: B is not further (owner 05.12.), not listed
+  assert(eqList(got, {"1:new:1", "3:ready:1"}), table.concat(got, ","))
   local all = C.ZoneCatchUp(me, others, {1, 2, 3, 4}, facts, {mode = "all"})
   assert(#all == 0)
   others[2].quests[1] = true
@@ -517,6 +518,72 @@ test("zone catch-up: friend's log, my state, my log skips filters", function()
   -- without "log"/"ready" (old callers) everything is "new"
   local old = C.ZoneCatchUp({quests = set({}), lvl = 10}, {{char = "A", quests = set({1})}}, {1}, facts)
   assert(old[1].state == "new")
+end)
+
+-- Owner 05.12.: a quest shows only if at least one friend is further than I am.
+-- Stages: not accepted < in the log < finished < turned in. All 4x4 pairs (me x one friend).
+local STAGES = {"new", "log", "ready", "done"}
+local function meAt(stage, id)
+  return {quests = stage == "done" and set({id}) or set({}), log = stage == "log" and set({id}) or set({}),
+    ready = stage == "ready" and set({id}) or set({}), lvl = 10}
+end
+-- A friend's "finished" is not in the protocol: only turned in (q) and log go over the wire, so a
+-- finished friend arrives as "in the log".
+local function friendAt(stage, id, char)
+  return {char = char or "F", quests = stage == "done" and set({id}) or set({}),
+    log = (stage == "log" or stage == "ready") and set({id}) or set({})}
+end
+local stageFacts = function(id) return {id = id, lvl = 5, req = 1} end
+-- PROTOKOLL-LUECKE (known gap, owner/Bibi 05.12.): "friend finished, me in the log" should show,
+-- but the protocol has no "finished" for friends yet. When the optional protocol field comes,
+-- set FRIEND_READY_KNOWN = true and the cell must flip to shown.
+local FRIEND_READY_KNOWN = false
+test("stages 4x4: shown only if the friend is further", function()
+  local bad = {}
+  for mi, ms in ipairs(STAGES) do
+    for fi, fs in ipairs(STAGES) do
+      local want = fi > mi
+      if ms == "log" and fs == "ready" and not FRIEND_READY_KNOWN then want = false end   -- PROTOKOLL-LUECKE
+      local list = C.ZoneCatchUp(meAt(ms, 1), {friendAt(fs, 1)}, {1}, stageFacts)
+      local got = #list == 1
+      if got ~= want then bad[#bad + 1] = ("me=%s friend=%s want=%s got=%s"):format(ms, fs, tostring(want), tostring(got)) end
+      if got then
+        assert(list[1].state == ({new = "new", log = "log", ready = "ready"})[ms])
+        assert(#list[1].holders == 1)
+      end
+    end
+  end
+  assert(#bad == 0, table.concat(bad, "; "))
+end)
+
+test("stages: PROTOKOLL-LUECKE friend finished, me in the log is not shown yet", function()
+  local list = C.ZoneCatchUp(meAt("log", 1), {friendAt("ready", 1)}, {1}, stageFacts)
+  assert(#list == 0, "the protocol now carries 'finished'? then flip FRIEND_READY_KNOWN")
+end)
+
+-- Guard for the owner's photos (05.12.): "... and that note you found" finished by me, both
+-- friends only have it in the log; the Deadmines quests are in my log and in both friends' logs.
+test("guard: me finished, friends only in the log -> not shown", function()
+  local friends = {friendAt("log", 1, "Pater Amadeus"), friendAt("log", 1, "Tanja Tankstelle")}
+  assert(#C.ZoneCatchUp(meAt("ready", 1), friends, {1}, stageFacts) == 0)
+  assert(#C.ZoneCatchUp(meAt("ready", 1), friends, {1}, stageFacts, {mode = "all"}) == 0)
+  assert(#C.ZoneCatchUp(meAt("log", 1), friends, {1}, stageFacts) == 0)
+end)
+
+test("stages: 'all others' = every friend with a known state is further", function()
+  local A, B = friendAt("done", 1, "A"), friendAt("log", 1, "B")
+  local list = C.ZoneCatchUp(meAt("new", 1), {A, B}, {1}, stageFacts)
+  local all, some = C.Sections(list, 2)
+  assert(#all == 1 and #some == 0)
+  -- I am in the log: B (log) is not further, only A counts -> "some"; B still has it (dot)
+  list = C.ZoneCatchUp(meAt("log", 1), {A, B}, {1}, stageFacts)
+  all, some = C.Sections(list, 2)
+  assert(#all == 0 and #some == 1 and #some[1].holders == 1 and some[1].holders[1] == "A")
+  assert(some[1].has.A == "done" and some[1].has.B == "log")
+  -- mode "all" needs every friend further
+  assert(#C.ZoneCatchUp(meAt("log", 1), {A, B}, {1}, stageFacts, {mode = "all"}) == 0)
+  -- a friend at my stage or behind me never counts
+  assert(#C.ZoneCatchUp(meAt("ready", 1), {friendAt("new", 1), friendAt("log", 1, "G")}, {1}, stageFacts) == 0)
 end)
 
 -- Owner 05.12.: sections instead of words; friends without a state never count.

@@ -1,6 +1,6 @@
 # Questbond – Design
 
-Stand 05.12.2026, Version 0.9.1 (Abschnitte und Punkte statt Wörtern, Abschnitt 18); 0.9.0 (alle drei eigenen Stände, Log der Freunde, Abschnitt 17); 0.8.1 (Liste „Nachzügler“, Markierung „Nur du“ / „2 voraus“, Abschnitt 16); 0.8.0 (mindestens einer als Standard, Zonen-Startseite, Minimap-Knopf, Sprache, Abschnitt 16); 0.7.1 (Tracker wieder schlicht, Abschnitt 15); 0.7.0 Abgabeort (Abschnitt 13); 0.5.0 Zonen-Tracker (Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
+Stand 05.12.2026, Version 0.9.2 (nur wer weiter ist zählt, Startort, „In Questie öffnen“ repariert, /qb debug, Abschnitt 20); 0.9.1 (Abschnitte und Punkte statt Wörtern, Abschnitt 18); 0.9.0 (alle drei eigenen Stände, Log der Freunde, Abschnitt 17); 0.8.1 (Liste „Nachzügler“, Markierung „Nur du“ / „2 voraus“, Abschnitt 16); 0.8.0 (mindestens einer als Standard, Zonen-Startseite, Minimap-Knopf, Sprache, Abschnitt 16); 0.7.1 (Tracker wieder schlicht, Abschnitt 15); 0.7.0 Abgabeort (Abschnitt 13); 0.5.0 Zonen-Tracker (Abschnitt 8); 0.4.0: umbenannt von GruppenStand in **Hearthbound** (App: **Hearthbound Companion**), siehe Abschnitt 7. Vorher: 0.2.0 Begleit-App (Phase C), App 0.3.0 Infobereich, Addon 0.3.0 / App 0.3.1 Forever-Namen. Ziel: Freunde, die nicht immer gleichzeitig spielen,
 sehen, wer welche Quest schon hat, wo der andere steht, was man aufholen muss und was man
 gemeinsam nachholen kann. Optional mit Questie.
 
@@ -426,7 +426,7 @@ anderen aus der Gruppe schon haben, aber man selber nicht“. Datei `Tracker.lua
 - **Bedienung:** Ziehen an Kopf oder Zeilen (Position in `HearthboundDB.tracker.pos`), Linksklick
   auf den Kopf klappt ein/aus, Rechtsklick öffnet das Menü (`MenuUtil.CreateContextMenu`): sperren,
   einklappen, „alle haben sie“ / „mindestens einer“, ausblenden wenn leer, ausblenden. Klick auf
-  eine Quest öffnet Questies Journey auf der Zone (`Q.OpenInQuestie`, Wege und Belege in
+  eine Quest öffnet Questies Journey auf ihrer Zone mit der Quest ausgewählt (`Q.OpenInQuestie`, Wege und Belege in
   Abschnitt 20). `/hb tracker [on|off|lock|unlock|all|any|empty|reset]`.
 - **Leer:** „Nichts aufzuholen hier“, oder ausgeblendet (Option). Ohne Questie: „Braucht Questie
   für Zonen“; während der Zonenindex in Scheiben gebaut wird: „Lade Questdaten …“.
@@ -751,9 +751,9 @@ App-Weg (Freunde, die offline sind).
   ohne Questie-Daten, mit Kategorie statt Zone oder mit Questgeber in einer anderen Zone fehlten;
   ohne Questie gab es gar nichts, und ein Ort ohne eigene Questie-Quests ergab „Zone unbekannt“.
   Questie-Filter (Stufe, Vorquest, Startpunkt) konnten eine Quest aus meinem Log ausblenden.
-- **Auswahl** (`Core.ZoneCatchUp`): Freund hat die Quest = abgegeben oder im Log (`inLog` merkt
-  Letzteres); mein Stand `state` = `new` / `log` / `ready` aus dem Questlog (`Q.LogDetails`,
-  `complete`). Quests in meinem Log überspringen Doable/Obtainable. „alle“ zählt Log und abgegeben.
+- **Auswahl** (`Core.ZoneCatchUp`): nur Freunde, die in der Quest weiter sind als ich (Stufen, Abschnitt 21; `inLog` merkt
+  „im Log“); mein Stand `state` = `new` / `log` / `ready` aus dem Questlog (`Q.LogDetails`,
+  `complete`). Quests in meinem Log überspringen Doable/Obtainable. „alle“: alle sind weiter.
   Offline-Freunde: ihr gespeicherter Stand (`db.chars`, auch aus der App) wie bisher.
 - **Kandidaten der Zone** (`Tracker.zoneList`): Questies Zone; nicht angenommene Quests der
   Freunde, deren Questgeber (`Q.StarterDB`) hier steht (gecacht je Zone, Freundes-Hash, eigener
@@ -768,7 +768,7 @@ App-Weg (Freunde, die offline sind).
   Tooltip beim Überfahren (Link `qbquest:<id>`, `OnHyperlinkEnter` des Scroll-Inhalts, derselbe
   Tooltip wie im Tracker), Einleitung und Legende der Tooltip des „i“ neben der Überschrift.
   Tooltip: Stand in Worten („nicht angenommen“, „im Log“, „fertig – abgeben“ bzw. „Fertig, hier
-  abgeben“), „n von m Freunden haben sie:“, je Freund Zeit oder „im Questlog“.
+  abgeben“), „n von m Freunden sind weiter:“, je Freund Zeit oder „im Questlog“.
 - Tests: `test_core.lua` +1, `test_sim.lua` +27 (alle drei Fälle in Tracker, Tooltip und Fenster,
   Freund offline nur im Log, Questgeber hier, ohne Questie-Daten, Questie-Filter, Modus alle,
   live annehmen/fertig/abgeben, deDE, ohne Questie; Stormwind zeigt jetzt die dort abzugebende
@@ -786,7 +786,7 @@ sondern den Owner fragen.
   das schon gemacht“, unten „mindestens ein anderer“, kleine Punkte, wie viele es schon gemacht
   haben, wer, sieht man beim Überfahren.
 - **Abschnitte** (`Core.Sections`, rein, getestet): „Alle anderen“ = jeder Freund mit **bekanntem**
-  Stand hat sie (Log oder abgegeben), sonst „Einige“. Freunde ohne Stand (kein Addon, nie
+  Stand ist weiter als ich (Abschnitt 21), sonst „Einige“. Freunde ohne Stand (kein Addon, nie
   abgeglichen, kein Snapshot) zählen nie mit, auch nicht als „hat sie nicht“ (Gegenprüfung durch
   das Orakel: ein leerer Punkt für „unbekannt“ wäre eine falsche Aussage). Reihenfolge innerhalb:
   abgeben (`ready`), in Arbeit (`log`), aufnehmen (`new`), dann Stufe, dann ID. Überschriften kurz
@@ -926,7 +926,7 @@ parallel, Zeitfenster, übergroß, chunked über der Grenze, Inhalt fremder Grup
 Ratenlimit auch parallel, gleiche Nummer bei gleicher `rid`, Sperren, Code-Wechsel, Lese-Token), `Companion/test_feedback_e2e.sh` (echter Launcher gegen den
 Worker-Code mit Wegwerf-Code: Anhänge, lesbarer Mitschnitt, Bild, kein Code, fremde Gruppe).
 
-## 20. „In Questie öffnen“ repariert, /qb debug (Addon 0.9.2, im Client ungeprüft)
+## 20. „In Questie öffnen“ repariert, Startort, /qb debug (Addon 0.9.2, im Client ungeprüft)
 - **Befund** (Owner aus dem Spiel, 05.12.: Klick tut nichts). Geprüft gegen Questie auf GitHub,
   Release `bundle/v12.18.0+v1.1.10` (Commit `6c70af1`, 02.12.2026, die aktuelle Forever-Version,
   `Questie_Forever.toc` Zeile 1 `Interface: 16001`, Zeile 25 `Version: 12.18.0`) und `master`
@@ -946,25 +946,63 @@ Worker-Code mit Wegwerf-Code: Anhänge, lesbarer Mitschnitt, Bild, kein Code, fr
     `QuestieDB, Questie` (`## OptionalDeps`), aufgerufen wird ohnehin erst beim Klick.
   - Kein Taint- oder Secure-Thema: die Journey ist ein AceGUI-Fenster ohne geschützte Aufrufe;
     Questie öffnet sie selbst aus einem `MenuUtil`-Eintrag (`Modules/QuestieMenu/QuestieMenu.lua:537–543`).
-- **Umsetzung** (`Q.OpenInQuestie`, `Q.QuestieState`, `T.OpenZoneInQuestie`, `UI.LinkClick`):
+- **Umsetzung** (`Q.OpenInQuestie(area, questID)`, `Q.QuestieState`, `T.OpenQuest`, `UI.LinkClick`;
+  Tracker-Zeile und Fenster-Startseite nutzen denselben Weg). Zone ist die Questie-Zone der
+  Quest (`zoneOrSort` > 0), sonst die aktuelle.
   1. hat Questie `QuestieJourney.OpenSource` (künftiges Release), dann `OpenSource("zone:<id>")`;
-  2. sonst wie Questies eigener Menüeintrag „Quests by Zone“: Zone vorwählen, dann
+     dort gibt es nur Zonen und Fraktionen, keine einzelne Quest (`Modules/Journey/Data/JourneyPlaces.lua`).
+  2. sonst wie Questies eigener Menüeintrag „Quests by Zone“: Zone und Quest vorwählen, dann
      `QuestieJourney.tabGroup:SelectTab("zone")` und `ToggleJourneyWindow()`, falls nicht offen.
-     Vorwahl über die private Auswahl `QuestieJourney.private.lastZoneSelection = {Kategorie, Area}`
-     (`QuestsByZoneTab.lua:118–131`), Kategorie aus `QuestieJourney.zones`. Kennt die Journey die
-     Zone nicht, wird die alte Auswahl gelöscht, dann zeigt der Reiter die Zone des Spielers
-     (`QuestsByZoneTab.lua:98–129`, `QuestiePlayer:GetCurrentZoneId`).
-  3. sonst eine Chatzeile statt Stille: Questie nicht geladen, lädt noch, Version ohne passenden
+     Vorwahl über die private Auswahl `QuestieJourney.private.lastZoneSelection =
+     {Kategorie, Area, "a\001<questID>"}` (`QuestsByZoneTab.lua:118–131`, Kategorie aus
+     `QuestieJourney.zones`). Der dritte Eintrag lässt den Reiter die Quest auswählen und Questies
+     Questdetails zeigen (`QuestsByZone.lua:33–97`, aufgerufen in Zeile 115; die Quest wird in
+     allen Kategorien der Zone gesucht). Kennt die Journey die Zone nicht, wird die alte Auswahl
+     gelöscht, dann zeigt der Reiter die Zone des Spielers (`QuestsByZoneTab.lua:98–129`).
+  3. geht beides nicht (kein Questie, lädt noch, kein Weg) und ist die Quest nicht angenommen:
+     Weltkarte auf der Zone des Questgebers, mit Kartenpunkt an seinem Standort (`Q.ShowOnMap`).
+     Nur über den Client wie Questie auf Forever: `C_Map.OpenWorldMap(uiMapID)`, nie
+     `WorldMapFrame:SetMapID` (Questie `Modules/QuestieCompat.lua:301–320`: das würde die Karte
+     für die Sitzung tainten); Kartenpunkt mit `C_Map.CanSetUserWaypointOnMap` und
+     `C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(uiMapID, x/100, y/100))`, alle drei
+     in der Forever-API vorhanden ([C_Map](https://wowaddons.gg/forever-api/C_Map)). uiMapID aus
+     Questies `ZoneDB:GetUiMapIdByAreaId` (`Database/Zones/zoneDB.lua:142`), sonst die Karte des
+     Spielers, wenn er in der Zone steht. Nicht im Kampf. Für angenommene Quests nicht: Questie
+     selbst öffnet dafür auf Forever das Questlog über den Client (`Modules/Tracker/TrackerUtils.lua:86–96`).
+  4. sonst eine Chatzeile statt Stille: Questie nicht geladen, lädt noch, Version ohne passenden
      Weg (mit Versionsnummer), Fehler von Questie (Text), im Kampf.
-  Fenster und Tracker nutzen denselben Weg.
+- **Startort im Tooltip** (nicht angenommene Quests): „Start: <NPC> in <Zone> (x, y)“ aus
+  QuestieDB (`startedBy` → `NpcDB`/`ObjectDB`, erster Fundort in der Hauptzone aus `spawns`,
+  Koordinaten 0–100 wie in Questie, `T.StartText`). Angenommene Quests behalten „Abgabe: …“.
 - **/qb debug [an|aus]** schreibt in `QuestbondDB.debugLog` (Ringpuffer 200, Einträge
   „<GetTime> <Text>“): beim Einschalten Addon-, Client- und Questie-Version sowie die gefundenen
-  Teile (`loader`, `addon`, `started`, `openSource`, `tabGroup`, QuestieDB). Jeder Klick auf
-  „In Questie öffnen“ wird auch ohne Debug festgehalten: Zone, Ergebnis-Code, gefundene Teile.
+  Teile (`loader`, `addon`, `started`, `openSource`, `tabGroup`, QuestieDB). Jeder Klick auf eine
+  Quest wird auch ohne Debug festgehalten: Zone, Quest, Ergebnis-Code, gefundene Teile, beim
+  Kartenweg Startort, Koordinaten, uiMapID und ob der Kartenpunkt gesetzt wurde.
   Auf die Platte kommt das bei /reload oder Ausloggen; „Feedback senden“ im Launcher nimmt
   `QuestbondDB` ganz mit.
-- **Tests:** `test_sim.lua` +16 (Release-Weg mit Vorwahl, schon offen, unbekannte Zone,
-  `master`-Weg, nicht geladen, lädt noch, kein Weg, Fehler, Kampf, Klick im Fenster,
-  /qb debug an/aus mit Kopfzeile, Ringpuffer).
+- **Tests:** `test_sim.lua` +23 (Release-Weg mit Vorwahl von Zone und Quest, schon offen,
+  unbekannte Zone, `master`-Weg, nicht geladen, lädt noch, kein Weg, Fehler, Kampf, Klick im
+  Fenster, Start-Tooltip mit Koordinaten, Kartenweg mit und ohne Kartenpunkt, angenommene Quest
+  ohne Karte, Kampf, /qb debug an/aus mit Kopfzeile, Ringpuffer).
 - **Im Spiel prüfen:** Owner: `/qb debug`, auf eine Quest im Tracker und im Fenster klicken,
   `/qb debug aus`, `/reload`, dann im Launcher „Feedback senden“.
+
+## 21. Nur wer weiter ist, zählt (Addon 0.9.2, Owner 05.12.)
+- **Befund** (Fotos des Owners): „… and that note you found“ stand im Tracker, obwohl er sie fertig
+  hatte und beide Freunde sie nur im Log; ebenso die Deadmines-Quests, die alle im Log hatten.
+  Grund: „hat sie“ hieß „im Log oder abgegeben“, unabhängig vom eigenen Stand.
+- **Regel** (`Core.STAGE`, `Core.MyStage`, `Core.FriendStage`, `Core.ZoneCatchUp`): Stufen
+  nicht angenommen 0 < im Log 1 < fertig 2 < abgegeben 3. Eine Quest erscheint nur, wenn
+  mindestens ein Freund in ihr weiter ist als ich. Wer gleich weit oder hinter mir ist, zählt
+  nicht. `holders` sind nur die Freunde, die weiter sind; `has` hält für Punkte und Tooltip jeden
+  Freund, der sie hat. „Alle anderen“ (`Core.Sections`, Modus „alle“) heißt: alle mit bekanntem
+  Stand sind weiter. Ein unbekannter Stand ist kein leerer Punkt und zählt nie. Tooltip:
+  „n von m Freunden sind weiter:“, darunter jeder Freund mit seinem Stand.
+- **Bekannte Lücke:** Das Protokoll überträgt von Freunden nur „abgegeben“ (`q`) und „im Log“
+  (`log`), nicht „fertig“. Ein fertiger Freund zählt wie „im Log“. Darum erscheint „Freund fertig,
+  ich im Log“ noch nicht. Ein optionales Protokollfeld „fertig“, das ältere Clients ignorieren,
+  kommt als eigenes Item; dann `FRIEND_READY_KNOWN` in `tests/test_core.lua` auf `true` setzen.
+- **Tests:** `test_core.lua` +4: alle 16 Stufenpaare (ich × Freund), die Lücke als markierter
+  Test (`PROTOKOLL-LUECKE`), der Wächter für die Fotos (ich fertig, Freunde nur im Log; ich im
+  Log, Freunde im Log: nicht angezeigt), „Alle anderen“ nur, wenn alle weiter sind.

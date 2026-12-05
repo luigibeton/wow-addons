@@ -1,3 +1,14 @@
+# Questbond 0.9.2 (im Client ungeprüft)
+
+- Nachzügler zeigt nur noch Quests, bei denen mindestens ein Freund weiter ist als du (nicht angenommen < im Log < fertig < abgegeben). Hast du eine Quest fertig und die Freunde haben sie nur im Log, steht sie nicht mehr da. „Alle anderen“ heißt: alle mit bekanntem Stand sind weiter. Noch eine Lücke: ist ein Freund fertig, aber hat nicht abgegeben, während du sie im Log hast, erscheint sie noch nicht, weil „fertig“ von Freunden noch nicht übertragen wird.
+- Klick auf eine Quest (Tracker und Fenster) öffnet Questies Journey auf ihrer Zone mit der Quest ausgewählt. Das ging seit 0.5.0 nicht: Questie 12.18.0 hat den aufgerufenen Weg nicht. Fehlt Questie oder lädt es noch, steht eine klare Zeile im Chat. Geht es nicht über Questie, öffnet sich bei nicht angenommenen Quests die Weltkarte auf der Zone des Questgebers mit Kartenpunkt.
+- Tooltip nicht angenommener Quests: „Start: <NPC> in <Zone> (x, y)“.
+- `/qb debug [an|aus]` schreibt ein Protokoll in die SavedVariables (`QuestbondDB.debugLog`) mit Addon-, Client- und Questie-Version; jeder Klick auf eine Quest wird immer festgehalten. Nach `/reload` nimmt „Feedback senden“ im Launcher es mit.
+- Nachzügler now lists only quests where at least one friend is further than you (not accepted < in the log < finished < turned in). A quest you finished that friends only have in their log is gone. "All others" means every friend with a known state is further. Known gap: a friend who finished but did not turn in while you have it in the log does not show yet, because friends' "finished" is not synced yet.
+- Clicking a quest (tracker and window) opens Questie's Journey on its zone with the quest selected. This did nothing since 0.5.0: Questie 12.18.0 lacks the call used. Without Questie, or while it loads, a clear chat line says so. If Questie cannot show it, a quest not accepted yet opens the world map on the quest giver's zone with a map pin.
+- Tooltip of quests not accepted yet: "Start: <NPC> in <zone> (x, y)".
+- `/qb debug [on|off]` writes a log into the SavedVariables (`QuestbondDB.debugLog`) with addon, client and Questie version; every click on a quest is always recorded. After `/reload`, "Send feedback" in the launcher takes it along.
+
 # Questbond 0.9.1
 
 - Keine Wörter mehr hinter den Quests („Nur du“, „1 voraus“ sind weg). Tracker und Fenster haben zwei Abschnitte: oben „Alle anderen“ (jeder Freund mit bekanntem Stand hat sie), darunter „Einige“. Innerhalb: erst abgeben, dann in Arbeit, dann aufnehmen, danach nach Stufe.

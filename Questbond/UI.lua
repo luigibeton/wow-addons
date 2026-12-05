@@ -163,11 +163,14 @@ function UI.LinkEnter(owner, link)
   end
 end
 
--- Click on a quest of the start page: Questie's Journey on this zone, as in the tracker.
+-- Click on a quest of the start page: the same as in the tracker (Tracker.OpenQuest).
 function UI.LinkClick(link)
   local id = tonumber(tostring(link or ""):match("^qbquest:(%d+)"))
   if not id or not overview then return false end
-  return ns.Tracker.OpenZoneInQuestie(overview.area)
+  for _, e in ipairs(overview.list or {}) do
+    if e.id == id then return ns.Tracker.OpenQuest(e, overview.area) end
+  end
+  return false
 end
 
 -- Legend of the start page ("?" next to the header).

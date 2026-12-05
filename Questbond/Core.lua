@@ -459,18 +459,36 @@ function Core.Together(a, b, candidates, info, slack)
   return list
 end
 
--- Tracker: quests of one zone that at least one other has (in the log or turned in) and I have
--- not turned in (item 124, 05.12.: before only quests the others had turned in).
+-- Stages of one quest (owner 05.12., "aufholen"): not accepted 0 < in the log 1 < finished 2 <
+-- turned in 3. Friends' "finished" is not in the protocol (only turned in q and log), so a
+-- friend in the log counts as 1: "friend finished, me in the log" is not shown yet (known gap).
+Core.STAGE = {new = 0, log = 1, ready = 2, done = 3}
+function Core.MyStage(me, id)
+  if me.quests[id] then return 3 end
+  if me.ready and me.ready[id] then return 2 end
+  if me.log and me.log[id] then return 1 end
+  return 0
+end
+function Core.FriendStage(o, id)
+  if o.quests[id] then return 3 end
+  if o.log and o.log[id] then return 1 end
+  return 0
+end
+
+-- Tracker: quests of one zone where at least one friend is further than I am (Core.STAGE);
+-- a friend at my stage or behind me does not count (owner 05.12.).
 -- me = {quests=set (turned in), log=set (in my quest log), ready=set (finished, not turned in),
 -- lvl=, race=, class=}; others = list of {char=, quests=set, log=set} (only characters whose
 -- state is known, also offline ones from the saved snapshot); candidates = quest ids of the zone
 -- (duplicates allowed).
--- opts.mode "any" (default since 0.8.0): at least one has it; "all": every other has it.
+-- opts.mode "any" (default since 0.8.0): at least one is further; "all": every other is.
 -- With quest facts (Questie) only quests I can do now are kept: level (opts.slack levels of
 -- tolerance), race/faction, class, prerequisites, no either-or alternative done.
 -- opts.keep(id) can drop more (e.g. not obtainable). A quest in my log skips both filters: I
--- already have it. Returns list of {id=, holders={char,...}, inLog={[char]=true} (holders who
--- only have it in the log), state="new"|"log"|"ready", lvl=} sorted by quest level, then id,
+-- already have it. Returns list of {id=, holders={char,...} (friends further than me),
+-- inLog={[char]=true} (holders who only have it in the log), has={[char]="done"|"log"} (every
+-- friend who has it, also those not further, for dots and tooltip), state="new"|"log"|"ready",
+-- lvl=} sorted by quest level, then id,
 -- and the number of quests dropped as not doable.
 function Core.ZoneCatchUp(me, others, candidates, info, opts)
   opts = opts or {}
@@ -481,20 +499,25 @@ function Core.ZoneCatchUp(me, others, candidates, info, opts)
   for _, id in ipairs(candidates) do
     if not me.quests[id] and not seen[id] then
       seen[id] = true
-      local holders, inLog = {}, {}
+      local holders, inLog, has = {}, {}, {}
+      local mine = Core.MyStage(me, id)
       for _, o in ipairs(others) do
-        if o.quests[id] then holders[#holders + 1] = o.char
-        elseif o.log and o.log[id] then holders[#holders + 1] = o.char; inLog[o.char] = true end
+        local st = Core.FriendStage(o, id)
+        if st == 3 then has[o.char] = "done" elseif st == 1 then has[o.char] = "log" end
+        if st > mine then
+          holders[#holders + 1] = o.char
+          if st == 1 then inLog[o.char] = true end
+        end
       end
       if #holders >= need then
         local qi = info(id)
-        local mine = myLog[id] or myReady[id]
-        if not mine and ((qi and not Core.Doable(qi, me, opts.slack or 0)) or (opts.keep and not opts.keep(id))) then
+        local inMyLog = myLog[id] or myReady[id]
+        if not inMyLog and ((qi and not Core.Doable(qi, me, opts.slack or 0)) or (opts.keep and not opts.keep(id))) then
           dropped = dropped + 1
         else
           sort(holders)
-          out[#out + 1] = {id = id, holders = holders, inLog = inLog,
-            state = myReady[id] and "ready" or mine and "log" or "new",
+          out[#out + 1] = {id = id, holders = holders, inLog = inLog, has = has,
+            state = myReady[id] and "ready" or inMyLog and "log" or "new",
             lvl = qi and (qi.lvl and qi.lvl > 0 and qi.lvl or qi.req) or 0}
         end
       end

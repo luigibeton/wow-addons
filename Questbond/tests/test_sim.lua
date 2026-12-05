@@ -476,7 +476,7 @@ for _, fr in ipairs(TQ.frames) do
   if h and e and e.id == 104 then h(fr); break end
 end
 tip = table.concat(tipLines, "\n")
-check("tracker tooltip: 1 of 2, not yet", tip:find("1 of 2 friends have it:", 1, true) and tip:find("Sven Stein|not yet", 1, true) ~= nil)
+check("tracker tooltip: 1 of 2, not yet", tip:find("1 of 2 friends are further along:", 1, true) and tip:find("Sven Stein|not yet", 1, true) ~= nil)
 items[Lq.TR_HIDE][2]()
 check("tracker menu: hide", TQ.ns.db.tracker.shown == false)
 
@@ -604,7 +604,7 @@ check("cases tracker (c): finished, not turned in", e703 and e703.state == "read
 check("cases tracker: starter in this zone, category elsewhere", entryOf(fl.list, 704) and entryOf(fl.list, 704).state == "new")
 check("cases tracker: in my log without Questie data, log header is this zone", entryOf(fl.list, 705)
   and entryOf(fl.list, 705).state == "log")
-check("cases tracker: in my log, Questie filters do not hide it", entryOf(fl.list, 709) and entryOf(fl.list, 709).state == "log")
+check("cases tracker: in my log, friend only in his log: not further, not listed", not entryOf(fl.list, 709))
 check("cases tracker: turned in by me not listed, unknown zone not listed", not entryOf(fl.list, 706) and not entryOf(fl.list, 708))
 -- rows: a state icon in front of every quest, words in the tooltip
 local function rowOf(c, id)
@@ -623,7 +623,7 @@ FA.env.GameTooltip = {SetOwner = function() end, Show = function() end, Hide = f
 local function tipOf(id) ftip = {}; local f = rowOf(FA, id); if f then rawget(f, "_OnEnter")(f) end; return table.concat(ftip, "\n") end
 check("cases tooltip (a)", tipOf(700):find("AvailableQuestIcon:0|t not accepted", 1, true) ~= nil)
 check("cases tooltip (a): friend in his log", tipOf(701):find("Ole Ost|in quest log", 1, true) ~= nil
-  and tipOf(701):find("1 of 2 friends have it", 1, true) ~= nil)
+  and tipOf(701):find("1 of 2 friends are further along", 1, true) ~= nil)
 check("cases tooltip (b)", tipOf(702):find("IncompleteQuestIcon:0|t in your log", 1, true) ~= nil)
 check("cases tooltip (c)", tipOf(703):find("ActiveQuestIcon:0|t done – turn in", 1, true) ~= nil)
 -- start page of the window: the same quests with the state in words
@@ -707,9 +707,11 @@ local function fakeQuestie(c, kind)
     if f == "Version" then return a == "Questie" and kind ~= "none" and "12.18.0" or (a == "Questbond" and "0.9.2" or nil) end end}
   return calls, qj
 end
-local function clickRow(c)   -- any quest row: the click opens the zone, not the quest
+-- click a quest row (id, or the first shown row); returns the clicked entry
+local function clickRow(c, id)
   for _, f in ipairs(c.frames) do
-    if rawget(f, "entry") and rawget(f, "_shown") then rawget(f, "_OnClick")(f, "LeftButton"); return end
+    local e = rawget(f, "entry")
+    if e and rawget(f, "_shown") and (not id or e.id == id) then rawget(f, "_OnClick")(f, "LeftButton"); return e end
   end
   error("no quest row shown")
 end
@@ -723,12 +725,12 @@ FA.ns.db.debugLog = nil
 
 local calls, qj = fakeQuestie(FA, "release")
 local before = #FA.printed
-clickRow(FA)
+local clicked = clickRow(FA)
 check("open in Questie 12.18.0: zone tab of the Journey opened", table.concat(calls, ",") == "SelectTab:zone,Toggle"
   and #FA.printed == before)
 check("open in Questie 12.18.0: this zone preselected", qj.private.lastZoneSelection[1] == 1
-  and qj.private.lastZoneSelection[2] == EL and qj.private.lastZoneSelection[3] == nil)
-check("open in Questie: click recorded without /qb debug", logText(FA):find("questie open area=" .. EL .. " -> zonetab cat1", 1, true)
+  and qj.private.lastZoneSelection[2] == EL and qj.private.lastZoneSelection[3] == "a\001" .. clicked.id)
+check("open in Questie: click recorded without /qb debug", logText(FA):find("questie open area=" .. EL .. " quest=" .. clicked.id .. " -> zonetab cat1 quest", 1, true)
   and logText(FA):find("version=12.18.0", 1, true) and logText(FA):find("openSource=false tabGroup=true", 1, true))
 clickRow(FA)
 check("open in Questie: already shown, not closed again", table.concat(calls, ",") == "SelectTab:zone,Toggle,SelectTab:zone")
@@ -763,12 +765,46 @@ check("open in Questie: combat -> message, Questie untouched", #calls == 0 and l
 FA.combat = false
 
 -- the window: a click on a quest of the start page opens the same (before 0.9.2: nothing)
-calls = fakeQuestie(FA, "release")
+calls, qj = fakeQuestie(FA, "release")
 FA.ns.UI.OverviewText()
-FA.ns.UI.LinkClick("qbquest:700")
-check("open in Questie from the window", table.concat(calls, ",") == "SelectTab:zone,Toggle")
+local ovId = FA.ns.Tracker.Overview().list[1].id
+FA.ns.UI.OverviewText()
+FA.ns.UI.LinkClick("qbquest:" .. ovId)
+check("open in Questie from the window", table.concat(calls, ",") == "SelectTab:zone,Toggle"
+  and qj.private.lastZoneSelection[3] == "a\001" .. ovId)
+
+-- Start of a quest not accepted yet (owner 05.12.): tooltip "Start: <NPC> in <Zone> (x, y)";
+-- without a way into Questie the world map opens on the starter's zone with a map pin.
+check("start tooltip with coordinates", entryOf(FA.ns.Tracker.Last().list, 704)
+  and tipOf(704):find("Start: Starter Stan in Elwynn Forest (50.0, 50.0)", 1, true) ~= nil)
+check("start tooltip: quest in my log keeps the turn-in line only", entryOf(FA.ns.Tracker.Last().list, 702)
+  and not tipOf(702):find("Start:", 1, true))
+local mapCalls = {}
+FA.env.UiMapPoint = {CreateFromCoordinates = function(ui, x, y) return {ui = ui, x = x, y = y} end}
+FA.env.C_Map.OpenWorldMap = function(ui) mapCalls[#mapCalls + 1] = "open:" .. tostring(ui) end
+FA.env.C_Map.CanSetUserWaypointOnMap = function(ui) return ui == MAP_EL end
+FA.env.C_Map.SetUserWaypoint = function(p) mapCalls[#mapCalls + 1] = ("pin:%d:%.2f:%.2f"):format(p.ui, p.x, p.y); return true end
+local _, oq = fakeQuestie(FA, "old")
+oq.private = {}
+FA.env.QuestieLoader._modules.ZoneDB = {GetUiMapIdByAreaId = function(_, a) return a == EL and MAP_EL or nil end}
+clickRow(FA, 704)
+check("start: no way into Questie -> world map with pin at the starter", table.concat(mapCalls, ",") == "pin:" .. MAP_EL .. ":0.50:0.50,open:" .. MAP_EL
+  and lastPrint(FA):find("world map opened at the start: Starter Stan in Elwynn Forest (50.0, 50.0)", 1, true) ~= nil)
+check("start: map click recorded", logText(FA):find("start map quest=704 area=" .. EL .. " x=50 y=50 -> map+pin ui=" .. MAP_EL, 1, true) ~= nil)
+mapCalls = {}
+FA.env.C_Map.CanSetUserWaypointOnMap = function() return false end
+clickRow(FA, 704)
+check("start: pin not allowed there -> map only", table.concat(mapCalls, ",") == "open:" .. MAP_EL)
+mapCalls = {}
+clickRow(FA, 702)
+check("start: quest in my log -> no map, message", #mapCalls == 0 and lastPrint(FA):find("(12.18.0)", 1, true) ~= nil)
+FA.combat = true
+clickRow(FA, 704)
+check("start: combat -> nothing opened", #mapCalls == 0 and lastPrint(FA):find("combat", 1, true) ~= nil)
+FA.combat = false
 
 -- /qb debug on|off: header with versions and found Questie parts, kept entries, hint to save
+fakeQuestie(FA, "release")
 slash(FA, "debug on")
 check("/qb debug on: header", FA.ns.debug == true and logText(FA):find("debug on addon=0.9.2", 1, true)
   and logText(FA):find("questie=12.18.0 loader=true addon=true started=true openSource=false tabGroup=true questieDB=true", 1, true))

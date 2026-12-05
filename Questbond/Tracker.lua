@@ -213,8 +213,15 @@ local function placeText(npc, zone)
   return npc or zone
 end
 
+-- "<NPC> in <Zone> (x, y)" of a QuestieDB starter (coordinates 0-100 as in Questie).
+function T.StartText(st)
+  local t = placeText(st.npc, st.zone) or "?"
+  if st.x and st.y then t = t .. (" (%.1f, %.1f)"):format(st.x, st.y) end
+  return t
+end
+
 -- "Abgabe: <NPC> in <Zone>" (plus warning when client and QuestieDB disagree); for quests not
--- in my log QuestieDB's starter and finisher.
+-- in my log QuestieDB's "Start: <NPC> in <Zone> (x, y)" and the finisher.
 local function addPlaceLines(id)
   local ti
   for _, x in ipairs(last.logTurnIns or {}) do if x.id == id then ti = x.ti end end
@@ -226,7 +233,7 @@ local function addPlaceLines(id)
     return
   end
   local st, fin = Q.StarterDB(id), Q.FinisherDB(id)
-  if not (last.log and last.log[id]) and st then GameTooltip:AddLine(L.TI_START:format(placeText(st.npc, st.zone)), 0.8, 0.8, 0.8) end
+  if not (last.log and last.log[id]) and st then GameTooltip:AddLine(L.TI_START:format(T.StartText(st)), 0.8, 0.8, 0.8) end
   if fin then GameTooltip:AddLine(L.TI_LINE:format(placeText(fin.npc, fin.zone)), 0.8, 0.8, 0.8) end
 end
 
@@ -250,7 +257,8 @@ function T.Dot(st) local c = DOT_RGB[st] or DOT_RGB.none; return DOT:format(c[1]
 -- State of every friend with a known state for one entry: list of {char=, st="done"|"log"|"none"}.
 function T.FriendStates(e, ctx)
   local has, out = {}, {}
-  for _, char in ipairs(e.holders or {}) do has[char] = (e.inLog and e.inLog[char]) and "log" or "done" end
+  if e.has then has = e.has
+  else for _, char in ipairs(e.holders or {}) do has[char] = (e.inLog and e.inLog[char]) and "log" or "done" end end
   for _, char in ipairs(ctx.names or {}) do out[#out + 1] = {char = char, st = has[char] or "none"} end
   return out
 end
@@ -310,16 +318,31 @@ end
 
 local function rowLeave() if GameTooltip then GameTooltip:Hide() end end
 
--- Left click on a quest row: Questie's Journey on this zone, or a clear line in the chat why
--- not (before 0.9.2 a missing Questie call did nothing at all).
-function T.OpenZoneInQuestie(area)
+-- Left click on a quest (tracker row or start page of the window): Questie's Journey on the
+-- quest's zone with the quest selected (its details show starter and finisher). Without a way
+-- into Questie, a quest not accepted yet opens the world map on its starter's zone with a map
+-- pin at the starter. Otherwise a clear line in the chat (before 0.9.2: nothing at all).
+-- Every click lands in QuestbondDB.debugLog.
+function T.OpenQuest(e, area)
   area = area or last.area
+  local id = e and e.id
   if inCombat() then
-    if ns.Trace then ns.Trace("questie open area=" .. tostring(area) .. " -> combat", true) end
+    if ns.Trace then ns.Trace(("questie open area=%s quest=%s -> combat"):format(tostring(area), tostring(id)), true) end
     ns.Print(L.QO_COMBAT); return false
   end
-  local ok, code, detail = Q.OpenInQuestie(area)
+  local qi = id and Q.Info(id)
+  local qArea = (qi and qi.zone and qi.zone > 0) and qi.zone or area
+  local ok, code, detail = Q.OpenInQuestie(qArea, id)
   if ok then return true end
+  local st = e and e.state == "new" and Q.StarterDB(id)
+  if code ~= "error" and st and st.area then
+    local mok, mcode, ui = Q.ShowOnMap(st.area, st.x, st.y)
+    if ns.Trace then
+      ns.Trace(("start map quest=%s area=%s x=%s y=%s -> %s ui=%s"):format(tostring(id), tostring(st.area),
+        tostring(st.x), tostring(st.y), tostring(mcode), tostring(ui)), true)
+    end
+    if mok then ns.Print(L.QO_MAP:format(T.StartText(st))); return true end
+  end
   if code == "noquestie" then ns.Print(L.QO_NONE)
   elseif code == "loading" then ns.Print(L.QO_LOADING)
   elseif code == "error" then ns.Print(L.QO_ERROR:format(tostring(detail)))
@@ -412,7 +435,7 @@ local function build()
     r:SetScript("OnLeave", rowLeave)
     r:SetScript("OnClick", function(self, button)
       if button == "RightButton" then T.Menu(self); return end
-      if self.entry then T.OpenZoneInQuestie() end
+      if self.entry then T.OpenQuest(self.entry) end
     end)
     r:Hide()
     rows[i] = r
