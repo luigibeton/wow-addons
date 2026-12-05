@@ -47,7 +47,8 @@ function H.newClient(first, surname, opts)
     for i = 1, select("#", ...) do t[#t + 1] = tostring(select(i, ...)) end
     c.printed[#c.printed + 1] = table.concat(t, " ")
   end
-  ui.Install(env)
+  ui.Install(env, opts.screen and opts.screen[1], opts.screen and opts.screen[2])
+  env.InCombatLockdown = function() return c.combat == true end
   c.ui = ui
   env.ChatFrame_AddMessageEventFilter = function(ev, fn) c.filters[ev] = fn end
   env.SOUNDKIT = {}
@@ -142,9 +143,9 @@ function H.world(n, locale)
 end
 
 -- Practice against the AI (the owner's case from the photo).
-function H.practice(level, locale)
+function H.practice(level, locale, screen, db)
   H.reset()
-  local c = H.newClient(H.NAMES[1][1], H.NAMES[1][2], {locale = locale})
+  local c = H.newClient(H.NAMES[1][1], H.NAMES[1][2], {locale = locale, screen = screen, db = db})
   H.run(11)
   c.ns.Game.Practice(level or "easy")
   return {c}
@@ -238,7 +239,7 @@ function H.Problems(c)
   local wl, wb, wr, wt = ui.Rect(frame)
   local win = {l = wl, b = wb, r = wr, t = wt}
   local containers, overlay = {}, {}
-  for _, k in ipairs({"felt", "lobby"}) do if reg[k] then containers[reg[k]] = true end end
+  for _, k in ipairs({"canvas", "felt", "lobby"}) do if reg[k] then containers[reg[k]] = true end end
   if reg.menu then overlay[reg.menu] = true end
   local items = {}
   local function collect(parent)

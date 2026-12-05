@@ -1,6 +1,6 @@
 # Tavern Hold'em – Design-Notizen
 
-Stand 05.12.2026, Version 0.5.0 (Tisch-Layout mit festen Zonen: Abschnitt 2, Befehle im Fenster: Abschnitt 5; Prüfung: Abschnitt 3, KI-Modus: Abschnitt 4). Protokoll und Technik: `README.md`.
+Stand 05.12.2026, Version 0.5.1 (Fenstergröße: Abschnitt 2.3; Tisch-Layout mit festen Zonen: Abschnitt 2, Befehle im Fenster: Abschnitt 5; Prüfung: Abschnitt 3, KI-Modus: Abschnitt 4). Protokoll und Technik: `README.md`.
 
 ## 1. UX-Durchgang: was ein Spieler in 1 s sehen muss
 
@@ -108,10 +108,42 @@ Nicht übernommen: Aktionen nur kurz einblenden (bei 1 Nachricht/s Drosselung w�
   Pot konstant. Am Ende jedes Laufs alle Zonen gleichzeitig voll (jeder Platz mit Button, Karten,
   Einsatz 99999, längster Aktion; Banner; Menü offen). Dazu das Foto nachgestellt (Hand 2, KI hat den
   Button und geht mit).
+  Seit 0.5.1 dieselben Läufe auch bei Mindestgröße (80 %) und Großgröße (150 %) (Übungstisch, 3 und 8
+  Spieler deutsch), dazu Standardgröße auf kleinen Bildschirmen, Griff (Grenzen, Seitenverhältnis,
+  Mindestgröße), Speicherung über einen Reload, Menü zurück auf 100 %, Kampfsperre. Der Stub rechnet
+  `SetScale` wie der Client (Größen und Anker-Versätze in den Einheiten des Rahmens).
 - `tests/render_mock.lua`: Mock-Bilder (SVG, mit ImageMagick als PNG) aus derselben Geometrie, nach
-  `build/mock/`; Überlappungen würden rot markiert. Dazu `minimap-button.png` (Knopf am Minimap-Rand mit
+  `build/mock/`; Überlappungen würden rot markiert. Dazu `size-min-6p.png`, `size-standard-6p.png`,
+  `size-large-6p.png` (80 %, 100 %, 150 %) und `minimap-button.png` (Knopf am Minimap-Rand mit
   Tooltip).
 - Im Client ungeprüft: echte Schriftbreiten, Maske, Texturen, StaticPopup mit Eingabefeld.
+
+### 2.3 Fenstergröße (0.5.1)
+
+Anlass: eine Feedback-Meldung zu 0.5.0, von der Quarantäne als „fehler: Fenstergröße“ eingeordnet
+(Rohtext nicht gelesen), kurz nach der TankList-Meldung „lässt sich nicht schmaler ziehen“. Befund
+0.5.0: Das Fenster hatte die feste Größe 680×536, keinen Griff, kein `SetResizable`, keine
+Grenzen, gespeichert wurde nur die Position.
+
+Jetzt, nach dem Vorbild TankList 1.6.1 (Griff wie Blizzards Chatfenster, Grenzen mit
+`SetResizeBounds`, Schrift wächst mit, nur außerhalb des Kampfes):
+- **Eine Leinwand:** Alles unter der Titelleiste liegt auf einem Rahmen von 680×512, der als Ganzes
+  mit `SetScale` skaliert wird. Sitze, Karten, Chips, Knöpfe und Schrift wachsen und schrumpfen
+  gemeinsam, die festen Zonen aus 2.1 behalten ihre Abstände. Anders als TankList (eine Liste, die je
+  nach Breite Spalten weglässt) braucht der Tisch kein Neu-Layout. Titelleiste und Schließen-Knopf der
+  Vorlage skalieren nicht mit; die Leinwand beginnt deshalb darunter, ihr Anker-Versatz wird durch die
+  Skala geteilt (Anker-Versätze zählen in den Einheiten des verankerten Rahmens).
+- **Griff** unten rechts (`UI-ChatIM-SizeGrabber`), `SetResizable(true)`, `StartSizing("BOTTOMRIGHT")`.
+  Beim Ziehen folgt der Tisch der kleineren Seite, beim Loslassen rastet das Fenster aufs
+  Seitenverhältnis ein. Die Aktionsleiste rückt dafür 10 nach links.
+- **Grenzen:** 80 % bis 160 % (544×434 bis 1088×843), höchstens 98 % des Bildschirms. 80 %: die
+  kleinste Schrift (10) bleibt 8 Einheiten hoch, wie die Mindestschrift von TankList.
+- **Standardgröße** 100 % (680×536), auf kleineren Bildschirmen so viel kleiner, dass sie passt.
+  Geprüft: 1366×768 bei UI-Skalierung 1,0 (UIParent 1366×768) und 0,64 (2134×1200) sowie 1024×600.
+- **Gespeichert** in `TavernHoldemDB.scale` (neben `pos`), nach einem Reload wieder da. Menü
+  „Größe … % (auf 100 %)“ setzt zurück.
+- **Kampf:** Der Griff verschwindet bei `PLAYER_REGEN_DISABLED`, ein laufendes Ziehen endet; im Kampf
+  startet kein Ziehen.
 
 ## 3. Prüfung 0.3.2 (unabhängig, Code-Review + Fuzz-Simulation)
 

@@ -108,21 +108,22 @@ local function render(c, file, title)
       add(('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="#222" stroke="#aaa"/>'):format(x + 4, y + 4, w - 8, h - 8))
       if r.checked then add(('<text x="%.1f" y="%.1f" font-size="14" fill="#ffd100" text-anchor="middle">✓</text>'):format(x + w / 2, y + h / 2 + 5)) end
     elseif r.kind == "FontString" and r.text and ui.Plain(r.text) ~= "" then
-      local size = r.size or 12
+      local size = (r.size or 12) * ui.Scale(r)   -- fonts scale with the canvas (0.5.1)
       local centred = r.fixedW or r.inButton or #r.points >= 2
       local text = r.text
-      if centred and ui.TextWidth(text, size) > w then   -- the client cuts long lines with "..."
+      if (r.fixedW or #r.points >= 2) and ui.TextWidth(text, size) > w + 1 then   -- the client cuts fixed-width lines with "..."
         local plain = ui.Plain(text)
         while #plain > 1 and ui.TextWidth(plain .. "...", size) > w do plain = plain:sub(1, -2) end
         text = plain .. "..."
       end
       local tw = ui.TextWidth(text, size)
+      size = math.floor(size * 10 + 0.5) / 10
       local tx = x
       if centred and r.justify ~= "LEFT" then tx = (r.justify == "RIGHT") and (x + w - tw) or (x + (w - tw) / 2) end
       -- one <text> per colour segment, placed by the estimated widths
       for _, sgm in ipairs(segments(text, r.textColor or {1, 1, 1})) do
         add(('<text x="%.1f" y="%.1f" font-size="%d" fill="%s" fill-opacity="%.2f" xml:space="preserve">%s</text>'):format(
-          tx, y + h - 3, size, hex(sgm.col), a, esc(sgm.text)))
+          tx, y + h - 3 * ui.Scale(r), size, hex(sgm.col), a, esc(sgm.text)))
         tx = tx + ui.TextWidth(sgm.text, size)
       end
     end
@@ -187,6 +188,14 @@ for _, n in ipairs({2, 3, 6, 8}) do
   local list = H.world(n)
   local c = playUntil(list, n <= 3 and 2 or 3, math.min(n - 1, 3), 20 + n)
   bad = bad + render(c, ("table-%dp"):format(n), ("%d Spieler, Hand %d"):format(n, c.ns.G.snap.hand))
+end
+-- 0.5.1: the window at three sizes (smallest 80 %, standard, large 150 %), 6 players, hand 3
+for _, size in ipairs({{"min", 0.8}, {"standard", 1}, {"large", 1.5}}) do
+  local list = H.world(6)
+  for _, c in ipairs(list) do c.ns.UI.SetScale(size[2]) end
+  local c = playUntil(list, 3, 3, 26)
+  bad = bad + render(c, ("size-%s-6p"):format(size[1]), ("6 Spieler, Größe %s (%d %%), Hand %d"):format(size[1],
+    math.floor(c.ns.UI.GetScale() * 100 + 0.5), c.ns.G.snap.hand))
 end
 do   -- German client, 8 players, menu open
   local list = H.world(8, "deDE")
