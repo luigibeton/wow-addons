@@ -85,15 +85,20 @@ jobs:
   # Windows smoke test: the exe starts with an empty fake WoW folder and the current release,
   # installs nothing by itself, installs Questbond after a click on "Install" (API call) and
   # serves the launcher page; Edge (same engine as WebView2) takes screenshots in German and English.
+  # It does not block the release: "release" does not need it, it may fail (continue-on-error) and
+  # it has a time limit (v0.8.11 waited four hours on a flaky run). Its screenshots stay artifacts.
   screenshot-windows:
     needs: build-windows
     if: ${{ !failure() && !cancelled() }} # check-version is skipped on branch pushes
     runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v4
         with: { name: windows, path: bin }
       - name: Run the launcher and take screenshots
         shell: pwsh
+        timeout-minutes: 10
         run: |
           $wow = "$env:RUNNER_TEMP\wow\_forever_"
           New-Item -ItemType Directory -Force "$wow\Interface\AddOns", "$wow\WTF" | Out-Null
@@ -127,7 +132,8 @@ jobs:
           Stop-Process $p.Id
           Get-ChildItem shots
       - uses: actions/upload-artifact@v4
-        with: { name: screenshots, path: shots/*.png, if-no-files-found: error }
+        if: always()
+        with: { name: screenshots, path: shots/*.png, if-no-files-found: warn }
 
   build-mac:
     needs: [test, check-version]
@@ -172,7 +178,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-windows, build-mac, package-addons, screenshot-windows]
+    needs: [build-windows, build-mac, package-addons] # not screenshot-windows: it must not block a release
     runs-on: ubuntu-latest
     permissions:
       contents: write

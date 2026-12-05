@@ -528,7 +528,9 @@ hell/dunkel nach System.
   bleibt weg, Entwicklerordner, kein Downgrade, Prüfsummen, fremde Pfade, Katalog ohne
   `addons.json`, API: Token, Host, Aktionen, erster Start), `update_test.go` (Selbst-Update),
   Workflow-Job `screenshot-windows`: echte exe auf Windows, installiert aus dem aktuellen Release in
-  einen Test-Ordner, Edge macht Bilder der Seite (Artefakt `screenshots`).
+  einen Test-Ordner, Edge macht Bilder der Seite (Artefakt `screenshots`). Seit Launcher 0.8.12
+  blockiert er den Release nicht mehr (`release` braucht ihn nicht, `continue-on-error`, 15 min
+  Zeitlimit), nachdem ein flackernder Lauf v0.8.11 vier Stunden aufgehalten hat.
 - **CurseForge:** Workflow und `.pkgmeta` entfernt, keine Projekt-IDs in den TOCs. Vorher war schon
   `tanklist-v1.1.0` hochgeladen (Projekt 1852182); was damit passiert, entscheidet der Owner.
 

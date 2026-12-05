@@ -7,7 +7,11 @@ fighting you or your group, its health, your threat and who has aggro.
 
 ## Features
 - Only enemies with a proven link to your group are listed (threat table, target, or a group member in combat targets it).
-- Colours: green = you have aggro, yellow = someone is catching up, orange = you are top threat but it hits someone else,
+- Two modes, because the colours depend on it (header button: left click switches, right click menu; `/tl mode tank|dd|auto`; saved).
+  Default `auto`: your group role, else your specialization, else class and stance. The header shows the mode, its tooltip the colours.
+- Mode **not a tank** (DD/healer): green = a tank of your group has it, red (blinking) = you have it, orange = another group member (not a tank) has it,
+  yellow = your threat is high (80 % or more), you are about to pull it, light grey = aggro unknown.
+- Mode **tank** colours: green = you have aggro, yellow = someone is catching up, orange = you are top threat but it hits someone else,
   red = a group member (not you, not another tank) has it, teal = another tank has it, light grey = fighting your group, aggro unknown;
   dark grey (only with `/tl all`) = hostile, no link to your group.
 - Values the client keeps secret never count as red: the row stays neutral.
@@ -15,7 +19,7 @@ fighting you or your group, its health, your threat and who has aggro.
 - Texts in the game language (German or English).
 
 ## Usage
-`/tl lock | unlock | reset | scale <0.5-2> | all | debug` — `all` also shows idle hostile enemies (grey).
+`/tl lock | unlock | reset | scale <0.5-2> | all | mode tank|dd|auto | debug` — `all` also shows idle hostile enemies (grey).
 
 ---
 
@@ -26,7 +30,11 @@ der mit dir oder deiner Gruppe kämpft, mit Leben, deiner Bedrohung und wer die 
 
 ### Funktionen
 - Gelistet werden nur Gegner mit nachweisbarem Bezug zur Gruppe (Bedrohungsliste, Ziel, oder ein Gruppenmitglied im Kampf zielt darauf).
-- Farben: Grün = du hast Aggro, Gelb = jemand holt auf, Orange = du hast die höchste Bedrohung, aber er schlägt jemand anderen,
+- Zwei Modi, denn die Farben hängen davon ab (Knopf rechts in der Kopfzeile: Linksklick wechselt, Rechtsklick Menü; `/tl mode tank|dd|auto`; wird gespeichert).
+  Standard `auto`: deine Gruppenrolle, sonst deine Spezialisierung, sonst Klasse und Haltung. Die Kopfzeile zeigt den Modus, ihr Tooltip die Farben.
+- Modus **kein Tank** (DD/Heiler): Grün = ein Tank der Gruppe hat ihn, Rot (blinkend) = du hast ihn, Orange = ein anderes Gruppenmitglied (kein Tank) hat ihn,
+  Gelb = deine Bedrohung ist hoch (ab 80 %), du ziehst ihn gleich, Hellgrau = Aggro unbekannt.
+- Modus **Tank**, Farben: Grün = du hast Aggro, Gelb = jemand holt auf, Orange = du hast die höchste Bedrohung, aber er schlägt jemand anderen,
   Rot = ein Gruppenmitglied (nicht du, kein anderer Tank) hat ihn, Türkis = ein anderer Tank hat ihn, Hellgrau = kämpft mit der Gruppe, Aggro unbekannt;
   Dunkelgrau (nur mit `/tl all`) = feindlich, ohne Bezug zur Gruppe.
 - Werte, die der Client geheim hält, zählen nie als Rot: die Zeile bleibt neutral.
@@ -34,6 +42,6 @@ der mit dir oder deiner Gruppe kämpft, mit Leben, deiner Bedrohung und wer die 
 - Texte in der Sprache des Spiels (Deutsch oder Englisch).
 
 ### Bedienung
-`/tl lock | unlock | reset | scale <0.5-2> | all | debug` – `all` zeigt auch untätige feindliche Gegner (grau).
+`/tl lock | unlock | reset | scale <0.5-2> | all | mode tank|dd|auto | debug` – `all` zeigt auch untätige feindliche Gegner (grau).
 
 Lizenz: MIT

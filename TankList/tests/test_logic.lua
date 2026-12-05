@@ -34,7 +34,7 @@ function UnitIsPlayer(t) local u = rec(t); return u and u.player or false end
 function UnitPlayerControlled(t) local u = rec(t); return u and (u.player or u.pet) or false end
 function UnitAffectingCombat(t) local u = rec(t); return u and val(u.combat) or false end
 function UnitReaction(t) local u = rec(t); return u and val(u.reaction or 2) end
-function UnitGroupRolesAssigned(t) local u = rec(t); return u and u.role or "NONE" end
+function UnitGroupRolesAssigned(t) local u = rec(t); return u and val(u.role) or "NONE" end
 local function th(g, t) local r = W.threat[resolve(g) .. ">" .. resolve(t)]; return r end
 function UnitDetailedThreatSituation(g, t) local r = th(g, t)
   if W.threatMode == "secret" then return mk(), mk(), mk() end
@@ -89,12 +89,17 @@ local function base()
   }
 end
 local results, fails = {}, 0
+local mode = "tank" -- mode of the following cases (1.3+: tank or dd)
 local function case(name, want, setup)
-  W = base(); setup(W); T.setdb({all = W.all == true})
+  W = base(); setup(W); T.setdb({all = W.all == true, mode = mode})
   local ok, e = pcall(T.info, "nameplate1", group)
   local got
   if not ok then got = "ERROR(" .. tostring(e):sub(1, 60) .. ")"
-  elseif not e then got = "hidden" else got = colorName(T.colorFor(e)) end
+  elseif not e then got = "hidden" else
+    ok, got = pcall(function() return colorName(T.colorFor(e, mode)) end)
+    if not ok then got = "ERROR(" .. tostring(got):sub(1, 60) .. ")" end
+  end
+  name = (T.classify and mode .. ": " or "") .. name
   local pass = got == want
   if not pass then fails = fails + 1 end
   print(string.format("%-4s %-62s want=%-6s got=%s", pass and "ok" or "FAIL", name, want, got))
@@ -122,5 +127,88 @@ case("Alles geheim (Threat, GUID, Namen): kein Beleg", "hidden", function(w) w.t
 case("UnitCanAttack geheim", "hidden", function(w) w.units.nameplate1.enemy = "SECRET"; w.tgt.nameplate1 = "party1" end)
 case("Idle-Mob, Reaktion geheim, /tl all", "hidden", function(w) w.all = true; w.units.nameplate1.reaction = "SECRET" end)
 case("Idle-Mob ohne Bezug, Standard", "hidden", function(w) end)
+if T.classify then
+  -- Mode dd (I am a damage dealer or healer): party2 is the tank, party1 the healer.
+  mode = "dd"
+  case("Tank hat Aggro, Threat lesbar", "tankok", function(w) w.tgt.nameplate1 = "party2"; w.threat["party2>nameplate1"] = {true, 3, 100}; w.threat["player>nameplate1"] = {false, 0, 40} end)
+  case("Tank hat Aggro, Threat geheim", "tankok", function(w) w.tgt.nameplate1 = "party2"; w.threatMode = "secret" end)
+  case("Tank hat Aggro, Threat nil", "tankok", function(w) w.tgt.nameplate1 = "party2"; w.threatMode = "nil" end)
+  case("Tank hat Aggro, meine Bedrohung 85 %", "pull", function(w) w.tgt.nameplate1 = "party2"; w.threat["party2>nameplate1"] = {true, 3, 100}; w.threat["player>nameplate1"] = {false, 0, 85} end)
+  case("Tank hat Aggro, meine Bedrohung 79 %", "tankok", function(w) w.tgt.nameplate1 = "party2"; w.threat["party2>nameplate1"] = {true, 3, 100}; w.threat["player>nameplate1"] = {false, 0, 79} end)
+  case("Tank hat Aggro, meine Bedrohung geheim", "tankok", function(w) w.tgt.nameplate1 = "party2"; w.threat["party2>nameplate1"] = {true, 3, 100}; w.threat["player>nameplate1"] = {false, 0, "SECRET"} end)
+  case("Ich knapp vorn (st 1), Tank wird noch gehauen", "pull", function(w) w.tgt.nameplate1 = "party2"; w.threat["player>nameplate1"] = {false, 1, 105}; w.threat["party2>nameplate1"] = {true, 2, 100} end)
+  case("Ich habe Aggro, Threat lesbar", "danger", function(w) w.tgt.nameplate1 = "player"; w.threat["player>nameplate1"] = {true, 3, 100} end)
+  case("Ich habe Aggro, wackelig (st 2)", "danger", function(w) w.tgt.nameplate1 = "player"; w.threat["player>nameplate1"] = {true, 2, 100} end)
+  case("Ich habe Aggro, Threat geheim, GUID geheim (Name)", "danger", function(w) w.tgt.nameplate1 = "player"; w.threatMode = "secret"; w.guidSecret = true end)
+  case("Ich habe Aggro, Threat nil", "danger", function(w) w.tgt.nameplate1 = "player"; w.threatMode = "nil" end)
+  case("Heiler hat Aggro, Threat lesbar", "warn", function(w) w.tgt.nameplate1 = "party1"; w.threat["party1>nameplate1"] = {true, 3, 100}; w.threat["player>nameplate1"] = {false, 0, 40} end)
+  case("Heiler hat Aggro, Threat geheim", "warn", function(w) w.tgt.nameplate1 = "party1"; w.threatMode = "secret" end)
+  case("Heiler hat Aggro, Threat nil", "warn", function(w) w.tgt.nameplate1 = "party1"; w.threatMode = "nil" end)
+  case("Gruppe auf Threat-Liste, Ziel unbekannt (geheim)", "none", function(w) w.threat["player>nameplate1"] = {false, 0, 30}; w.tgt.nameplate1 = "stranger"; w.guidSecret = true; w.nameSecret = true end)
+  case("Ich ziele im Kampf drauf, Threat geheim", "none", function(w) w.tgt.player = "nameplate1"; w.threatMode = "secret" end)
+  case("Alles geheim (Threat, GUID, Namen): kein Rot", "hidden", function(w) w.tgt.nameplate1 = "player"; w.threatMode = "secret"; w.guidSecret = true; w.nameSecret = true; w.tgt.player = "nameplate1" end)
+  case("Mob kämpft mit Fremdem, Threat geheim", "hidden", function(w) w.tgt.nameplate1 = "stranger"; w.threatMode = "secret" end)
+  case("Mob kämpft mit Fremdem, mit /tl all", "idle", function(w) w.tgt.nameplate1 = "stranger"; w.threatMode = "secret"; w.all = true end)
+
+  local function check(name, ok)
+    if not ok then fails = fails + 1 end
+    print(string.format("%-4s %s", ok and "ok" or "FAIL", name))
+  end
+  -- Sort order dd: me, about to pull, other member, tank, unknown, idle.
+  local order = {"danger", "pull", "warn", "tankok", "none", "idle"}
+  local fake = {danger = {st = 3}, pull = {st = 1}, warn = {st = 0, holder = "party1"}, tankok = {st = 0, holder = "party2"}, none = {}, idle = {idle = true}}
+  W = base()
+  local okOrder = true
+  for i = 2, #order do
+    local a, b = fake[order[i - 1]], fake[order[i]]
+    if T.classify(a, "dd") ~= order[i - 1] or T.rank(a, "dd") >= T.rank(b, "dd") then okOrder = false end
+  end
+  check("dd: Reihenfolge Ich > ziehe gleich > Mitglied > Tank > unbekannt > unbeteiligt", okOrder)
+  check("tank: Reihenfolge unverändert (st 0 vor st 3)", T.rank({st = 0, holder = "party1"}, "tank") < T.rank({st = 3}, "tank"))
+  -- Legend: every colour of a mode has a text in enUS and deDE.
+  local loc = ns.Locales
+  local okLeg = true
+  for m, list in pairs(T.LEGEND) do for _, it in ipairs(list) do
+    if not (T.C[it[1]] and loc.enUS[it[2]] and loc.deDE[it[2]]) then okLeg = false; print("   fehlt: " .. m .. " " .. it[2]) end
+  end end
+  check("Legende: alle Farben beider Modi mit Text (enUS, deDE)", okLeg)
+
+  -- Automatic mode: group role, spec role, class and stance; secret values are skipped.
+  local function auto(name, want, role, env)
+    W = base(); W.units.player.role = role
+    local saved = {}
+    for k, v in pairs(env or {}) do saved[k] = _G[k]; _G[k] = v end
+    T.setdb({mode = "auto"})
+    local ok, got = pcall(T.currentMode)
+    for k in pairs(env or {}) do _G[k] = saved[k] end
+    if not ok then got = "ERROR(" .. tostring(got):sub(1, 60) .. ")" end
+    check(string.format("auto: %-52s want=%-4s got=%s", name, want, got), got == want)
+  end
+  local function class(c) return function() return "x", c end end
+  local function form(id) return function() return id end end
+  auto("Gruppenrolle TANK", "tank", "TANK")
+  auto("Gruppenrolle HEALER", "dd", "HEALER")
+  auto("Gruppenrolle DAMAGER, Krieger in Verteidigung", "dd", "DAMAGER", {UnitClass = class("WARRIOR"), GetShapeshiftFormID = form(18)})
+  auto("Rolle geheim, Spezialisierung TANK", "tank", "SECRET", {GetSpecialization = function() return 3 end, GetSpecializationRole = function() return "TANK" end})
+  auto("keine Rolle, Spezialisierung geheim, Krieger Verteidigung", "tank", "NONE", {GetSpecialization = function() return mk() end, GetSpecializationRole = function() return "DAMAGER" end, UnitClass = class("WARRIOR"), GetShapeshiftFormID = form(18)})
+  auto("keine Rolle, Krieger in Kampfhaltung", "dd", "NONE", {UnitClass = class("WARRIOR"), GetShapeshiftFormID = form(17)})
+  auto("keine Rolle, Krieger, Haltung geheim", "dd", "NONE", {UnitClass = class("WARRIOR"), GetShapeshiftFormID = function() return mk() end})
+  auto("keine Rolle, Druide in Bärengestalt", "tank", "NONE", {UnitClass = class("DRUID"), GetShapeshiftFormID = form(5)})
+  auto("keine Rolle, Paladin mit Zorn der Gerechtigkeit", "tank", "NONE", {UnitClass = class("PALADIN"), C_UnitAuras = {GetPlayerAuraBySpellID = function(id) return id == 25780 and {} or nil end}})
+  auto("keine Rolle, Paladin ohne Aura", "dd", "NONE", {UnitClass = class("PALADIN"), C_UnitAuras = {GetPlayerAuraBySpellID = function() return nil end}})
+  auto("keine Rolle, Magier", "dd", "NONE", {UnitClass = class("MAGE")})
+  auto("keine Rolle, Klasse unbekannt (keine API)", "dd", "NONE")
+  -- Saved choice wins over the role; /tl mode switches and saves it.
+  W = base(); W.units.player.role = "TANK"
+  local db = {mode = "dd"}; T.setdb(db)
+  check("gespeichert dd schlägt Rolle TANK", T.currentMode() == "dd")
+  local realPrint = print; print = function() end
+  T.slash("mode tank"); local m1 = db.mode
+  T.slash("mode heiler"); local m2 = db.mode
+  T.slash("mode auto"); local m3 = db.mode
+  T.slash("mode quatsch"); local m4 = db.mode
+  print = realPrint
+  check("/tl mode tank | heiler | auto | quatsch -> tank, dd, auto, auto", m1 == "tank" and m2 == "dd" and m3 == "auto" and m4 == "auto")
+end
 print(label .. ": " .. (fails == 0 and "ALLE OK" or (fails .. " Fehler")))
 if fails > 0 then os.exit(1) end

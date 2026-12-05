@@ -1,10 +1,13 @@
--- TankList 1.2: enemy list like the enmity list in FFXIV. Texts in the client language
+-- TankList 1.3: enemy list like the enmity list in FFXIV. Texts in the client language
 -- (Locales.lua, English fallback).
 -- Shows enemies fighting you or your group: health, your threat, who has them.
 -- Click a row to target that enemy. WoW blocks reassigning clickable rows in combat:
 -- the assignment is frozen when combat starts; enemies joining mid-combat appear in the
 -- extra rows below (visible but not clickable; Tab-targeting still works).
--- /tl lock | unlock | reset | scale <0.5-2> | all (toggle idle enemies) | debug
+-- /tl lock | unlock | reset | scale <0.5-2> | all (toggle idle enemies) | mode tank|dd|auto | debug
+-- Mode (1.3): colours from a tank's view ("tank") or a DD's/healer's view ("dd"). "auto"
+-- (default) follows the assigned group role, else the specialization, else class and stance.
+-- Switch with the button in the header (left click cycles, right click menu) or /tl mode.
 -- Grey rows (only with /tl all): hostile enemies in view with no link to your group,
 -- e.g. not pulled yet or fighting other players.
 -- Listed by default: only enemies with a proven link to your group (its threat table
@@ -15,11 +18,18 @@ local _, ns = ...
 local L = ns.L
 local CLICK_ROWS, EXTRA_ROWS, ROW_H, WIDTH = 10, 6, 18, 240
 local C = {
+  -- mode "tank": you are the tank
   mine  = {0.05, 0.82, 0.62}, -- you have aggro
   shaky = {0.95, 0.80, 0.20}, -- you have aggro, someone is catching up
   high  = {1.00, 0.55, 0.00}, -- you are top threat, but it hits someone else
   other = {1.00, 0.22, 0.17}, -- a group member (not a tank) has aggro
   tank2 = {0.19, 0.76, 0.81}, -- another tank of your group has aggro
+  -- mode "dd": you are not a tank (damage dealer or healer)
+  tankok = {0.05, 0.82, 0.62}, -- a tank of your group has aggro (good)
+  danger = {1.00, 0.10, 0.10}, -- you have aggro (danger, blinks)
+  warn   = {1.00, 0.55, 0.00}, -- another group member (not a tank) has aggro
+  pull   = {0.95, 0.85, 0.20}, -- your threat is high, you are about to pull it
+  -- both modes
   none  = {0.80, 0.80, 0.80}, -- fighting your group, but who has aggro is unknown (neutral)
   idle  = {0.55, 0.55, 0.55}, -- hostile, no link to your group (only with /tl all)
 }
@@ -31,6 +41,7 @@ local function yes(v) return open(v) and v == true end                   -- read
 local function num(v) if open(v) and type(v) == "number" then return v end end
 local function str(v) if open(v) and type(v) == "string" and v ~= "" then return v end end
 local db, lastErr
+local PULL_PCT = 80 -- mode dd: own threat (100 = pulls it) from which the row turns yellow
 
 local f = CreateFrame("Frame", "TankListFrame", UIParent, "BackdropTemplate")
 f:SetSize(WIDTH, 22 + (CLICK_ROWS + EXTRA_ROWS) * ROW_H)
@@ -45,6 +56,18 @@ if f.SetBackdrop then
 end
 local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 title:SetPoint("TOPLEFT", 4, -3); title:SetText(L.TITLE)
+-- Header strip: tooltip with the colour legend, right click menu; dragging moves the frame.
+-- Mode button on its right (current mode, small): left click switches, right click menu.
+local header = CreateFrame("Button", nil, f)
+header:SetPoint("TOPLEFT", 0, 0); header:SetPoint("TOPRIGHT", 0, 0); header:SetHeight(17)
+header:RegisterForClicks("RightButtonUp"); header:RegisterForDrag("LeftButton")
+header:SetScript("OnDragStart", function() f:GetScript("OnDragStart")(f) end)
+header:SetScript("OnDragStop", function() f:GetScript("OnDragStop")(f) end)
+local modeBtn = CreateFrame("Button", nil, header)
+modeBtn:SetPoint("TOPRIGHT", 0, 0); modeBtn:SetSize(96, 17)
+modeBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+local modeText = modeBtn:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+modeText:SetPoint("TOPRIGHT", -4, -4); modeText:SetJustifyH("RIGHT")
 
 local function makeRow(i, clickable)
   local r
@@ -225,27 +248,86 @@ local function info(u, group)
   return {u = u, st = st, pct = mypct, holder = holder, why = why}
 end
 
--- Colour of a row. Red only if a group member (not me, not a tank) provably has it.
-local function colorFor(e)
-  if e.idle then return C.idle end
-  if e.st == 2 then return C.shaky end
-  if e.st == 3 or (e.holder and isPlayer(e.holder)) then return C.mine end
-  if e.st == 1 then return C.high end
-  if e.holder then return isOtherTank(e.holder) and C.tank2 or C.other end
-  return C.none
+-- Am I a tank? Assigned group role, else specialization role (if the client has it), else
+-- class and stance/form/aura. Unreadable (secret) values are skipped. Returns "tank" or "dd".
+local TANK_FORMS = {WARRIOR = {[18] = true}, DRUID = {[5] = true, [8] = true}} -- Defensive Stance; Bear, Dire Bear
+local TANK_AURAS = {PALADIN = 25780, DEATHKNIGHT = 48263}                      -- Righteous Fury; Frost/Blood Presence
+local function roleMode(r)
+  r = str(r)
+  if r == "TANK" then return "tank" elseif r == "HEALER" or r == "DAMAGER" then return "dd" end
 end
--- Sort order: mine, shaky, high, other/tank2, unknown, idle.
-local function rank(e)
+local function detectMode()
+  local m = UnitGroupRolesAssigned and roleMode(UnitGroupRolesAssigned("player"))
+  if m then return m end
+  if GetSpecialization and GetSpecializationRole then
+    local spec = num(GetSpecialization())
+    m = spec and roleMode(GetSpecializationRole(spec))
+    if m then return m end
+  end
+  local class = UnitClass and str(select(2, UnitClass("player")))
+  local forms = class and TANK_FORMS[class]
+  if forms then
+    local form = GetShapeshiftFormID and num(GetShapeshiftFormID())
+    return form and forms[form] and "tank" or "dd"
+  end
+  local aura = class and TANK_AURAS[class]
+  if aura and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+    local ok, a = pcall(C_UnitAuras.GetPlayerAuraBySpellID, aura)
+    if ok and open(a) then return "tank" end
+  end
+  return "dd"
+end
+-- Mode in effect: the saved choice, or detected with "auto" (also when nothing is saved).
+local function currentMode()
+  local m = db and db.mode
+  if m == "tank" or m == "dd" then return m end
+  return detectMode()
+end
+
+-- Colour key of a row (see C).
+-- Mode tank: red only if a group member (not me, not a tank) provably has it.
+-- Mode dd: red only if I provably have it (my readable threat status, or it provably targets me);
+-- yellow from my readable threat; green only for a group member with the role tank.
+local function classify(e, mode)
+  if e.idle then return "idle" end
+  if mode == "dd" then
+    if e.st == 2 or e.st == 3 or (e.holder and isPlayer(e.holder)) then return "danger" end
+    if e.st == 1 or (e.pct and e.pct >= PULL_PCT) then return "pull" end
+    if e.holder then return isOtherTank(e.holder) and "tankok" or "warn" end
+    return "none"
+  end
+  if e.st == 2 then return "shaky" end
+  if e.st == 3 or (e.holder and isPlayer(e.holder)) then return "mine" end
+  if e.st == 1 then return "high" end
+  if e.holder then return isOtherTank(e.holder) and "tank2" or "other" end
+  return "none"
+end
+local function colorFor(e, mode) return C[classify(e, mode or currentMode())] end
+-- Sort order. Tank: others' aggro (st 0) first, then high, shaky, mine, unknown, idle.
+-- DD: me, about to pull, another member, a tank, unknown, idle.
+local DD_RANK = {danger = 0, pull = 1, warn = 2, tankok = 3, none = 5, idle = 9}
+local function rank(e, mode)
+  if mode == "dd" then return DD_RANK[classify(e, mode)] end
   if e.idle then return 9 end
   if e.st then return e.st end
   return e.holder and 0 or 5
 end
+-- Legend for the header tooltip: colour key and text, per mode.
+local LEGEND = {
+  tank = {{"mine", "LEG_MINE"}, {"shaky", "LEG_SHAKY"}, {"high", "LEG_HIGH"}, {"tank2", "LEG_TANK2"},
+    {"other", "LEG_OTHER"}, {"none", "LEG_NONE"}, {"idle", "LEG_IDLE"}},
+  dd = {{"tankok", "LEG_TANKOK"}, {"pull", "LEG_PULL"}, {"warn", "LEG_WARN"}, {"danger", "LEG_DANGER"},
+    {"none", "LEG_NONE"}, {"idle", "LEG_IDLE"}},
+}
 
-local function paint(r, e)
+local function paint(r, e, mode)
   if not e then r:SetAlpha(0); r.hl:Hide(); r.heal:Hide(); return end
-  local c = colorFor(e)
+  local key = classify(e, mode)
+  local c = C[key]
   r.bar:SetMinMaxValues(0, UnitHealthMax(e.u)); r.bar:SetValue(UnitHealth(e.u))
-  r.bar:SetStatusBarColor(c[1] * 0.55, c[2] * 0.55, c[3] * 0.55, 0.9)
+  -- Mode dd, I have aggro: brighter bar and a blinking mark.
+  local k = key == "danger" and (0.6 + 0.3 * math.abs(math.sin(GetTime() * 5))) or 0.55
+  r.bar:SetStatusBarColor(c[1] * k, c[2] * k, c[3] * k, 0.9)
   r.mark:SetColorTexture(c[1], c[2], c[3], 1)
   r.name:SetText(UnitName(e.u))
   -- Is it attacking a healer in the group? Then blink the border.
@@ -264,14 +346,23 @@ local function paint(r, e)
   r:SetAlpha(band and BAND_ALPHA[band] or 1)
 end
 
+local function modeLabel()
+  local m = currentMode()
+  local name = m == "tank" and L.MODE_TANK or L.MODE_DD
+  if db and db.mode ~= "tank" and db.mode ~= "dd" then return L.MODE_AUTO_FMT:format(name) end
+  return name
+end
+
 local assigned = {}  -- row -> unit (nameplateN), reassigned only out of combat
 local function draw()
+  local mode = currentMode()
+  modeText:SetText(modeLabel())
   local group, found = groupUnits(), {}
   for i = 1, 40 do
     local e = info("nameplate" .. i, group)
     if e then e.idx = i; found[#found + 1] = e end
   end
-  for _, e in ipairs(found) do e.rank = rank(e) end
+  for _, e in ipairs(found) do e.rank = rank(e, mode) end
   table.sort(found, function(a, b) if a.rank ~= b.rank then return a.rank < b.rank end return a.idx < b.idx end)
   local byUnit = {}
   for _, e in ipairs(found) do byUnit[e.u] = e end
@@ -285,11 +376,11 @@ local function draw()
   local used = {}
   for i = 1, CLICK_ROWS do
     local e = assigned[i] and byUnit[assigned[i]]
-    paint(rows[i], e); if e then used[e.u] = true end
+    paint(rows[i], e, mode); if e then used[e.u] = true end
   end
   local k = 0
   for _, e in ipairs(found) do
-    if not used[e.u] and k < EXTRA_ROWS then k = k + 1; paint(extras[k], e) end
+    if not used[e.u] and k < EXTRA_ROWS then k = k + 1; paint(extras[k], e, mode) end
   end
   for i = k + 1, EXTRA_ROWS do paint(extras[i], nil) end
   title:SetText(#found > 0 and L.TITLE_N:format(#found) or L.TITLE)
@@ -302,7 +393,47 @@ f:SetScript("OnUpdate", function(_, dt)
   if not ok and err ~= lastErr then lastErr = err; print("|cffff5555" .. L.ERROR .. "|r " .. tostring(err)) end
 end)
 
+-- Switching the mode only changes colours and order, so it also works in combat.
+local MODES = {"auto", "tank", "dd"}
+local function setMode(m)
+  db.mode = m
+  print(L.MODE_SET:format(modeLabel()))
+  if GameTooltip and GameTooltip:IsOwned(modeBtn) then modeBtn:GetScript("OnEnter")(modeBtn)
+  elseif GameTooltip and GameTooltip:IsOwned(header) then header:GetScript("OnEnter")(header) end
+end
+local function showLegend(owner)
+  GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+  GameTooltip:AddLine(L.LEGEND_TITLE:format(modeLabel()))
+  for _, it in ipairs(LEGEND[currentMode()]) do
+    local c = C[it[1]]; GameTooltip:AddLine(L[it[2]], c[1], c[2], c[3], true)
+  end
+  GameTooltip:AddLine(L.LEGEND_HINT, 0.7, 0.7, 0.7, true)
+  GameTooltip:Show()
+end
+local function hideLegend() if GameTooltip then GameTooltip:Hide() end end
+local function onClick(self, button)
+  if not db then return end
+  if button == "RightButton" and MenuUtil and MenuUtil.CreateContextMenu then
+    MenuUtil.CreateContextMenu(self, function(_, root)
+      root:CreateTitle(L.MENU_TITLE)
+      for _, m in ipairs(MODES) do
+        root:CreateRadio(L["MENU_" .. m:upper()], function() return (db.mode or "auto") == m end, function() setMode(m) end)
+      end
+    end)
+    return
+  end
+  -- Left click (or right click without the menu API): next mode auto -> tank -> dd -> auto.
+  local cur = db.mode or "auto"
+  for i, m in ipairs(MODES) do if m == cur then setMode(MODES[i % #MODES + 1]); return end end
+  setMode("auto")
+end
+for _, b in ipairs({header, modeBtn}) do
+  b:SetScript("OnEnter", showLegend); b:SetScript("OnLeave", hideLegend); b:SetScript("OnClick", onClick)
+end
+
 if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.C, TankList_TEST.rank = info, colorFor, C, rank
+  TankList_TEST.classify, TankList_TEST.detectMode, TankList_TEST.currentMode, TankList_TEST.LEGEND = classify, detectMode, currentMode, LEGEND
+  TankList_TEST.slash = function(msg) SlashCmdList.TANKLIST(msg) end
   TankList_TEST.setdb = function(t) db = t end end
 f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("SPELLS_CHANGED")
 f:SetScript("OnEvent", function(_, ev, name)
@@ -310,6 +441,7 @@ f:SetScript("OnEvent", function(_, ev, name)
   if name ~= "TankList" then return end
   TankListDB = TankListDB or {}; db = TankListDB
   if db.all ~= true then db.all = false end -- default: only enemies linked to your group
+  if db.mode ~= "tank" and db.mode ~= "dd" then db.mode = "auto" end
   f:ClearAllPoints()
   if db.pos then f:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
   else f:SetPoint("RIGHT", UIParent, "RIGHT", -260, 80) end
@@ -326,6 +458,10 @@ SlashCmdList.TANKLIST = function(msg)
   elseif cmd == "reset" then db.pos = nil; f:ClearAllPoints(); f:SetPoint("RIGHT", UIParent, "RIGHT", -260, 80)
   elseif cmd == "scale" and tonumber(arg) then db.scale = math.max(0.5, math.min(2, tonumber(arg))); f:SetScale(db.scale)
   elseif cmd == "all" then db.all = not db.all; print(L.IDLE:format(db.all and L.ON or L.OFF))
+  elseif cmd == "mode" then
+    local a = arg:lower():gsub("%s+$", "")
+    local m = ({tank = "tank", dd = "dd", dps = "dd", heal = "dd", healer = "dd", heiler = "dd", auto = "auto"})[a]
+    if m then setMode(m) else print(L.MODE_SET:format(modeLabel())); print(L.MODE_HELP) end
   elseif cmd == "debug" then
     local n = 0
     for i = 1, 40 do
@@ -334,10 +470,8 @@ SlashCmdList.TANKLIST = function(msg)
         n = n + 1
         local _, st, pct = UnitDetailedThreatSituation("player", u)
         local e = info(u, groupUnits())
-        local c = e and colorFor(e)
-        local cname = "hidden"
-        for k, v in pairs(C) do if v == c then cname = k end end
-        print(string.format("%s attackable=%s combat=%s st=%s pct=%s target=%s guid=%s -> %s (%s, holder=%s)", u,
+        local cname = e and classify(e, currentMode()) or "hidden"
+        print(string.format("[%s] %s attackable=%s combat=%s st=%s pct=%s target=%s guid=%s -> %s (%s, holder=%s)", currentMode(), u,
           show(UnitCanAttack("player", u)), show(UnitAffectingCombat(u)), show(st), show(pct),
           yes(UnitExists(u .. "target")) and show(UnitName(u .. "target")) or "no", show(UnitGUID(u .. "target")),
           cname, e and tostring(e.why) or "-", e and tostring(e.holder) or "-"))

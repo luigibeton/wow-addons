@@ -1,3 +1,10 @@
+# TankList 1.3.0
+
+- Modus „Tank“ oder „kein Tank“ (DD/Heiler), denn er bestimmt die Farben. Kein Tank: Grün = ein Tank der Gruppe hat ihn, Rot (blinkend) = du hast ihn, Orange = ein anderes Gruppenmitglied (kein Tank) hat ihn, Gelb = deine Bedrohung ist hoch (ab 80 %), du ziehst ihn gleich, Hellgrau = unbekannt. Tank: wie bisher.
+- Standard „auto“: nach zugewiesener Gruppenrolle, sonst Spezialisierung, sonst Klasse und Haltung (Verteidigungshaltung, Bärengestalt, Zorn der Gerechtigkeit). Umschalten: Knopf rechts in der Kopfzeile (Linksklick wechselt, Rechtsklick Menü) oder `/tl mode tank|dd|auto`, wird gespeichert. Der Modus steht klein in der Kopfzeile, ihr Tooltip erklärt die Farben.
+- Rot weiterhin nie aus Unwissen: geheime oder fehlende Werte geben kein Rot.
+- Mode "tank" or "not a tank" (DD/healer), which sets the colours. Default "auto" (group role, spec, class and stance); switch with the header button or `/tl mode tank|dd|auto`; colour legend in the header tooltip.
+
 # TankList 1.2.0
 
 - Texte in der Sprache des Spiels: Deutsch (Titel „Gegner“, Entfernung „Nahkampf/Sturm/30 m/weit“, „+ Heiler“, Chatmeldungen und `/tl`-Hilfe), sonst Englisch.
