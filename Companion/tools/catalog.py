@@ -11,8 +11,14 @@ import sys
 LAUNCHER_TITLE = "Questbond Launcher"
 LAUNCHER_CHANGELOG = Path(__file__).resolve().parents[1] / "CHANGELOG.md"
 EVIDENCE_FIELD = "Client-Beleg:"
-# Same canonical format as Companion/feedback/src/index.js (ID and newID).
+# Canonical format from Companion/feedback/src/index.js (ID and newID).
 FEEDBACK_ID = re.compile(r"FB-[0-9A-HJKMNP-TV-Z]{4}(?:-[0-9A-HJKMNP-TV-Z]{4}){3}")
+PLACEHOLDER_ID = re.compile(r"FB-([0-9A-Z])\1{3}(?:-\1{4}){3}")
+# Older headings can have a parenthesized suffix after the component version.
+VERSION_HEADING = re.compile(
+    r" {0,3}#[ \t]+.+?[ \t]+([0-9]+\.[0-9]+\.[0-9]+)(?:[ \t]+\([^()]*\))?[ \t]*"
+)
+CODE_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 UNCHECKED = "im Client ungeprüft"
 
 DOWNLOAD_NOTES = """## Downloads
@@ -30,36 +36,58 @@ def toc_field(toc, key):
     return m.group(1) if m else ""
 
 
+def markdown_lines(lines):
+    """Mark fenced code so its contents cannot introduce headings or evidence."""
+    fence = ""
+    for line in lines:
+        marker = CODE_FENCE.fullmatch(line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+            yield line, True
+        elif marker and (marker[1][0] == "~" or "`" not in marker[2]):
+            fence = marker[1]
+            yield line, True
+        else:
+            yield line, False
+
+
 def version_body(path, version):
     try:
-        sections = re.split(r"^#[ \t]+", path.read_text(encoding="utf-8-sig"), flags=re.M)
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
     except FileNotFoundError:
-        return ""
+        return []
 
     matches = []
-    for section in sections[1:]:
-        heading, _, body = section.partition("\n")
-        # Older headings can have a parenthesized suffix after the component version.
-        words = heading.split(" (", 1)[0].split()
-        if len(words) > 1 and words[-1] == version:
-            matches.append(body.strip())
-    return matches[0] if len(matches) == 1 else ""
+    body = None
+    for line, in_code in markdown_lines(lines):
+        heading = None if in_code else VERSION_HEADING.fullmatch(line)
+        if heading:
+            body = [] if heading[1] == version else None
+            if body is not None:
+                matches.append(body)
+        elif body is not None:
+            body.append((line, in_code))
+    return matches[0] if len(matches) == 1 else []
 
 
 def release_note(path, title, version):
-    lines = version_body(path, version).splitlines()
+    lines = version_body(path, version)
     # One standalone metadata line, first after the heading. Ambiguous or malformed
     # declarations are treated like a missing declaration and kept out of the public text.
-    fields = [line for line in lines if line.startswith(EVIDENCE_FIELD)]
+    fields = [line for line, in_code in lines if not in_code and line.startswith(EVIDENCE_FIELD)]
+    first_line = next((line for line, _ in lines if line.strip()), "")
     evidence = ""
-    if len(fields) == 1 and fields[0] == lines[0]:
+    if fields == [first_line]:
         evidence = fields[0][len(EVIDENCE_FIELD):].strip()
-    if FEEDBACK_ID.fullmatch(evidence):
+    if FEEDBACK_ID.fullmatch(evidence) and not PLACEHOLDER_ID.fullmatch(evidence):
         status = f"{EVIDENCE_FIELD} {evidence}"
         metadata = {"client_evidence": evidence}
     else:
         status, metadata = UNCHECKED, {"client_label": UNCHECKED}
-    changes = "\n".join(line for line in lines if not line.startswith(EVIDENCE_FIELD)).strip()
+    changes = "\n".join(
+        line for line, in_code in lines if in_code or not line.startswith(EVIDENCE_FIELD)
+    ).strip()
     parts = [f"# {title} {version}".rstrip(), status, changes]
     return {**metadata, "changelog": "\n\n".join(part for part in parts if part)}
 

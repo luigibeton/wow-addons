@@ -28,7 +28,7 @@ Neues Addon: Ordner anlegen und in `release.yml` beim Packen und beim Katalog ei
 Vor dem Tag die passende Version in der `CHANGELOG.md` des Addons oder in
 [`Companion/CHANGELOG.md`](Companion/CHANGELOG.md) ergänzen. Wenn ein Feedback die Prüfung dieser
 Version im WoW-Client belegt, steht direkt nach dem Versionskopf auf einer eigenen Zeile
-`Client-Beleg: FB-XXXX-XXXX-XXXX-XXXX` mit der tatsächlichen Feedback-ID. Ohne gültigen Beleg
+`Client-Beleg: <Feedback-ID>` mit der tatsächlichen Feedback-ID. Ohne gültigen Beleg
 erzeugt der Workflow je Komponente „im Client ungeprüft“ und veröffentlicht regulär.
 Die lokale Wächter-Probe läuft mit `python3 -I tests/test_release_notes.py`.
 Ein Push auf `main` baut alles nur zur Probe

@@ -2,6 +2,8 @@
 """Local release-note probe. Runs the production generator on disposable releases."""
 import json
 from pathlib import Path
+import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -9,7 +11,8 @@ import unittest
 import zipfile
 
 
-GENERATOR = Path(__file__).resolve().parents[1] / "Companion" / "tools" / "catalog.py"
+REPO = Path(__file__).resolve().parents[1]
+GENERATOR = REPO / "Companion" / "tools" / "catalog.py"
 LAUNCHER = "Questbond Launcher"
 ADDONS = {"Questbond": "Questbond", "TankList": "TankList", "TavernHoldem": "Tavern Hold'em"}
 VERSION = "2.3.4"
@@ -121,6 +124,58 @@ class ReleaseNotesProbe(unittest.TestCase):
         self.assert_status(tl, "TankList", False, changes=False)
         self.assert_status(tavern, ADDONS["TavernHoldem"], False)
         self.assertNotIn("Client-Beleg:", notes)
+
+    def test_placeholder_evidence_still_allows_release(self):
+        placeholder = "FB-XXXX-XXXX-XXXX-XXXX"
+        zeros = "FB-0000-0000-0000-0000"
+        repeated = "FB-AAAA-AAAA-AAAA-AAAA"
+        catalog, notes = self.generate(
+            section(LAUNCHER, f"Client-Beleg: {placeholder}"),
+            {
+                "Questbond": section("Questbond", f"Client-Beleg: {zeros}"),
+                "TankList": section("TankList", f"Client-Beleg: {repeated}"),
+            },
+        )
+        self.assert_status(catalog["launcher"], LAUNCHER, False)
+        self.assert_status(catalog["addons"][0], "Questbond", False)
+        self.assert_status(catalog["addons"][1], "TankList", False)
+        for value in (placeholder, zeros, repeated):
+            self.assertNotIn(value, notes)
+
+    def test_only_version_headings_outside_code_split_notes(self):
+        examples = (
+            "````sh\n# Shell-Kommentar\n```\n# Questbond 2.3.4\n"
+            "Client-Beleg: Beispiel im Code\n````\n"
+            "~~~sh\n# Questbond 2.3.4\n~~~\n"
+            "# Erklärung\n\nAuch dieser Absatz bleibt erhalten.\n"
+        )
+        current = section("Questbond", EVIDENCE_LINE)
+        history = section("Questbond", version="2.3.3")
+        catalog, notes = self.generate("", {"Questbond": current + examples + history})
+        entry = catalog["addons"][0]
+        self.assertEqual(entry["client_evidence"], FEEDBACK_ID)
+        self.assertIn(examples.rstrip(), entry["changelog"])
+        self.assertIn(examples.rstrip(), notes)
+        self.assertNotIn("2.3.3", notes)
+
+    def test_workflow_generates_and_publishes_same_notes_file(self):
+        workflow = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        release_job = workflow.split("\n  release:\n", 1)[1]
+        joined_lines = re.sub(r"\\\n[ \t]*", " ", release_job)
+        note_commands = [
+            shlex.split(line, comments=True)
+            for line in joined_lines.splitlines()
+            if not line.lstrip().startswith("#")
+            and re.search(r"notes\.md|--notes-file|\bgh\s+release\s+create\b|\bcatalog\.py\b", line)
+        ]
+        self.assertEqual(len(note_commands), 2)
+        generate, publish = note_commands
+        self.assertEqual(generate[:5], [
+            "python3", "-I", "Companion/tools/catalog.py", "--notes-file", "notes.md",
+        ])
+        self.assertEqual(publish[:3], ["gh", "release", "create"])
+        self.assertEqual(publish[-2:], ["--notes-file", "notes.md"])
+        self.assertEqual(sum("notes.md" in arg for cmd in note_commands for arg in cmd), 2)
 
 
 if __name__ == "__main__":

@@ -9,10 +9,13 @@ Das ausführliche Design steht in [Questbond/DESIGN.md](../Questbond/DESIGN.md),
 Die Addon-Changelogs und [Companion/CHANGELOG.md](CHANGELOG.md) haben pro Version eine Überschrift
 nach dem Muster `# <Name> <Version>`. `Companion/tools/catalog.py` wählt genau den Abschnitt zur
 Version aus der Addon-TOC beziehungsweise zur geprüften Launcher-Version aus `app/main.go`.
+Nur Versionsüberschriften außerhalb eingezäunter Markdown-Codeblöcke beginnen einen Abschnitt.
 Der Release-Tag kann von diesen Versionen abweichen. Als erste nichtleere Zeile nach dem
 Versionskopf kann genau ein Feld `Client-Beleg: <Feedback-ID>` stehen. Der Eintrag stammt vom
 Release-Verantwortlichen. Das Werkzeug prüft lokal das kanonische Format des Feedback-Workers
-mit Präfix `FB-` und 16 Crockford-Zeichen in vier Vierergruppen. Es ruft keine Meldungen ab.
+mit Präfix `FB-` und 16 Crockford-Zeichen in vier Vierergruppen. Folgen aus nur einem Zeichen,
+etwa Nullmuster, gelten als Platzhalter. Der Beleg ist eine Selbstauskunft. Das Werkzeug ruft
+keine Meldungen ab und prüft weder die Existenz der ID noch ihre Zuordnung zur Version.
 Ohne passenden Abschnitt oder eindeutigen gültigen Beleg erzeugt es „im Client ungeprüft“ für
 diese Komponente. Die Kennzeichnung hat keinen Einfluss auf die Veröffentlichung oder Installation.
 
@@ -26,7 +29,7 @@ Die bestehende Katalog-Schnittstelle bleibt durch die zusätzlichen JSON-Felder 
 
 Die lokale und tägliche Wächter-Probe `python3 -I tests/test_release_notes.py` prüft Katalog und
 GitHub-Text mit künstlichen Releases. Sie prüft beide Ausgänge für Launcher und Addons sowie
-gemischte, veraltete und ungültige Belege.
+gemischte, veraltete und ungültige Belege, Codeblöcke und die Übergabe der Notizdatei im Workflow.
 
 - Handgeschriebene Änderungen je Versionsabschnitt sind das Vorbild. Die vorhandenen H1-Köpfe
   der Addon-Changelogs bleiben das Eingabeformat. [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
