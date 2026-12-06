@@ -24,7 +24,14 @@ Die Version jedes Addons steht in seiner TOC unter `## Version`. Der Launcher ak
 standardmäßig automatisch. Neue Addons installiert er nach einem Klick. Questbond übernimmt weiterhin Installationen von Hearthbound/GruppenStand. Neue
 Katalog-Addons zeigt das Fenster als „Neu“. Download für
 Freunde, fest: <https://github.com/luigibeton/wow-addons/releases/latest/download/QuestbondLauncher.exe>.
-Neues Addon: Ordner anlegen, in `release.yml` bei Zips und `catalog.py` eintragen. Vor dem Tag die `CHANGELOG.md` ergänzen. Ein Push auf `main` baut alles nur zur Probe
+Neues Addon: Ordner anlegen und in `release.yml` beim Packen und beim Katalog eintragen.
+Vor dem Tag die passende Version in der `CHANGELOG.md` des Addons oder in
+[`Companion/CHANGELOG.md`](Companion/CHANGELOG.md) ergänzen. Wenn ein Feedback die Prüfung dieser
+Version im WoW-Client belegt, steht direkt nach dem Versionskopf auf einer eigenen Zeile
+`Client-Beleg: FB-XXXX-XXXX-XXXX-XXXX` mit der tatsächlichen Feedback-ID. Ohne gültigen Beleg
+erzeugt der Workflow je Komponente „im Client ungeprüft“ und veröffentlicht regulär.
+Die lokale Wächter-Probe läuft mit `python3 -I tests/test_release_notes.py`.
+Ein Push auf `main` baut alles nur zur Probe
 (Artefakte im Actions-Lauf). Die App fragt `releases/latest` beim Start und alle 30 Minuten ab.
 Kein CurseForge: die Tags `tanklist-v1.1.0` (einmal hochgeladen) und `companion-v0.4.0` sind Altlasten.
 

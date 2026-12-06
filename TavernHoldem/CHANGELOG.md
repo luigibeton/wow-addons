@@ -2,8 +2,7 @@
 
 - **Fenstergröße einstellbar.** Unten rechts gibt es einen Griff: Ziehen macht den ganzen Tisch kleiner oder größer, Sitze, Karten, Chips und Schrift wachsen mit, nichts überlappt und nichts wird abgeschnitten. Von 80 % bis 160 %, nie größer als der Bildschirm; das Seitenverhältnis bleibt. Die Größe wird gespeichert. Zurück auf 100 % über das Menü. Im Kampf lässt sich die Größe nicht ändern, der Griff ist dann ausgeblendet.
 - Auf kleinen Bildschirmen öffnet sich das Fenster gleich so groß, dass es passt.
-- Im Client noch ungeprüft.
-- **Resizable window.** Drag the grip at the bottom right: the whole table scales, seats, cards, chips and text included, nothing overlaps or gets cut. 80 % to 160 %, never bigger than the screen, aspect kept, size saved; back to 100 % in the menu. Not in combat. Not yet checked in the client.
+- **Resizable window.** Drag the grip at the bottom right: the whole table scales, seats, cards, chips and text included, nothing overlaps or gets cut. 80 % to 160 %, never bigger than the screen, aspect kept, size saved; back to 100 % in the menu. Not in combat.
 
 # Tavern Hold'em 0.5.0
 

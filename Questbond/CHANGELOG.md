@@ -1,4 +1,4 @@
-# Questbond 0.9.2 (im Client ungeprüft)
+# Questbond 0.9.2
 
 - Nachzügler zeigt nur noch Quests, bei denen mindestens ein Freund weiter ist als du (nicht angenommen < im Log < fertig < abgegeben). Hast du eine Quest fertig und die Freunde haben sie nur im Log, steht sie nicht mehr da. „Alle anderen“ heißt: alle mit bekanntem Stand sind weiter. Noch eine Lücke: ist ein Freund fertig, aber hat nicht abgegeben, während du sie im Log hast, erscheint sie noch nicht, weil „fertig“ von Freunden noch nicht übertragen wird.
 - Klick auf eine Quest (Tracker und Fenster) öffnet Questies Journey auf ihrer Zone mit der Quest ausgewählt. Das ging seit 0.5.0 nicht: Questie 12.18.0 hat den aufgerufenen Weg nicht. Fehlt Questie oder lädt es noch, steht eine klare Zeile im Chat. Geht es nicht über Questie, öffnet sich bei nicht angenommenen Quests die Weltkarte auf der Zone des Questgebers mit Kartenpunkt.

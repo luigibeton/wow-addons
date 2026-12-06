@@ -45,3 +45,5 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: GITLEAKS="$RUNNER_TEMP/gitleaks" bash .github/waechter.sh
+      - name: Lokale Probe für Release-Notizen
+        run: python3 -I tests/test_release_notes.py

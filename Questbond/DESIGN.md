@@ -498,9 +498,11 @@ Standardbrowser. Schutz: zufälliger Token in der Seiten-URL und im Header `X-To
 hell/dunkel nach System.
 
 - **Katalog:** `addons.json` im Release (`Companion/tools/catalog.py` aus TOC und CHANGELOG):
-  Name (= Ordner), Titel, Notes/Notes-deDE, Version, Changelog (erster Abschnitt), Datei, SHA-256,
+  Name (= Ordner), Titel, Notes/Notes-deDE, Version, Changelog zur TOC-Version mit erzeugtem
+  Client-Prüfstatus, Datei, SHA-256,
   Größe. Gilt nur, wenn die Prüfsummen zu `SHA256SUMS` passen; Namen nur `[A-Za-z0-9_.-]`, nie
   `QuestbondData`. Release ohne Katalog (v0.6.0): Katalog aus `Questbond.zip`/`TankList.zip`.
+  Format und Probe stehen im [Launcher-Design](../Companion/DESIGN.md#release-notizen-und-client-beleg).
 - **Status je Addon** (Katalog-Version gegen TOC-Version im Ordner): nicht installiert, aktuell,
   Update verfügbar, neuer als Release (kein Downgrade), Entwicklerordner (`.git` oder Verknüpfung,
   wird nie angefasst). Knöpfe Installieren, Aktualisieren, Entfernen, oben „Alle aktualisieren“ und

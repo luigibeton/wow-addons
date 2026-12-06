@@ -202,28 +202,20 @@ jobs:
           previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           launcher_version=$(python3 -I Companion/tools/release_version.py "$GITHUB_REF_NAME" "$previous")
           echo "launcher_version=$launcher_version" >> "$GITHUB_OUTPUT"
-      - name: Create GitHub release
+      - name: Generate catalog, release notes and checksums
         env:
-          GH_TOKEN: ${{ github.token }}
           LAUNCHER_VERSION: ${{ steps.check-version.outputs.launcher_version }}
         run: |
-          ver="${GITHUB_REF_NAME#v}"
           cp Companion/ANLEITUNG.txt dist/ANLEITUNG.txt
           cp dist/QuestbondLauncher.exe dist/Questbond.exe # name of launcher 0.6.0
-          python3 -I Companion/tools/catalog.py "$GITHUB_REF_NAME" "$LAUNCHER_VERSION" dist Questbond TankList TavernHoldem > dist/addons.json
+          python3 -I Companion/tools/catalog.py --notes-file notes.md \
+            "$GITHUB_REF_NAME" "$LAUNCHER_VERSION" dist Questbond TankList TavernHoldem > dist/addons.json
           cat dist/addons.json
           (cd dist && sha256sum addons.json Questbond.zip TankList.zip TavernHoldem.zip QuestbondLauncher.exe Questbond.exe \
             QuestbondLauncher-mac.zip Questbond-mac.zip ANLEITUNG.txt > SHA256SUMS && cat SHA256SUMS)
-          qb=$(awk -F: '/^## Version:/ { gsub(/[ \t\r]/, "", $2); print $2; exit }' Questbond/Questbond.toc)
-          tl=$(awk -F: '/^## Version:/ { gsub(/[ \t\r]/, "", $2); print $2; exit }' TankList/TankList.toc)
-          th=$(awk -F: '/^## Version:/ { gsub(/[ \t\r]/, "", $2); print $2; exit }' TavernHoldem/TavernHoldem.toc)
-          cat > notes.md <<NOTES
-          Questbond Launcher $LAUNCHER_VERSION with the addons Questbond $qb, TankList $tl and Tavern Hold'em $th for WoW Forever.
-
-          - Windows: \`QuestbondLauncher.exe\` (nothing to unpack; unsigned: "More info" → "Run anyway"). It keeps installed addons up to date and updates itself when a new launcher version is available.
-          - macOS: \`QuestbondLauncher-mac.zip\` (Apple Silicon + Intel; unsigned: right-click → Open).
-          - \`Questbond.exe\`, \`Questbond-mac.zip\`: the same app under its old name (self-update of 0.6.0).
-          - Addons by hand: \`Questbond.zip\`, \`TankList.zip\`, \`TavernHoldem.zip\` into \`_forever_/Interface/AddOns\`.
-          - Anleitung / instructions: \`ANLEITUNG.txt\`. Checksums: \`SHA256SUMS\`.
-          NOTES
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
           gh release create "$GITHUB_REF_NAME" dist/* --latest --title "Questbond $ver" --notes-file notes.md
