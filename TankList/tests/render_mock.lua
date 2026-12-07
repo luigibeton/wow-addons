@@ -125,6 +125,10 @@ local time = 0
 function GetTime() return time end
 function GetLocale() return locale end
 function InCombatLockdown() return false end
+-- 1.7: secure key path (no effect on the picture) and key bindings (none bound).
+function SecureHandlerSetFrameRef() end
+function SecureHandlerWrapScript() end
+function GetBindingKey() return nil end
 function UnitExists(u) local b = u:match("^(.-)target$"); if b then return W.tgt[b] ~= nil end return W.units[u] ~= nil end
 function UnitCanAttack(_, u) return W.units[u] and W.units[u].enemy or false end
 function UnitIsDead() return false end

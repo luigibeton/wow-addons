@@ -1,0 +1,16 @@
+<Bindings>
+	<!-- TankList 1.7: own keys through the list (Options > Keybindings > AddOns > TankList).
+	     Each binding clicks a secure button of TankList; names are set in TankList.lua. -->
+	<Binding name="CLICK TankListNext:LeftButton" header="TANKLIST" category="ADDONS"/>
+	<Binding name="CLICK TankListPrev:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK TankListRow1:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK TankListRow2:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK TankListRow3:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK TankListRow4:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK TankListRow5:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK TankListRow6:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK TankListRow7:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK TankListRow8:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK TankListRow9:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK TankListRow10:LeftButton" category="ADDONS"/>
+</Bindings>

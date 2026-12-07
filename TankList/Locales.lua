@@ -43,6 +43,20 @@ L.enUS = {
   LEG_DANGER = "Pulsing red: you have aggro – danger",
   LEG_NONE = "Light grey: fighting your group, aggro unknown",
   LEG_IDLE = "Dark grey (only with /tl all): hostile, no link to your group",
+  -- 1.7: row numbers, click lock, own keys through the list
+  KEYS_LEGEND = "Numbers left of the rows: these rows can be clicked, in this order. Yellow number: your \"next entry\" key targets it next. A dash: cannot be clicked right now (in combat WoW freezes the clickable rows). Keys: Options > Keybindings > AddOns.",
+  KEY_NEXT = "TankList: next entry", KEY_PREV = "TankList: previous entry", KEY_ROW = "TankList: row %d",
+  TIP_ROW = "Row %d",
+  TIP_CLICK = "Click: target this enemy.",
+  TIP_CLICK_KEY = "Click or %s: target this enemy.",
+  TIP_STEP = "Next / previous entry: %s / %s. The yellow number is next.",
+  TIP_BIND = "Own keys for next entry, previous entry and each row: Options > Keybindings > AddOns. Tab is WoW's own order, which addons cannot see.",
+  TIP_FROZEN = "In combat WoW freezes the clickable rows: each number keeps its enemy until the fight ends. New enemies appear below with a dash.",
+  TIP_NOCLICK = "Cannot be clicked right now",
+  TIP_EXTRA_COMBAT = "Joined during the fight. WoW only lets TankList make rows clickable outside of combat; after the fight this enemy gets a number. Until then: Tab, or click its nameplate.",
+  TIP_EXTRA_FULL = "Only the first 10 rows can be clicked. Use Tab or click its nameplate.",
+  LOCK_COMBAT = "Dash: clickable after combat",
+  LOCK_FULL = "Dash: only rows 1-10 can be clicked",
 }
 L.deDE = {
   TITLE = "Gegner",
@@ -84,6 +98,19 @@ L.deDE = {
   LEG_DANGER = "Pulsierendes Rot: du hast die Aggro – Gefahr",
   LEG_NONE = "Hellgrau: kämpft mit deiner Gruppe, Aggro unbekannt",
   LEG_IDLE = "Dunkelgrau (nur mit /tl all): feindlich, ohne Bezug zur Gruppe",
+  KEYS_LEGEND = "Nummern links neben den Zeilen: Diese Zeilen sind anklickbar, in dieser Reihenfolge. Gelbe Nummer: Deine Taste „Nächster Eintrag“ wählt sie als Nächstes. Strich: gerade nicht anklickbar (im Kampf friert WoW die anklickbaren Zeilen ein). Tasten: Optionen > Tastaturbelegung > AddOns.",
+  KEY_NEXT = "TankList: nächster Eintrag", KEY_PREV = "TankList: vorheriger Eintrag", KEY_ROW = "TankList: Zeile %d",
+  TIP_ROW = "Zeile %d",
+  TIP_CLICK = "Klick: diesen Gegner als Ziel wählen.",
+  TIP_CLICK_KEY = "Klick oder %s: diesen Gegner als Ziel wählen.",
+  TIP_STEP = "Nächster / vorheriger Eintrag: %s / %s. Die gelbe Nummer kommt als Nächstes.",
+  TIP_BIND = "Eigene Tasten für nächsten Eintrag, vorherigen Eintrag und jede Zeile: Optionen > Tastaturbelegung > AddOns. Tab folgt WoWs eigener Reihenfolge, die Addons nicht sehen.",
+  TIP_FROZEN = "Im Kampf friert WoW die anklickbaren Zeilen ein: Jede Nummer behält ihren Gegner bis zum Kampfende. Neue Gegner erscheinen darunter mit Strich.",
+  TIP_NOCLICK = "Gerade nicht anklickbar",
+  TIP_EXTRA_COMBAT = "Im Kampf dazugekommen. WoW lässt TankList Zeilen nur außerhalb des Kampfes anklickbar machen; nach dem Kampf bekommt dieser Gegner eine Nummer. Bis dahin: Tab oder Klick auf seine Namensplakette.",
+  TIP_EXTRA_FULL = "Nur die ersten 10 Zeilen sind anklickbar. Tab oder Klick auf die Namensplakette geht.",
+  LOCK_COMBAT = "Strich: nach dem Kampf anklickbar",
+  LOCK_FULL = "Strich: nur Zeilen 1–10 anklickbar",
 }
 
 local locale = GetLocale and GetLocale() or "enUS"

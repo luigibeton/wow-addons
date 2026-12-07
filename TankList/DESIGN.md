@@ -49,6 +49,77 @@ TankList macht es genauso:
   Höhe und Position in `TankListDB` gespeichert. Ist die Höhe nicht größer als die
   automatische, folgt die Höhe wieder der Liste.
 
+## Klicken und Tastenweg (1.7.0)
+
+Owner-Rückmeldung: Man weiß nicht, in welcher Reihenfolge Tab die Gegner wählt, und nicht, wann
+eine Zeile anklickbar ist. Belege aus den Forever-Quellen (Basis-URL wie unter „Zauberleiste“).
+
+**Tab-Reihenfolge.** `TargetNearestEnemy(reverse)` hat keinen Rückgabewert und ist
+`SecretArguments = "AllowedWhenUntainted"`, also nur für Blizzard-Code; `TargetUnit` trägt
+`HasRestrictions` (`Blizzard_APIDocumentationGenerated/TargetScriptDocumentation.lua`, Zeile
+118–126 und 197–205). Die Reihenfolge bestimmt der Client, ein Addon kann sie weder lesen noch
+ändern. Erlaubt ist ein eigener Weg über sichere Knöpfe: `SecureActionButtonTemplate` mit
+`type = "target"` ruft `TargetUnit(unit)` im sicheren Code auf (`Blizzard_FrameXML/SecureTemplates.lua`,
+Zeile 506–520), ausgelöst durch einen Klick oder eine Taste des Spielers.
+
+**Klick-Sperre.** Die anklickbaren Zeilen 1–10 sind `SecureUnitButtonTemplate` (`makeRow`).
+Ihr Gegner steht im Attribut `unit`, das `draw()` nur außerhalb des Kampfes neu setzt, ebenso
+`EnableMouse` (Block `if not InCombatLockdown()`). Attribute und Maus geschützter Frames darf
+Addon-Code im Kampf nicht ändern (`EnableMouse` ist `IsProtectedFunction`,
+`SimpleScriptRegionAPIDocumentation.lua`, Zeile 73; Blizzards eigener Hinweis zum Setzen von
+Attributen geschützter Frames im Kampf: `Blizzard_RestrictedAddOnEnvironment/SecureHandlers.lua`,
+Zeile 435–438). Deshalb friert die Zuordnung bei Kampfbeginn ein. Neue Gegner kommen in die
+Zusatzzeilen 11–16 (einfache Frames, nicht anklickbar), ebenso außerhalb des Kampfes jeder
+Gegner nach dem zehnten. Bis 1.6.3 war das unsichtbar.
+
+**Anzeige.** Links neben jeder anklickbaren Zeile steht ihre Nummer (grau, Kopfzeilen-Schrift),
+neben den übrigen ein Strich. Der Zielpfeil steht links neben der Nummer. Gibt es Zeilen mit
+Strich, sagt eine graue Fußzeile „Strich: nach dem Kampf anklickbar“ bzw. „Strich: nur Zeilen
+1–10 anklickbar“. Der Tooltip einer Zeile nennt Nummer, Klick und belegte Taste,
+die Tasten für nächsten und vorherigen Eintrag (oder wo man sie belegt) und im Kampf, dass die
+Nummern ihren Gegner bis Kampfende behalten. Über einer Strich-Zeile sagt er, warum sie nicht
+anklickbar ist (Kampf: nach dem Kampf; sonst: nur 10 Zeilen) und dass Tab oder ein Klick auf die
+Namensplakette weiter geht. Strich-Zeilen nehmen nur Mausbewegung an, keine Klicks
+(`SetMouseClickEnabled(false)` beim Laden, `SetMouseMotionEnabled` nur bei belegter Zeile);
+sie sind nicht geschützt, also auch im Kampf erlaubt.
+
+**Tastenweg.** `Bindings.xml` legt in der Kategorie „AddOns“ zwölf Tasten an:
+„TankList: nächster Eintrag“, „vorheriger Eintrag“ und „Zeile 1“ bis „Zeile 10“. Jede klickt
+einen sicheren Knopf (`CLICK TankListNext:LeftButton`, `TankListPrev`, `TankListRowN`). Der
+Spieler belegt sie selbst (Optionen > Tastaturbelegung). Die Namen setzt `TankList.lua` aus den
+Sprachtexten (`BINDING_NAME_…`).
+
+- `TankListNext`/`TankListPrev` sind `SecureActionButtonTemplate` mit `type = "target"`. Ein
+  Schnipsel über `SecureHandlerWrapScript` (`SecureHandlers.lua`, Zeile 602; Ablauf
+  `Wrapped_Click`, Zeile 272) läuft vor dem Zielen im geschützten Umfeld, auch im Kampf. Es geht
+  vom Zeiger `tl-index` (Attribut an `TankListNext`) eine Zeile weiter bzw. zurück, mit
+  Umlauf, und nimmt die erste Zeile, deren `unit` existiert und nicht tot ist
+  (`UnitExists`, `UnitIsDead`: `RestrictedEnvironment.lua`, Zeile 81–92; Rahmenzugriff über
+  `GetFrameRef`/`GetAttribute`/`SetAttribute`: `RestrictedFrames.lua`, Zeile 192, 205, 522).
+  Findet es keine, bricht es den Klick ab (`return false`).
+- Eine Taste schickt Drücken und Loslassen. Nur das Drücken geht weiter; das Loslassen nutzt
+  dieselbe Unit. So zielt die Taste genau einmal, egal ob `ActionButtonUseKeyDown` an ist
+  (`SecureActionButton_OnClick`, `SecureTemplates.lua`, Zeile 802–822).
+- Klick oder Taste auf Zeile N setzt den Zeiger auf N (Schnipsel an jeder Zeile). Außerhalb des
+  Kampfes setzt `draw()` ihn auf die Zeile des aktuellen Ziels, also auch nach Tab.
+- Das Schnipsel sieht nur die Attribute der zehn sicheren Zeilen. Im Kampf läuft der Tastenweg
+  deshalb genau über die nummerierten Zeilen in ihrer eingefrorenen Reihenfolge, nie über Strich-Zeilen.
+- Ist „nächster Eintrag“ belegt, färbt `draw()` die Nummer gelb, die als Nächstes kommt (gleiche
+  Regel mit lesbaren Werten). Ohne Belegung bleiben alle Nummern grau.
+- Wrapping und Rahmenverweise geschehen beim Laden; die SecureHandlers-API selbst geht im
+  Kampf nicht (`SecureHandlers.lua`, Zeile 435–438).
+
+**Grenzen.** Nicht machbar: Tab umsortieren, Strich-Zeilen im Kampf anklickbar machen,
+Zeilen im Kampf neu nummerieren. Eine Nummer, deren Gegner im Kampf verschwindet, bleibt bis
+Kampfende leer; bekommt ein neuer Gegner dasselbe Namensplaketten-Token, zielt sie auf ihn.
+
+**Tests** (`tests/test_logic.lua`, Mock nach den genannten Quellen; das Schnipsel läuft dort in
+einer Umgebung, die nur die erlaubten Funktionen kennt): Reihenfolge vor und zurück mit Umlauf,
+leere und tote Zeilen übersprungen, ein Schritt je Tastendruck in beiden Einstellungen, Zeilenklick setzt
+den Zeiger, Ziel außerhalb des Kampfes setzt ihn, im Kampf nie Strich-Zeilen und keine
+geschützten Aufrufe, gelbe Nummer nur mit Taste, Fußzeile und Tooltips, `Bindings.xml` klickt
+nur vorhandene sichere Knöpfe. Im Client ungeprüft.
+
 ## Zeile
 
 Zeilenabstand 20 (vorher 18), Zeilenhöhe 18. Oben die Textzeile: Bedrohungsmarke, Gegnername,

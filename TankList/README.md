@@ -18,7 +18,8 @@ fighting you or your group, its health, your threat and who has aggro.
 - Enemies you have not pulled yet are not listed. In dungeons and raids every enemy fighting there is listed (only your group fights there). An empty list says so in a grey line ("/tl all shows all").
 - Enemy casts: a thin bar under the name fills while the enemy casts. Yellow-orange = can be interrupted,
   grey with a shield = cannot, pale blue = unknown, red = interrupted. Plain melee shows nothing.
-- Click a row to target the enemy. Enemies joining mid-combat appear in extra rows (visible, not clickable).
+- Click a row to target the enemy. Clickable rows carry a number (1–10) on their left. In combat WoW freezes the clickable rows: each number keeps its enemy until the fight ends, and enemies joining mid-combat appear below with a dash instead of a number (visible, not clickable; a grey footer line and the row tooltip say so).
+- Own keys through the list (Options > Keybindings > AddOns): "TankList: next entry", "previous entry" and one key per row. They follow the list order, also in combat, over the numbered rows. With a "next" key bound, the number it targets next is yellow. WoW's own Tab order cannot be read or changed by addons.
 - Texts in the game language (German or English).
 
 ## Usage
@@ -54,7 +55,8 @@ der mit dir oder deiner Gruppe kämpft, mit Leben, deiner Bedrohung und wer die 
 - Gegner, die du noch nicht gezogen hast, stehen nicht in der Liste. Im Dungeon und Schlachtzug steht jeder kämpfende Gegner drin (dort kämpft nur deine Gruppe). Eine leere Liste sagt das in einer grauen Zeile („/tl all zeigt alle“).
 - Gegnerzauber: Eine schmale Leiste unter dem Namen füllt sich, solange der Gegner zaubert. Gelb-orange = unterbrechbar,
   grau mit Schild = nicht unterbrechbar, hellblau = unbekannt, rot = unterbrochen. Im reinen Nahkampf erscheint nichts.
-- Klick auf eine Zeile wählt den Gegner als Ziel. Gegner, die mitten im Kampf dazukommen, erscheinen in Zusatzzeilen (sichtbar, nicht klickbar).
+- Klick auf eine Zeile wählt den Gegner als Ziel. Anklickbare Zeilen tragen links eine Nummer (1–10). Im Kampf friert WoW die anklickbaren Zeilen ein: Jede Nummer behält ihren Gegner bis zum Kampfende, und Gegner, die mitten im Kampf dazukommen, erscheinen darunter mit Strich statt Nummer (sichtbar, nicht anklickbar; eine graue Fußzeile und der Tooltip der Zeile sagen das).
+- Eigene Tasten durch die Liste (Optionen > Tastaturbelegung > AddOns): „TankList: nächster Eintrag“, „vorheriger Eintrag“ und eine Taste je Zeile. Sie folgen der Listenreihenfolge, auch im Kampf, über die nummerierten Zeilen. Ist „nächster Eintrag“ belegt, ist die Nummer gelb, die als Nächstes drankommt. WoWs eigene Tab-Reihenfolge können Addons weder lesen noch ändern.
 - Texte in der Sprache des Spiels (Deutsch oder Englisch).
 
 ### Bedienung

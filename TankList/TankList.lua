@@ -4,6 +4,8 @@
 -- Click a row to target that enemy. WoW blocks reassigning clickable rows in combat:
 -- the assignment is frozen when combat starts; enemies joining mid-combat appear in the
 -- extra rows below (visible but not clickable; Tab-targeting still works).
+-- 1.7: clickable rows carry their number (1-10), the others a dash; a footer line and a
+-- hover tooltip say why. Own keys (Bindings.xml): one per row, next/previous entry.
 -- /tl lock | unlock | reset | scale <0.5-2> | all (toggle idle enemies) | mode tank|dd|auto
 -- /tl debug [off|threat]: records what the API returns into TankListDB.debugLog (see README).
 -- Mode (1.3): colours from a tank's view ("tank") or a DD's/healer's view ("dd"). "auto"
@@ -127,6 +129,10 @@ title:SetPoint("TOPLEFT", 4, -3); title:SetText(L.TITLE)
 local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 hint:SetJustifyH("LEFT"); hint:SetWordWrap(false)
 hint:Hide()
+-- 1.7: footer line while some rows cannot be clicked (combat, or more enemies than numbers).
+local lockHint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+lockHint:SetPoint("BOTTOMLEFT", 8, 2); lockHint:SetJustifyH("LEFT"); lockHint:SetWordWrap(false)
+lockHint:Hide()
 -- Header strip: tooltip with the colour legend, right click menu; dragging moves the frame.
 -- Mode button on its right (current mode, small): left click switches, right click menu.
 local header = CreateFrame("Button", nil, f)
@@ -225,7 +231,11 @@ local function makeRow(i, clickable)
   if r.hl.SetBackdrop then
     r.hl:SetBackdrop({edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 2}); r.hl:SetBackdropBorderColor(1, 0.95, 0.4, 1)
   end
-  r.arrow = r.hl:CreateFontString(nil, "OVERLAY", "GameFontNormal"); r.arrow:SetPoint("RIGHT", r, "LEFT", -2, 0); r.arrow:SetText(">")
+  -- 1.7: row number left of the row (clickable rows 1-10, matching their key bindings);
+  -- rows that cannot be clicked show a dash. The target arrow sits left of the number.
+  r.key = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  r.key:SetPoint("RIGHT", r, "LEFT", -2, 0); r.key:SetJustifyH("RIGHT")
+  r.arrow = r.hl:CreateFontString(nil, "OVERLAY", "GameFontNormal"); r.arrow:SetPoint("RIGHT", r.key, "LEFT", -1, 0); r.arrow:SetText(">")
   r.hl:Hide()
   -- Healer alert: blinking magenta border and cross on the right.
   r.heal = CreateFrame("Frame", nil, r, "BackdropTemplate"); r.heal:SetPoint("TOPLEFT", -1, 1); r.heal:SetPoint("BOTTOMRIGHT", 1, -1)
@@ -245,6 +255,99 @@ for i = 1, EXTRA_ROWS do extras[i] = makeRow(CLICK_ROWS + i, false) end
 local allRows = {}
 for i = 1, CLICK_ROWS do allRows[i] = rows[i] end
 for i = 1, EXTRA_ROWS do allRows[CLICK_ROWS + i] = extras[i] end
+
+-- 1.7 (owner: "no idea what the tab order is", "I can't tell when I can click"). Forever
+-- 1.60.1, TargetScriptDocumentation.lua: TargetNearestEnemy has no return value and is
+-- SecretArguments = "AllowedWhenUntainted" (Blizzard code only), TargetUnit has
+-- restrictions. Tab's order can be neither read nor changed by an addon. TankList offers
+-- its own way through the list in list order instead: each clickable row has a number and
+-- a key binding (Bindings.xml: "CLICK TankListRowN:LeftButton"), plus "next"/"previous
+-- entry" (TankListNext/TankListPrev). These are SecureActionButtons (type "target"); a
+-- secure snippet (SecureHandlerWrapScript, Blizzard_RestrictedAddOnEnvironment) picks the
+-- next numbered row whose unit exists and is alive. The snippet runs in combat too, but it
+-- can only see the secure rows' "unit" attributes, which WoW freezes in combat: so only the
+-- numbered rows take part, exactly the ones that can be clicked.
+local KEY_NEXT, KEY_PREV = "CLICK TankListNext:LeftButton", "CLICK TankListPrev:LeftButton"
+local function rowBinding(i) return "CLICK TankListRow" .. i .. ":LeftButton" end
+BINDING_HEADER_TANKLIST = "TankList"
+_G["BINDING_NAME_" .. KEY_NEXT], _G["BINDING_NAME_" .. KEY_PREV] = L.KEY_NEXT, L.KEY_PREV
+for i = 1, CLICK_ROWS do _G["BINDING_NAME_" .. rowBinding(i)] = L.KEY_ROW:format(i) end
+-- Restricted environment: only UnitExists/UnitIsDead (RestrictedEnvironment.lua) and frame
+-- handles (RestrictedFrames.lua: GetAttribute, SetAttribute, GetFrameRef). "owner" is the
+-- header (TankListNext), "self" the pressed button. A key sends a down and an up click;
+-- only the down click steps, the up click reuses the unit (whichever one targets,
+-- depending on ActionButtonUseKeyDown, SecureTemplates.lua SecureActionButton_OnClick).
+-- Returning false cancels the click (SecureHandlers.lua, Wrapped_Click).
+local STEP_SNIPPET = ([[
+  if not down then
+    if self:GetAttribute("unit") then return end
+    return false
+  end
+  local step, n = self:GetAttribute("tl-step"), owner:GetAttribute("tl-index") or 0
+  for _ = 1, %d do
+    n = n + step
+    if n > %d then n = 1 elseif n < 1 then n = %d end
+    local u = owner:GetFrameRef("row" .. n):GetAttribute("unit")
+    if u and UnitExists(u) and not UnitIsDead(u) then
+      owner:SetAttribute("tl-index", n)
+      self:SetAttribute("unit", u)
+      return
+    end
+  end
+  self:SetAttribute("unit", nil)
+  return false
+]]):format(CLICK_ROWS, CLICK_ROWS, CLICK_ROWS)
+local function stepButton(name, step)
+  local b = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
+  b:RegisterForClicks("AnyUp", "AnyDown")
+  b:SetAttribute("type", "target")
+  b:SetAttribute("tl-step", step)
+  return b
+end
+local keyNext, keyPrev = stepButton("TankListNext", 1), stepButton("TankListPrev", -1)
+local okKeys, keysErr = pcall(function()
+  for i = 1, CLICK_ROWS do
+    SecureHandlerSetFrameRef(keyNext, "row" .. i, rows[i])
+    -- A click or key on a row makes it the current one: "next" continues below it.
+    SecureHandlerWrapScript(rows[i], "OnClick", keyNext, ("owner:SetAttribute(\"tl-index\", %d)"):format(i))
+  end
+  SecureHandlerWrapScript(keyNext, "OnClick", keyNext, STEP_SNIPPET)
+  SecureHandlerWrapScript(keyPrev, "OnClick", keyNext, STEP_SNIPPET)
+end)
+-- Keys bound to TankList (UPDATE_BINDINGS); nil = not bound.
+local keys = {}
+local function readKeys()
+  keys.next, keys.prev = str(GetBindingKey(KEY_NEXT)), str(GetBindingKey(KEY_PREV))
+  for i = 1, CLICK_ROWS do keys[i] = str(GetBindingKey(rowBinding(i))) end
+end
+if not okKeys then reportError("keys", keysErr) end
+-- Hover tooltip: why a row can or cannot be clicked, and which keys go through the list.
+local function rowTip(r)
+  if not GameTooltip or not r.enemy then return end
+  GameTooltip:SetOwner(r, "ANCHOR_LEFT")
+  local fight = InCombatLockdown()
+  if r.index <= CLICK_ROWS then
+    GameTooltip:AddLine(L.TIP_ROW:format(r.index))
+    GameTooltip:AddLine(keys[r.index] and L.TIP_CLICK_KEY:format(keys[r.index]) or L.TIP_CLICK, 1, 1, 1, true)
+    if keys.next or keys.prev then
+      GameTooltip:AddLine(L.TIP_STEP:format(keys.next or "–", keys.prev or "–"), 1, 1, 1, true)
+    else
+      GameTooltip:AddLine(L.TIP_BIND, 0.7, 0.7, 0.7, true)
+    end
+    if fight then GameTooltip:AddLine(L.TIP_FROZEN, 1, 0.7, 0.3, true) end
+  else
+    GameTooltip:AddLine(L.TIP_NOCLICK, 1, 0.7, 0.3)
+    GameTooltip:AddLine(fight and L.TIP_EXTRA_COMBAT or L.TIP_EXTRA_FULL, 1, 1, 1, true)
+  end
+  GameTooltip:Show()
+end
+local function rowTipHide(r) if GameTooltip and GameTooltip:IsOwned(r) then GameTooltip:Hide() end end
+-- Secure rows keep Blizzard's OnClick; tooltips only hook OnEnter/OnLeave.
+for _, r in ipairs(allRows) do r:HookScript("OnEnter", rowTip); r:HookScript("OnLeave", rowTipHide) end
+-- Rows that cannot be clicked take mouse motion only while they show an enemy (draw),
+-- never clicks: those still go to the window (dragging) or the world.
+for i = 1, EXTRA_ROWS do extras[i]:SetMouseClickEnabled(false); extras[i].key:SetText("–") end
+for i = 1, CLICK_ROWS do rows[i].key:SetText(tostring(i)) end
 
 local function setFontSize(text, size, outline)
   local font, _, flags = text:GetFont()
@@ -361,6 +464,8 @@ local function layout(width, height)
   local shieldSize = math.min(textHeight, font + 2)
   hint:SetPoint("TOPLEFT", 8, -HEADER_H); hint:SetSize(rowWidth - 8, pitch - 2)
   setFontSize(hint, font)
+  lockHint:SetWidth(rowWidth - 24); setFontSize(lockHint, headerFont) -- clear of the size grip
+  for _, r in ipairs(allRows) do setFontSize(r.key, headerFont) end
   for i = 1, ROW_COUNT do
     local r = rows[i] or extras[i - CLICK_ROWS]
     r:SetPoint("TOPLEFT", 4, -HEADER_H - (i - 1) * pitch)
@@ -980,6 +1085,7 @@ end
 -- 1.6.2: one row's error must not stop the others (the list stayed empty when the first
 -- row failed before it was made visible). The enemy stays visible with what was painted.
 local function safePaint(r, e, mode)
+  r.enemy = e ~= nil -- 1.7: row tooltip only over a shown enemy
   local ok, err = pcall(paint, r, e, mode)
   if ok then return end
   reportError("row", err)
@@ -994,6 +1100,34 @@ local HIDDEN_WHY = {"nolink", "secret", "friendly", "dead"}
 local unitWhy = {}
 
 local assigned = {}  -- row -> unit (nameplateN), reassigned only out of combat
+-- 1.7: the row the "next entry" key picks now (same rule as STEP_SNIPPET, readable values).
+local function nextRow()
+  local n = num(keyNext:GetAttribute("tl-index")) or 0
+  for _ = 1, CLICK_ROWS do
+    n = n % CLICK_ROWS + 1
+    local u = assigned[n]
+    if u and yes(UnitExists(u)) and not yes(UnitIsDead(u)) then return n end
+  end
+end
+-- Numbers: grey on every clickable row, yellow on the next one if a "next" key is bound.
+-- Rows that cannot be clicked keep their dash, take mouse motion for the tooltip, and a
+-- footer line says why.
+local function paintKeys(extraCount)
+  local nextIdx = keys.next and nextRow()
+  for i = 1, CLICK_ROWS do
+    local key = rows[i].key
+    if i == nextIdx then key:SetTextColor(1, 0.82, 0) else key:SetTextColor(0.6, 0.6, 0.6) end
+  end
+  for i = 1, EXTRA_ROWS do
+    local r = extras[i]
+    if r.motion ~= r.enemy then r.motion = r.enemy; r:SetMouseMotionEnabled(r.enemy) end
+  end
+  if extraCount > 0 then
+    lockHint:SetText(InCombatLockdown() and L.LOCK_COMBAT or L.LOCK_FULL); lockHint:Show()
+  else
+    lockHint:Hide()
+  end
+end
 local function draw()
   local mode = currentMode()
   modeText:SetText(modeLabel())
@@ -1028,6 +1162,15 @@ local function draw()
       -- grip or the world below the list. Only rows with an enemy take the mouse.
       if rows[i].mouseOn ~= (u ~= nil) then rows[i].mouseOn = u ~= nil; rows[i]:EnableMouse(u ~= nil) end
     end
+    -- 1.7: out of combat "next entry" continues below the current target (Tab, clicks on
+    -- nameplates). In combat only clicks and keys on rows move it (secure snippet).
+    local targeted = yes(UnitExists("target"))
+    for i = 1, CLICK_ROWS do
+      if targeted and assigned[i] and same(assigned[i], "target") then
+        if num(keyNext:GetAttribute("tl-index")) ~= i then keyNext:SetAttribute("tl-index", i) end
+        break
+      end
+    end
   end
   local used, lastRow = {}, 0
   for i = 1, CLICK_ROWS do
@@ -1044,6 +1187,7 @@ local function draw()
     end
   end
   for i = k + 1, EXTRA_ROWS do safePaint(extras[i], nil) end
+  paintKeys(k)
   occupied = lastRow + k
   updatePanel()
   title:SetText(#found > 0 and L.TITLE_N:format(#found) or L.TITLE)
@@ -1102,6 +1246,7 @@ local function showLegend(owner)
   GameTooltip:AddLine(L.LEGEND_TITLE:format(modeLabel()))
   GameTooltip:AddLine(currentMode() == "tank" and L.LEAD_TANK or L.LEAD_DD, 1, 1, 1, true)
   GameTooltip:AddLine(L.CAST_LEGEND, 1, 1, 1, true)
+  GameTooltip:AddLine(L.KEYS_LEGEND, 1, 1, 1, true)
   for _, it in ipairs(LEGEND[currentMode()]) do
     local c = C[it[1]]; GameTooltip:AddLine(L[it[2]], c[1], c[2], c[3], true)
   end
@@ -1139,11 +1284,13 @@ if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.
   TankList_TEST.allRows, TankList_TEST.CAST_COLOR, TankList_TEST.layoutInfo = allRows, CAST_COLOR, layoutInfo
   TankList_TEST.title, TankList_TEST.modeText, TankList_TEST.hint = title, modeText, hint
   TankList_TEST.slash = function(msg) SlashCmdList.TANKLIST(msg) end
+  TankList_TEST.keyNext, TankList_TEST.keyPrev, TankList_TEST.extras = keyNext, keyPrev, extras
+  TankList_TEST.lockHint, TankList_TEST.keys, TankList_TEST.readKeys = lockHint, keys, readKeys
   TankList_TEST.setdb = function(t) db = t end end
 f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("SPELLS_CHANGED")
 f:RegisterEvent("PLAYER_REGEN_DISABLED"); f:RegisterEvent("PLAYER_REGEN_ENABLED")
 f:RegisterEvent("NAME_PLATE_UNIT_ADDED"); f:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
-f:RegisterEvent("PLAYER_ENTERING_WORLD")
+f:RegisterEvent("PLAYER_ENTERING_WORLD"); f:RegisterEvent("UPDATE_BINDINGS")
 local function seedAll(why)
   for i = 1, 40 do seedCast("nameplate" .. i, why) end
 end
@@ -1165,6 +1312,7 @@ f:SetScript("OnEvent", function(_, ev, name)
   end
   if ev == "PLAYER_ENTERING_WORLD" then seedAll(ev); return end
   if ev == "SPELLS_CHANGED" then known = nil; return end
+  if ev == "UPDATE_BINDINGS" then readKeys(); return end
   if ev == "PLAYER_REGEN_DISABLED" or ev == "PLAYER_REGEN_ENABLED" then
     if db then
       if ev == "PLAYER_REGEN_DISABLED" then
@@ -1187,6 +1335,7 @@ f:SetScript("OnEvent", function(_, ev, name)
   local width, height = windowSize(db.width, db.height)
   layout(width, db.height and height)
   updateGrip()
+  readKeys()
 end)
 
 SLASH_TANKLIST1 = "/tl"

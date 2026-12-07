@@ -82,10 +82,13 @@ local function guard(self, k, f)
   end
 end
 local allFrames = {}
-local function frame(_, _, parent, template)
-  local fr = setmetatable({scripts = {}, units = {}, events = {}}, {__index = function(self, k)
+local named = {} -- global frame names (CreateFrame's second argument), for CLICK bindings
+local function frame(_, name, parent, template)
+  local fr = setmetatable({scripts = {}, units = {}, events = {}, attrs = {}}, {__index = function(self, k)
     return guard(self, k, frameMethods[k] or function() end)
   end})
+  if type(name) == "string" then named[name] = fr; fr.name = name end
+  fr.template = template
   if type(parent) == "table" and parent ~= UIParent then fr.parent = parent end
   if type(template) == "string" and template:find("Secure") then
     local p = fr
@@ -189,6 +192,91 @@ function frameMethods:RegisterUnitEvent(ev, unit1, unit2)
 end
 frameMethods.CreateTexture, frameMethods.CreateFontString = frame, frame
 CreateFrame = frame
+
+-- 1.7: secure buttons, key bindings and restricted snippets, after Blizzard's Forever
+-- 1.60.1 sources (wow-ui-source e52e9b1, Interface/AddOns/...):
+-- * Frame:SetAttribute/GetAttribute; EnableMouse, SetMouseClickEnabled and
+--   SetMouseMotionEnabled are IsProtectedFunction (SimpleScriptRegionAPIDocumentation.lua,
+--   Zeile 73, 631, 642).
+-- * SecureFrameTemplate is protected="true" (Blizzard_FrameXML/SecureTemplatesBase.xml),
+--   SecureActionButtonTemplate and SecureUnitButtonTemplate inherit it (SecureTemplates.xml).
+-- * SecureHandlerWrapScript(frame, script, header, preBody, postBody) and
+--   SecureHandlerSetFrameRef(frame, label, refFrame) (Blizzard_RestrictedAddOnEnvironment/
+--   SecureHandlers.lua, Zeile 602 and 702): the header must be explicitly protected.
+-- * Wrapped_Click (SecureHandlers.lua, Zeile 272): the pre-body runs with the signature
+--   "self,button,down" in the header's environment, "owner" is the header
+--   (RestrictedInfrastructure.lua, Zeile 610); returning false cancels the click.
+-- * Restricted functions: UnitExists, UnitIsDead, ... (RestrictedEnvironment.lua, Zeile
+--   81-92); frame handles offer GetAttribute, GetFrameRef, SetAttribute (string, number,
+--   boolean or nil, no name starting with "_"; RestrictedFrames.lua, Zeile 192, 205, 522).
+-- * SecureActionButton_OnClick acts on the down click when ActionButtonUseKeyDown is set,
+--   else on the up click (SecureTemplates.lua, Zeile 802-822); SECURE_ACTIONS.target calls
+--   TargetUnit(unit) only with a unit (Zeile 506-520). SecureUnitButton_OnClick acts on
+--   every registered click (Zeile 841-886).
+PROTECTED.SetMouseClickEnabled, PROTECTED.SetMouseMotionEnabled = true, true
+function frameMethods:SetAttribute(k, v) self.attrs[k] = v end
+function frameMethods:GetAttribute(k) return self.attrs[k] end
+function frameMethods:IsProtected() local p = rawget(self, "protected") == true; return p, p end
+function frameMethods:SetMouseClickEnabled(on) self.mouseClick = on end
+function frameMethods:SetMouseMotionEnabled(on) self.mouseMotion = on end
+function frameMethods:RegisterForClicks(...) self.clicks = {...} end
+function frameMethods:HookScript(event, callback)
+  self.hooks = rawget(self, "hooks") or {}
+  self.hooks[event] = callback
+end
+function SecureHandlerSetFrameRef(fr, label, ref)
+  assert(type(label) == "string" and type(ref) == "table")
+  fr.attrs["frameref-" .. label] = ref
+end
+function SecureHandlerWrapScript(fr, script, header, preBody, postBody)
+  assert(type(script) == "string", "Invalid script id")
+  assert(select(2, header:IsProtected()), "Header frame must be explicitly protected")
+  assert(type(preBody) == "string", "Invalid pre-handler body")
+  assert(postBody == nil or type(postBody) == "string", "Invalid post-handler body")
+  fr.wraps = rawget(fr, "wraps") or {}
+  fr.wraps[script] = {header = header, pre = preBody}
+end
+local deadUnits = {}
+function UnitIsDead(t) return deadUnits[t] == true end
+local function handle(fr)
+  return {
+    GetAttribute = function(_, k) return fr.attrs[k] end,
+    GetFrameRef = function(_, label) local ref = fr.attrs["frameref-" .. label]; return ref and handle(ref) end,
+    SetAttribute = function(_, k, v)
+      local tv = type(v)
+      assert(type(k) == "string" and not k:match("^_"), "Invalid attribute name")
+      assert(tv == "string" or tv == "nil" or tv == "number" or tv == "boolean", "Invalid attribute value")
+      fr.attrs[k] = v
+    end,
+  }
+end
+-- Runs a wrapped pre-body like Wrapped_Click. Only the restricted functions exist.
+local function restricted(header, fr, body, button, down)
+  local env = setmetatable({UnitExists = UnitExists, UnitIsDead = UnitIsDead, owner = handle(header)},
+    {__index = function(_, k) error("not in the restricted environment: " .. tostring(k), 2) end})
+  local code = "local self, button, down = ...\n" .. body
+  local fn
+  if setfenv then fn = assert(loadstring(code)); setfenv(fn, env)
+  else fn = assert(load(code, "snippet", "t", env)) end
+  return fn(handle(fr), button, down)
+end
+local targeted = {} -- units passed to TargetUnit by secure clicks, in order
+-- One mouse or key click (down or up) on a secure button, keyDown = ActionButtonUseKeyDown.
+local function secureClick(fr, down, keyDown)
+  local w = rawget(fr, "wraps") and fr.wraps.OnClick
+  if w and restricted(w.header, fr, w.pre, "LeftButton", down) == false then return end
+  local acts = fr.template == "SecureUnitButtonTemplate" or (down and keyDown) or (not down and not keyDown)
+  local unit, kind = fr.attrs.unit, fr.attrs.type or fr.attrs.type1
+  if acts and kind == "target" and unit then targeted[#targeted + 1] = unit end
+end
+local boundKeys = {}
+function GetBindingKey(binding) return boundKeys[binding] end
+GameTooltip = {lines = {}}
+function GameTooltip:SetOwner(owner) self.owner, self.lines = owner, {} end
+function GameTooltip:AddLine(text) self.lines[#self.lines + 1] = text end
+function GameTooltip:Show() self.shown = true end
+function GameTooltip:Hide() self.shown = false; self.owner = nil end
+function GameTooltip:IsOwned(owner) return self.owner == owner end
 UIParent = frame(); SlashCmdList = {}
 
 -- Cast-API nach UnitDocumentation.lua (Forever 1.60.1): Rückgaben in dokumentierter
@@ -955,6 +1043,122 @@ if T.hint then
     check(("Ohne Dungeon/Schlachtzug (%s): Gegner im Kampf ohne Beleg bleiben verborgen"):format(tostring(where)),
       (T.title.text == ns.L.TITLE and T.hint.visible) or realPrint(log))
   end
+  print = realPrint
+end
+-- 1.7 (owner: "no idea what the tab order is", "I can't tell when I can click"): numbers,
+-- footer line and tooltip for the click lock; own keys through the list in list order.
+if T.keyNext then
+  local function check(name, ok)
+    if not ok then fails = fails + 1 end
+    io.write(string.format("%-4s %s\n", ok and "ok" or "FAIL", name))
+  end
+  local L = ns.L
+  local rows, extras, keyNext, keyPrev = T.rows, T.extras, T.keyNext, T.keyPrev
+  local realPrint = print
+  print = function() end
+  W = base()
+  W.units.nameplate1 = nil
+  for i = 1, 4 do
+    local token = "nameplate" .. i
+    W.units[token] = {guid = "Creature-0-" .. i, name = "Mob " .. i, enemy = true, combat = true}
+    W.tgt[token] = "party1"
+  end
+  T.setdb({mode = "tank", all = false})
+  combat = false
+  T.draw()
+  local function press(b, keyDown) secureClick(b, true, keyDown ~= false); secureClick(b, false, keyDown ~= false) end
+  local function last() return targeted[#targeted] end
+  check("Tasten: sichere Knöpfe TankListNext/Prev (SecureActionButtonTemplate, type target)",
+    named.TankListNext == keyNext and named.TankListPrev == keyPrev and keyNext.template == "SecureActionButtonTemplate"
+    and keyNext.attrs.type == "target" and keyPrev.attrs.type == "target")
+  local wrapped = keyNext.wraps and keyPrev.wraps and keyNext.wraps.OnClick.header == keyNext and keyPrev.wraps.OnClick.header == keyNext
+  for i = 1, 10 do
+    wrapped = wrapped and rows[i].wraps and rows[i].wraps.OnClick.header == keyNext
+      and keyNext.attrs["frameref-row" .. i] == rows[i] and named["TankListRow" .. i] == rows[i]
+  end
+  check("Tasten: Schritt-Snippet und Zeilenklick über SecureHandlerWrapScript, Kopf ausdrücklich geschützt", wrapped)
+  press(keyNext); local a = last(); press(keyNext); local b = last()
+  check("Nächster Eintrag: Zeile 1, dann Zeile 2 (Listenreihenfolge)", a == rows[1].attrs.unit and b == rows[2].attrs.unit)
+  press(keyPrev)
+  check("Vorheriger Eintrag: zurück auf Zeile 1", last() == rows[1].attrs.unit and keyNext.attrs["tl-index"] == 1)
+  press(keyPrev)
+  check("Vorheriger Eintrag von Zeile 1: springt auf die letzte belegte Zeile (4), leere übersprungen",
+    last() == rows[4].attrs.unit and keyNext.attrs["tl-index"] == 4)
+  press(keyNext)
+  check("Nächster Eintrag nach der letzten: wieder Zeile 1", last() == rows[1].attrs.unit)
+  deadUnits[rows[2].attrs.unit] = true
+  press(keyNext)
+  check("Tote Gegner werden übersprungen", last() == rows[3].attrs.unit)
+  deadUnits = {}
+  local n = #targeted
+  secureClick(keyNext, true, false); secureClick(keyNext, false, false)
+  check("Ein Tastendruck = ein Schritt, auch wenn erst das Loslassen zielt (ActionButtonUseKeyDown aus)",
+    #targeted == n + 1 and last() == rows[4].attrs.unit and keyNext.attrs["tl-index"] == 4)
+  secureClick(rows[2], true, true)
+  press(keyNext)
+  check("Klick auf Zeile 2 macht sie zur aktuellen: nächster Eintrag ist Zeile 3", last() == rows[3].attrs.unit)
+
+  -- Out of combat "next" follows the current target (e.g. after Tab).
+  W.tgt[""] = rows[1].attrs.unit
+  T.draw()
+  check("Außerhalb des Kampfes: aktuelles Ziel in Zeile 1 setzt den Zeiger", keyNext.attrs["tl-index"] == 1)
+  W.tgt[""] = nil
+
+  -- Numbers and the next marker.
+  local function grey(r) return r.key.textColor and r.key.textColor[1] == 0.6 end
+  local function yellow(r) return r.key.textColor and r.key.textColor[1] == 1 end
+  check("Nummern 1–10 an den anklickbaren Zeilen, Strich an den übrigen",
+    rows[1].key.text == "1" and rows[10].key.text == "10" and extras[1].key.text == "–")
+  check("Ohne Taste für „nächster Eintrag“: keine gelbe Nummer", grey(rows[1]) and grey(rows[2]) and not yellow(rows[2]))
+  boundKeys["CLICK TankListNext:LeftButton"], boundKeys["CLICK TankListRow2:LeftButton"] = "TAB", "2"
+  T.window:GetScript("OnEvent")(T.window, "UPDATE_BINDINGS")
+  T.draw()
+  check("Mit Taste: die Zeile, die als Nächstes kommt, ist gelb (Zeile 2)",
+    yellow(rows[2]) and grey(rows[1]) and grey(rows[3]) and T.keys.next == "TAB")
+  check("Außerhalb des Kampfes, alle Gegner nummeriert: keine Fußzeile", not T.lockHint.visible)
+
+  -- Combat: rows freeze, a late enemy gets a dash, the footer and the tooltip say why.
+  combat = true
+  W.units.nameplate5 = {guid = "Creature-0-5", name = "Mob 5", enemy = true, combat = true}
+  W.tgt.nameplate5 = "party1"
+  local ok, err = pcall(T.draw)
+  check("Kampf: Nachzügler ohne geschützten Aufruf in Zusatzzeile, Maus nur Bewegung",
+    ok and extras[1].enemy and extras[1].mouseMotion == true and extras[1].mouseClick == false or realPrint(err))
+  check("Kampf: Fußzeile „Strich: nach dem Kampf anklickbar“", T.lockHint.visible and T.lockHint.text == L.LOCK_COMBAT)
+  local before = #targeted
+  for _ = 1, 5 do press(keyNext) end
+  local seen = {}
+  for i = before + 1, #targeted do seen[targeted[i]] = true end
+  check("Kampf: nächster Eintrag läuft nur über die nummerierten Zeilen, nie über den Nachzügler",
+    not seen.nameplate5 and seen[rows[1].attrs.unit] and seen[rows[4].attrs.unit])
+  extras[1].hooks.OnEnter(extras[1])
+  check("Tooltip über Strich-Zeile im Kampf: warum nicht anklickbar",
+    GameTooltip.shown and GameTooltip.lines[1] == L.TIP_NOCLICK and GameTooltip.lines[2] == L.TIP_EXTRA_COMBAT)
+  rows[2].hooks.OnEnter(rows[2])
+  local tip = table.concat(GameTooltip.lines, "\n")
+  check("Tooltip über Zeile 2 im Kampf: Nummer, Taste, nächster/vorheriger, eingefroren",
+    GameTooltip.lines[1] == L.TIP_ROW:format(2) and tip:find(L.TIP_CLICK_KEY:format("2"), 1, true)
+    and tip:find(L.TIP_STEP:format("TAB", "–"), 1, true) and tip:find(L.TIP_FROZEN, 1, true))
+  rows[2].hooks.OnLeave(rows[2])
+  check("Tooltip verschwindet beim Verlassen", not GameTooltip.shown)
+  rows[9].hooks.OnEnter(rows[9])
+  check("Leere Zeile: kein Tooltip", not GameTooltip.shown)
+  combat = false
+  T.draw()
+  check("Nach dem Kampf: Nachzügler bekommt eine Nummer, Fußzeile weg",
+    not T.lockHint.visible and not extras[1].enemy and extras[1].mouseMotion == false)
+
+  -- Bindings.xml: every binding clicks a named secure button and has a name in both languages.
+  local xml = io.open(file:gsub("[^/\\]*$", "") .. "Bindings.xml"):read("a")
+  local count, good = 0, true
+  for name in xml:gmatch('<Binding name="([^"]+)"') do
+    count = count + 1
+    local button = name:match("^CLICK ([%w]+):LeftButton$")
+    local fr = button and named[button]
+    good = good and fr and fr.protected and type(_G["BINDING_NAME_" .. name]) == "string"
+  end
+  check("Bindings.xml: 12 Tasten (nächster, vorheriger, Zeile 1–10), jede klickt einen sicheren Knopf",
+    count == 12 and good and xml:find('category="ADDONS"', 1, true) ~= nil)
   print = realPrint
 end
 print(label .. ": " .. (fails == 0 and "ALLE OK" or (fails .. " Fehler")))

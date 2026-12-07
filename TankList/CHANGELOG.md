@@ -1,3 +1,10 @@
+# TankList 1.7.0
+
+- Neu, im Spiel noch ungeprüft: Anklickbare Zeilen haben links eine Nummer (1–10). Im Kampf friert WoW die anklickbaren Zeilen ein; wer mitten im Kampf dazukommt, steht darunter mit Strich statt Nummer, und unten steht grau „Strich: nach dem Kampf anklickbar“. Fährst du mit der Maus über eine Zeile, sagt der Tooltip, ob und warum sie anklickbar ist.
+- Neu, im Spiel noch ungeprüft: eigene Tasten durch die Liste unter Optionen > Tastaturbelegung > AddOns: „TankList: nächster Eintrag“, „vorheriger Eintrag“ und eine Taste je Zeile. Sie gehen in Listenreihenfolge über die nummerierten Zeilen, auch im Kampf. Mit belegter Taste ist die Nummer gelb, die als Nächstes drankommt. Die Reihenfolge von Tab bestimmt WoW selbst; Addons können sie weder lesen noch ändern.
+- New, not yet tested in the game: clickable rows show a number (1–10) on their left. In combat WoW freezes the clickable rows; enemies joining mid-fight appear below with a dash instead of a number, and a grey footer says "Dash: clickable after combat". Hovering a row tells you whether and why it can be clicked.
+- New, not yet tested in the game: own keys through the list under Options > Keybindings > AddOns: "TankList: next entry", "previous entry" and one key per row. They go through the numbered rows in list order, also in combat. With the key bound, the number it targets next is yellow. WoW decides Tab's order itself; addons can neither read nor change it.
+
 # TankList 1.6.3
 
 - Repariert: Im Dungeon und im Schlachtzug erscheinen Gegner, sobald sie mit deiner Gruppe kämpfen, auch wenn du selbst noch nicht im Kampf bist. Dort hält WoW Ziel und Bedrohung oft geheim, aber außer deiner Gruppe kämpft dort niemand. Wer die Aggro hat, bleibt dann unbekannt (hellgrau). In der offenen Welt bleiben Gegner fremder Spieler weiter verborgen.
