@@ -6,6 +6,7 @@
 -- extra rows below (visible but not clickable; Tab-targeting still works).
 -- 1.7: clickable rows carry their number (1-10), the others a dash; a footer line and a
 -- hover tooltip say why. Own keys (Bindings.xml): one per row, next/previous entry.
+-- 1.8: tank mode shows a strip below the list with the mana of your group's healers.
 -- /tl lock | unlock | reset | scale <0.5-2> | all (toggle idle enemies) | mode tank|dd|auto
 -- /tl debug [off|threat]: records what the API returns into TankListDB.debugLog (see README).
 -- Mode (1.3): colours from a tank's view ("tank") or a DD's/healer's view ("dd"). "auto"
@@ -256,6 +257,52 @@ local allRows = {}
 for i = 1, CLICK_ROWS do allRows[i] = rows[i] end
 for i = 1, EXTRA_ROWS do allRows[CLICK_ROWS + i] = extras[i] end
 
+-- 1.8 (owner: "in tank mode show the mana of the group's healers, so I can see when he
+-- is out of mana and can sit down and drink"): a strip below the enemy rows, tank mode
+-- only. One cell per healer of your group: name in class colour, mana bar, percent, a
+-- drink icon while drinking. Plain frames (not secure): shown, filled and moved in combat.
+-- Details and API sources: DESIGN.md, "Heiler-Mana".
+local HEAL_SLOTS = 4      -- party: up to 4 others; raid: the others of your subgroup
+local LOW_PCT = 30        -- below 30 % the bar and percent turn red (DESIGN.md: why 30)
+local LOW_MANA = LOW_PCT / 100
+local MANA_COLOR = {0.30, 0.55, 1.00}     -- Blizzard's mana blue (0, 0, 1) lightened for the dark window
+local MANA_LOW_COLOR = {1.00, 0.22, 0.17} -- same red as C.other
+local MANA_OFF_COLOR = {0.55, 0.55, 0.55} -- dead or offline
+local healStrip = CreateFrame("Frame", nil, panel)
+healStrip:SetPoint("TOPLEFT", 4, -HEADER_H - ROW_PITCH)
+healStrip:Hide()
+local healLine = healStrip:CreateTexture(nil, "BACKGROUND") -- thin separator above the strip
+healLine:SetPoint("TOPLEFT", 0, 1); healLine:SetPoint("TOPRIGHT", 0, 1); healLine:SetHeight(1)
+healLine:SetColorTexture(1, 1, 1, 0.12)
+local healCells = {}
+for i = 1, HEAL_SLOTS do
+  local cell = CreateFrame("Frame", nil, healStrip)
+  cell.name, cell.nameColumn = clippedName(cell)
+  cell.pct = cell:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  cell.pct:SetJustifyH("RIGHT"); cell.pct:SetWordWrap(false)
+  cell.drink = cell:CreateTexture(nil, "OVERLAY")
+  cell.drink:SetTexture("Interface\\Icons\\INV_Drink_07")
+  cell.drink:Hide()
+  -- Mana bar like the cast bar: dark edge, lighter track, fill.
+  cell.barFrame = CreateFrame("Frame", nil, cell)
+  cell.barFrame:SetPoint("BOTTOMLEFT", 0, 1); cell.barFrame:SetPoint("BOTTOMRIGHT", 0, 1)
+  local edge = cell.barFrame:CreateTexture(nil, "BACKGROUND")
+  edge:SetAllPoints(); edge:SetColorTexture(CAST_EDGE[1], CAST_EDGE[2], CAST_EDGE[3], CAST_EDGE[4])
+  local track = cell.barFrame:CreateTexture(nil, "BORDER")
+  track:SetPoint("TOPLEFT", 1, -1); track:SetPoint("BOTTOMRIGHT", -1, 1)
+  track:SetColorTexture(CAST_TRACK[1], CAST_TRACK[2], CAST_TRACK[3], CAST_TRACK[4])
+  cell.bar = CreateFrame("StatusBar", nil, cell.barFrame)
+  cell.bar:SetPoint("TOPLEFT", 1, -1); cell.bar:SetPoint("BOTTOMRIGHT", -1, 1)
+  cell.bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+  cell.bar:SetMinMaxValues(0, 1); cell.bar:SetValue(0)
+  cell.events = CreateFrame("Frame") -- per-unit events of this cell (RegisterUnitEvent)
+  cell:Hide()
+  healCells[i] = cell
+end
+local healLines = 0 -- lines the strip takes (0 = hidden), read by updatePanel
+local healGeom = {rowWidth = WIDTH - 8, font = 10, pitch = ROW_PITCH, barHeight = 5} -- set by layout
+local placeHealCells -- defined with the healer logic below
+
 -- 1.7 (owner: "no idea what the tab order is", "I can't tell when I can click"). Forever
 -- 1.60.1, TargetScriptDocumentation.lua: TargetNearestEnemy has no return value and is
 -- SecretArguments = "AllowedWhenUntainted" (Blizzard code only), TargetUnit has
@@ -404,7 +451,11 @@ end
 
 local pitch, occupied, manualHeight = ROW_PITCH, 0, 0
 local function updatePanel()
-  local height = math.max(manualHeight, HEADER_H + FOOTER_H + math.max(1, occupied) * pitch)
+  -- 1.8: the healer strip sits right below the last row (or the empty-list hint).
+  local rowsHeight = math.max(1, occupied) * pitch
+  local stripY = -HEADER_H - rowsHeight - 2
+  if healLines > 0 and healStrip.y ~= stripY then healStrip.y = stripY; healStrip:SetPoint("TOPLEFT", 4, stripY) end
+  local height = math.max(manualHeight, HEADER_H + FOOTER_H + rowsHeight + healLines * pitch)
   -- num(): a secret size (never expected here) counts as "differs" instead of a Lua error.
   if num(panel:GetHeight()) ~= height then panel:SetHeight(height) end
   -- While the mouse sizes the frame, the client owns its size.
@@ -498,6 +549,8 @@ local function layout(width, height)
     setFontSize(r.stage, font); setFontSize(r.dist, font)
     setFontSize(r.castName, font, true)
   end
+  healGeom.rowWidth, healGeom.font, healGeom.pitch, healGeom.barHeight = rowWidth, font, pitch, castHeight
+  if placeHealCells then placeHealCells() end
   updatePanel()
 end
 
@@ -528,7 +581,7 @@ local function finishResize()
   f:StopMovingOrSizing()
   resizing = nil
   local width, height = windowSize(f:GetWidth(), f:GetHeight())
-  local autoHeight = HEADER_H + FOOTER_H + math.max(1, occupied) * ROW_PITCH
+  local autoHeight = HEADER_H + FOOTER_H + (math.max(1, occupied) + healLines) * ROW_PITCH
   db.width = width
   db.height = height > autoHeight and height or nil
   local left, top = f:GetLeft(), f:GetTop()
@@ -620,6 +673,266 @@ local function isPlayer(g) return g == "player" end
 
 local function memberRole(u)
   return UnitGroupRolesAssigned and str(UnitGroupRolesAssigned(u))
+end
+
+-- 1.8: healers of your group and their mana (strip frames above, DESIGN.md "Heiler-Mana").
+-- Forever 1.60.1 (UnitDocumentation.lua): UnitPower is SecretWhenUnitPowerRestricted, i.e.
+-- secret unless the power type is flagged never secret; UnitPowerMax is secret only for units
+-- that are not player-controlled. Whether mana of a party member is secret is decided by the
+-- client (C_Secrets.GetPowerTypeSecrecy / ShouldUnitPowerBeSecret; /tl debug logs both).
+-- Readable values: TankList computes percent and the low-mana red itself. Secret values go
+-- unmodified into StatusBar:SetMinMaxValues/SetValue and FontString:SetFormattedText
+-- (SecretArguments = "AllowedWhenTainted"), the percent and the colour come from
+-- UnitPowerPercent with a curve, evaluated by the client. No arithmetic on secrets.
+local MANA = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
+-- Classes that can heal: only used when nobody in the group has an assigned role.
+local HEAL_CLASSES = {PRIEST = true, DRUID = true, PALADIN = true, SHAMAN = true, MONK = true, EVOKER = true}
+-- Drinking: auras named like these spells (names come from the client in its language).
+-- 430 Drink, 167152 Refreshment, 192002 Food & Drink; unknown IDs are skipped.
+local DRINK_SPELLS = {430, 167152, 192002}
+local healers = {}   -- {unit, by = "role"|"class"} in group order
+local healShown      -- strip visible (tank mode and at least one healer)
+local healLog = {}   -- /tl debug: last logged state per unit
+
+-- Others in your group (party, or your raid subgroup like groupUnits), no pets, not you.
+local function otherMembers()
+  local t = {}
+  for _, g in ipairs(groupUnits()) do
+    if g ~= "player" and not g:find("pet") then t[#t + 1] = g end
+  end
+  return t
+end
+-- Healer detection: the assigned group role (readable "HEALER"). Without any assigned role
+-- in the whole group (e.g. a group formed by hand), a member of a class that can heal and
+-- uses mana counts as a possible healer. Secret or missing values never make a healer.
+local function findHealers()
+  local list, members = {}, otherMembers()
+  local function hasRole(u) local role = memberRole(u); return role ~= nil and role ~= "NONE" end
+  local anyRole = hasRole("player")
+  for _, u in ipairs(members) do anyRole = anyRole or hasRole(u) end
+  for _, u in ipairs(members) do
+    if #list >= HEAL_SLOTS then break end
+    if memberRole(u) == "HEALER" then
+      list[#list + 1] = {unit = u, by = "role"}
+    elseif not anyRole then
+      local class = UnitClass and str(select(2, UnitClass(u)))
+      local power = UnitPowerType and num(UnitPowerType(u))
+      if class and HEAL_CLASSES[class] and power == MANA then list[#list + 1] = {unit = u, by = "class"} end
+    end
+  end
+  return list
+end
+
+-- Curves the client evaluates for secret percentages (LuaCurveObject, CurveUtilDocumentation.lua):
+-- 0-1 to 0-100 for the text, and a step colour curve: red below LOW_MANA, blue from it.
+local pctCurve, colorCurve
+local function makeCurves()
+  if pctCurve ~= nil or not (C_CurveUtil and Enum and Enum.LuaCurveType) then return end
+  pctCurve, colorCurve = false, false
+  local ok = pcall(function()
+    local c = CurveConstants and CurveConstants.ScaleTo100
+    if not c then
+      c = C_CurveUtil.CreateCurve(); c:SetType(Enum.LuaCurveType.Linear)
+      c:AddPoint(0, 0); c:AddPoint(1, 100)
+    end
+    pctCurve = c
+    if CreateColor and C_CurveUtil.CreateColorCurve then
+      local cc = C_CurveUtil.CreateColorCurve(); cc:SetType(Enum.LuaCurveType.Step)
+      cc:AddPoint(0, CreateColor(MANA_LOW_COLOR[1], MANA_LOW_COLOR[2], MANA_LOW_COLOR[3], 1))
+      cc:AddPoint(LOW_MANA, CreateColor(MANA_COLOR[1], MANA_COLOR[2], MANA_COLOR[3], 1))
+      colorCurve = cc
+    end
+  end)
+  if not ok then pctCurve, colorCurve = false, false end
+end
+
+local drinkNames = {}
+local function isDrinking(unit)
+  if not (C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName) then return nil end
+  for i, id in ipairs(DRINK_SPELLS) do
+    if not drinkNames[i] then
+      local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id) or GetSpellInfo and GetSpellInfo(id)
+      drinkNames[i] = str(name) or nil
+    end
+    -- RequiresNonSecretAura: under combat restrictions the call returns nothing (not drinking).
+    if drinkNames[i] then
+      local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, unit, drinkNames[i], "HELPFUL")
+      if ok and open(aura) then return true, aura end
+    end
+  end
+  return false
+end
+
+local function colour(target, method, c) target[method](target, c[1], c[2], c[3]) end
+-- One healer cell. Returns a short state for /tl debug (never the value of a secret).
+local function paintHealer(cell, h)
+  local unit = h.unit
+  setName(cell.name, UnitName(unit), cell.nameWidth)
+  local class = UnitClass and str(select(2, UnitClass(unit)))
+  local cc = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+  if cc then cell.name:SetTextColor(cc.r, cc.g, cc.b) else cell.name:SetTextColor(1, 1, 1) end
+  local connected = UnitIsConnected and UnitIsConnected(unit)
+  local offline = open(connected) and connected == false
+  local dead = UnitIsDeadOrGhost and yes(UnitIsDeadOrGhost(unit))
+  if offline or dead then
+    cell.bar:SetMinMaxValues(0, 1); cell.bar:SetValue(0)
+    cell.pct:SetText(offline and L.MANA_OFFLINE or L.MANA_DEAD); colour(cell.pct, "SetTextColor", MANA_OFF_COLOR)
+    cell.drink:Hide(); cell:SetAlpha(0.6)
+    return offline and "offline" or "dead"
+  end
+  cell:SetAlpha(1)
+  local drinking, aura = isDrinking(unit)
+  if drinking then
+    if aura and num(aura.icon) then cell.drink:SetTexture(aura.icon) end
+    cell.drink:Show()
+  else
+    cell.drink:Hide()
+  end
+  local cur, max = UnitPower(unit, MANA), UnitPowerMax(unit, MANA)
+  cell.bar:SetMinMaxValues(0, max); cell.bar:SetValue(cur)
+  local c, m = num(cur), num(max)
+  local state
+  if c and m then
+    if m <= 0 then
+      cell.pct:SetText(""); colour(cell.bar, "SetStatusBarColor", MANA_COLOR)
+      state = "nomana"
+    else
+      -- Whole percent rounded down (a red bar never reads "30%"), compared without fractions.
+      local whole = math.max(0, math.min(100, math.floor(c * 100 / m)))
+      local low = c * 100 < m * LOW_PCT
+      local look = low and MANA_LOW_COLOR or MANA_COLOR
+      colour(cell.bar, "SetStatusBarColor", look); colour(cell.pct, "SetTextColor", look)
+      cell.pct:SetFormattedText(L.MANA_PCT, whole)
+      state = ("mana=%d/%d pct=%d low=%s"):format(c, m, whole, tostring(low))
+    end
+  else
+    -- Secret mana: the client turns it into text and colour; TankList never reads it.
+    makeCurves()
+    local text, painted = "none", "neutral"
+    local ok, value = false, nil
+    if pctCurve and UnitPowerPercent then ok, value = pcall(UnitPowerPercent, unit, MANA, false, pctCurve) end
+    if ok and value ~= nil then
+      ok = pcall(cell.pct.SetFormattedText, cell.pct, L.MANA_PCT_SECRET, value)
+      text = ok and "client" or "failed"
+    end
+    if not ok then cell.pct:SetText("") end
+    local okColour = false
+    if colorCurve and UnitPowerPercent then
+      okColour = pcall(function()
+        local col = UnitPowerPercent(unit, MANA, false, colorCurve)
+        cell.bar:SetStatusBarColor(col.r, col.g, col.b)
+        cell.pct:SetTextColor(col.r, col.g, col.b)
+      end)
+    end
+    if okColour then painted = "client" else
+      colour(cell.bar, "SetStatusBarColor", MANA_COLOR); colour(cell.pct, "SetTextColor", MANA_COLOR)
+    end
+    state = ("mana=%s/%s text=%s colour=%s"):format(show(cur), show(max), text, painted)
+  end
+  return state .. " drink=" .. tostring(drinking)
+end
+
+-- /tl debug: one line per healer whenever its state changes (readable mana in whole percent).
+local function powerSecrecy(unit)
+  if not C_Secrets then return "-" end
+  local okA, a = pcall(C_Secrets.GetPowerTypeSecrecy, MANA)
+  local okB, b = pcall(C_Secrets.ShouldUnitPowerBeSecret, unit, MANA)
+  return ("%s/%s"):format(okA and show(a) or "-", okB and show(b) or "-")
+end
+local function logHealer(h, state)
+  if not debugLast then return end
+  local line = ("by=%s role=%s class=%s %s secrecy=%s"):format(h.by, show(memberRole(h.unit)),
+    show(UnitClass and select(2, UnitClass(h.unit))), state, powerSecrecy(h.unit))
+  if healLog[h.unit] == line then return end
+  healLog[h.unit] = line
+  trace("healer " .. h.unit .. " " .. line)
+end
+
+local function safePaintHealer(i)
+  local h, cell = healers[i], healCells[i]
+  if not (h and cell and healShown) then return end
+  local ok, state = pcall(paintHealer, cell, h)
+  if not ok then reportError("healer", state); return end
+  logHealer(h, state)
+end
+
+-- Cells side by side, as many per line as fit (at least 8 font widths each).
+placeHealCells = function()
+  local n = #healers
+  local g = healGeom
+  local key = ("%d %s %s %s"):format(n, g.rowWidth, g.font, g.pitch)
+  if g.placed == key then return g.lines end -- draw asks every 150 ms; place only on change
+  local perLine = math.max(1, math.min(n, math.floor((g.rowWidth + 4) / (g.font * 8 + 4))))
+  local lines = n > 0 and math.ceil(n / perLine) or 0
+  local cellWidth = math.floor((g.rowWidth - (perLine - 1) * 4) / perLine)
+  local cellHeight = g.pitch - 2
+  local textY = g.barHeight / 2
+  healStrip:SetSize(g.rowWidth, math.max(1, lines * g.pitch))
+  for i, cell in ipairs(healCells) do
+    local line, col = math.floor((i - 1) / perLine), (i - 1) % perLine
+    cell:SetPoint("TOPLEFT", col * (cellWidth + 4), -line * g.pitch)
+    cell:SetSize(cellWidth, cellHeight)
+    cell.barFrame:SetHeight(g.barHeight)
+    setFontSize(cell.name, g.font); setFontSize(cell.pct, g.font)
+    -- As wide as the longest word at this font ("100%", dead, offline), never cut off.
+    local pctWidth = widest({L.MANA_PCT:format(100), L.MANA_DEAD, L.MANA_OFFLINE}, g.font)
+    local icon = g.font + 2
+    cell.pct:SetPoint("RIGHT", -1, textY); cell.pct:SetWidth(pctWidth)
+    cell.drink:SetSize(icon, icon); cell.drink:SetPoint("RIGHT", cell.pct, "LEFT", -2, 0)
+    cell.nameWidth = math.max(g.font, cellWidth - pctWidth - icon - 6)
+    cell.nameColumn:SetPoint("LEFT", 1, textY); cell.nameColumn:SetSize(cell.nameWidth, cellHeight - g.barHeight)
+    cell.name:SetWidth(cell.nameWidth); cell.name.nameWidth = nil
+  end
+  g.placed, g.lines = key, lines
+  return lines
+end
+
+-- Visibility: tank mode with at least one healer. Called from draw (mode can change any
+-- time) and after roster changes. Repaints every cell when the strip appears.
+local function showHealers(mode)
+  local want = mode == "tank" and #healers > 0
+  local lines = want and placeHealCells() or 0
+  if want == (healShown == true) and lines == healLines then return end
+  healShown, healLines = want, lines
+  if want then
+    healStrip:Show()
+    for i = 1, HEAL_SLOTS do
+      if healers[i] then healCells[i]:Show(); safePaintHealer(i) else healCells[i]:Hide() end
+    end
+  else
+    healStrip:Hide()
+  end
+  updatePanel()
+  if debugLast then trace(("healers shown=%s mode=%s n=%d"):format(tostring(want), tostring(mode), #healers)) end
+end
+
+-- Per-unit events of each cell (RegisterUnitEvent: only this healer's updates arrive).
+local HEAL_UNIT_EVENTS = {"UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER", "UNIT_AURA",
+  "UNIT_HEALTH", "UNIT_CONNECTION", "UNIT_NAME_UPDATE"}
+for i, cell in ipairs(healCells) do
+  cell.events:SetScript("OnEvent", function(_, ev, _, powerType)
+    -- Mana changes only (the payload's powerType token is "MANA"; other powers are skipped).
+    if (ev == "UNIT_POWER_UPDATE") and open(powerType) and powerType ~= "MANA" then return end
+    safePaintHealer(i)
+  end)
+end
+-- Rebuild after GROUP_ROSTER_UPDATE, PLAYER_ROLES_ASSIGNED, entering the world, load.
+local function rebuildHealers(why, mode)
+  local list = findHealers()
+  for i = 1, HEAL_SLOTS do
+    local new, cell = list[i], healCells[i]
+    cell.events:UnregisterAllEvents()
+    if new then for _, ev in ipairs(HEAL_UNIT_EVENTS) do cell.events:RegisterUnitEvent(ev, new.unit) end end
+  end
+  healers = list
+  healLog = {}
+  if debugLast then
+    local parts = {}
+    for _, h in ipairs(list) do parts[#parts + 1] = h.unit .. ":" .. h.by end
+    trace(("healers %s raid=%s n=%d %s"):format(why, show(IsInRaid()), #list, table.concat(parts, " ")))
+  end
+  healShown = nil -- showHealers repaints every cell of the new list
+  showHealers(mode)
 end
 
 -- Distance via spell ranges (WoW does not expose enemy positions to addons).
@@ -1189,6 +1502,7 @@ local function draw()
   for i = k + 1, EXTRA_ROWS do safePaint(extras[i], nil) end
   paintKeys(k)
   occupied = lastRow + k
+  showHealers(mode) -- 1.8: healer mana strip in tank mode
   updatePanel()
   title:SetText(#found > 0 and L.TITLE_N:format(#found) or L.TITLE)
   return used
@@ -1247,6 +1561,7 @@ local function showLegend(owner)
   GameTooltip:AddLine(currentMode() == "tank" and L.LEAD_TANK or L.LEAD_DD, 1, 1, 1, true)
   GameTooltip:AddLine(L.CAST_LEGEND, 1, 1, 1, true)
   GameTooltip:AddLine(L.KEYS_LEGEND, 1, 1, 1, true)
+  if currentMode() == "tank" then GameTooltip:AddLine(L.MANA_LEGEND, 1, 1, 1, true) end
   for _, it in ipairs(LEGEND[currentMode()]) do
     local c = C[it[1]]; GameTooltip:AddLine(L[it[2]], c[1], c[2], c[3], true)
   end
@@ -1286,11 +1601,15 @@ if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.
   TankList_TEST.slash = function(msg) SlashCmdList.TANKLIST(msg) end
   TankList_TEST.keyNext, TankList_TEST.keyPrev, TankList_TEST.extras = keyNext, keyPrev, extras
   TankList_TEST.lockHint, TankList_TEST.keys, TankList_TEST.readKeys = lockHint, keys, readKeys
+  TankList_TEST.healStrip, TankList_TEST.healCells = healStrip, healCells
+  TankList_TEST.healers = function() return healers, healShown, healLines end
+  TankList_TEST.findHealers, TankList_TEST.LOW_MANA = findHealers, LOW_MANA
   TankList_TEST.setdb = function(t) db = t end end
 f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("SPELLS_CHANGED")
 f:RegisterEvent("PLAYER_REGEN_DISABLED"); f:RegisterEvent("PLAYER_REGEN_ENABLED")
 f:RegisterEvent("NAME_PLATE_UNIT_ADDED"); f:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
 f:RegisterEvent("PLAYER_ENTERING_WORLD"); f:RegisterEvent("UPDATE_BINDINGS")
+f:RegisterEvent("GROUP_ROSTER_UPDATE"); f:RegisterEvent("PLAYER_ROLES_ASSIGNED") -- 1.8: healers
 local function seedAll(why)
   for i = 1, 40 do seedCast("nameplate" .. i, why) end
 end
@@ -1310,7 +1629,8 @@ f:SetScript("OnEvent", function(_, ev, name)
     end
     return
   end
-  if ev == "PLAYER_ENTERING_WORLD" then seedAll(ev); return end
+  if ev == "GROUP_ROSTER_UPDATE" or ev == "PLAYER_ROLES_ASSIGNED" then rebuildHealers(ev, currentMode()); return end
+  if ev == "PLAYER_ENTERING_WORLD" then seedAll(ev); rebuildHealers(ev, currentMode()); return end
   if ev == "SPELLS_CHANGED" then known = nil; return end
   if ev == "UPDATE_BINDINGS" then readKeys(); return end
   if ev == "PLAYER_REGEN_DISABLED" or ev == "PLAYER_REGEN_ENABLED" then
@@ -1336,6 +1656,7 @@ f:SetScript("OnEvent", function(_, ev, name)
   layout(width, db.height and height)
   updateGrip()
   readKeys()
+  rebuildHealers(ev, currentMode())
 end)
 
 SLASH_TANKLIST1 = "/tl"
@@ -1369,6 +1690,10 @@ SlashCmdList.TANKLIST = function(msg)
     end
     -- 1.6.2: the snapshot always names the list state and the last error.
     local state = resizeState() .. " " .. listState .. " instance=" .. show(groupInstance()) .. " lastError=" .. show(lastErr)
+    -- 1.8: healer strip; the per-healer lines follow on their next change (logged afresh now).
+    state = state .. (" healers=%d shown=%s"):format(#healers, tostring(healShown == true))
+    healLog = {}
+    for i = 1, #healers do safePaintHealer(i) end
     trace("snapshot " .. state)
     print(L.DEBUG_ON)
     print(state)

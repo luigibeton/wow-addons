@@ -92,7 +92,7 @@ function M:SetStatusBarTexture(path)
   self.barTex.path = path
 end
 function M:GetStatusBarTexture() if not self.barTex then self:SetStatusBarTexture("") end return self.barTex end
-function M:SetStatusBarColor(r, g, b, a) self:GetStatusBarTexture().tint = {r, g, b, a or 1} end
+function M:SetStatusBarColor(r, g, b, a) self:GetStatusBarTexture().tint = {reveal(r), reveal(g), reveal(b), a or 1} end
 function M:SetMinMaxValues(lo, hi) self.min, self.max = reveal(lo), reveal(hi) end
 function M:SetValue(v) self.value = reveal(v) end
 -- FontString
@@ -106,7 +106,12 @@ function M:SetText(t)
   end
   self.text = t
 end
-function M:SetTextColor(r, g, b, a) self.color = {r, g, b, a or 1} end
+function M:SetTextColor(r, g, b, a) self.color = {reveal(r), reveal(g), reveal(b), a or 1} end
+function M:SetFormattedText(fmt, ...)
+  local args = {...}
+  for i = 1, select("#", ...) do args[i] = reveal(args[i]) end
+  self:SetText(fmt:format((table.unpack or unpack)(args, 1, select("#", ...))))
+end
 function M:GetFont() return "Fonts\\FRIZQT__.TTF", self.size, self.flags end
 function M:SetFont(_, size, flags) self.size, self.flags = size, flags or "" end
 function M:SetJustifyH(j) self.justify = j end
@@ -154,6 +159,45 @@ function IsInRaid() return false end
 function IsInGroup() return true end
 function GetNumSubgroupMembers() return 1 end
 function CreateColor(r, g, b, a) return {r = r, g = g, b = b, a = a} end
+-- 1.8: healer mana (Forever 1.60.1, UnitDocumentation.lua): UnitPower secret when the scene
+-- says so (W.manaSecret), UnitPowerMax readable for players; UnitPowerPercent evaluates the
+-- curve in the "client". Curves: points with Step or Linear interpolation.
+Enum = {PowerType = {Mana = 0}, LuaCurveType = {Linear = 0, Step = 1}}
+local curveMT = {__index = {SetType = function(c, k) c.kind = k end,
+  AddPoint = function(c, x, y) c.points[#c.points + 1] = {x, y}; table.sort(c.points, function(a, b) return a[1] < b[1] end) end}}
+local function evaluate(c, x)
+  local p, out = c.points, c.points[1][2]
+  for i, q in ipairs(p) do
+    if x >= q[1] then
+      out = q[2]
+      local n = p[i + 1]
+      if c.kind ~= 1 and n and type(q[2]) == "number" then out = q[2] + (n[2] - q[2]) * (x - q[1]) / (n[1] - q[1]) end
+    end
+  end
+  return out
+end
+C_CurveUtil = {CreateCurve = function() return setmetatable({points = {}, kind = 0}, curveMT) end,
+  CreateColorCurve = function() return setmetatable({points = {}, kind = 0}, curveMT) end}
+local function mana(u) local x = W.units[u]; return x and x.mana or 0, x and x.maxMana or 0 end
+function UnitPower(u) local cur = mana(u); return W.manaSecret and secretOf(cur) or cur end
+function UnitPowerMax(u) local _, max = mana(u); return max end
+function UnitPowerPercent(u, _, _, curve)
+  local cur, max = mana(u)
+  local v = evaluate(curve, max > 0 and cur / max or 0)
+  if not W.manaSecret then return v end
+  if type(v) == "table" then return {r = secretOf(v.r), g = secretOf(v.g), b = secretOf(v.b)} end
+  return secretOf(v)
+end
+function UnitPowerType(u) return W.units[u] and W.units[u].maxMana and 0 or 1 end
+function UnitClass(u) local x = W.units[u]; if x and x.class then return x.class, x.class end end
+function UnitIsConnected(u) return not (W.units[u] and W.units[u].offline) end
+function UnitIsDeadOrGhost(u) return W.units[u] and W.units[u].dead or false end
+RAID_CLASS_COLORS = {PRIEST = {r = 1, g = 1, b = 1}, DRUID = {r = 1, g = 0.49, b = 0.04},
+  SHAMAN = {r = 0, g = 0.44, b = 0.87}, PALADIN = {r = 0.96, g = 0.55, b = 0.73}}
+C_Spell = {GetSpellName = function(id) if id == 430 then return "Trinken" end end}
+C_UnitAuras = {GetAuraDataBySpellName = function(u, name)
+  if W.units[u] and W.units[u].drinking and name == "Trinken" then return {icon = 132794} end
+end}
 -- Casts: documented return order (UnitDocumentation.lua, Forever 1.60.1). Enemy values are
 -- secret except the NeverSecret fields, unless the scene marks the spell "readable".
 function UnitCastingInfo(u)
@@ -297,6 +341,13 @@ local function shield(r, a)
   out[#out + 1] = ("fill '#8f949c' fill-opacity %.3f stroke '#e8e8e8' stroke-opacity %.3f stroke-width %.1f polygon %s")
     :format(a, a, S * 0.9, table.concat(p, " "))
 end
+-- Drink icon stand-in: dark square, light blue cup (Blizzard's INV_Drink icon in the client).
+function cup(r, a)
+  rect(r, {0.10, 0.12, 0.16}, a)
+  local w, h = r.r - r.l, r.t - r.b
+  rect({l = r.l + w * 0.28, r = r.r - w * 0.28, b = r.b + h * 0.15, t = r.t - h * 0.25}, {0.55, 0.80, 1.00}, a)
+  rect({l = r.l + w * 0.22, r = r.r - w * 0.22, b = r.t - h * 0.32, t = r.t - h * 0.18}, {0.85, 0.93, 1.00}, a)
+end
 local function intersect(a, b)
   if not a then return b end
   return {l = math.max(a.l, b.l), r = math.min(a.r, b.r), b = math.max(a.b, b.b), t = math.min(a.t, b.t)}
@@ -307,6 +358,7 @@ local function drawRegion(o, alpha, clip)
   local r = rectOf(o)
   if o.kind == "font" then text(o, r, a, clip); return end
   if o.atlas == "nameplates-InterruptShield" then shield(r, a); return end
+  if o.path == "Interface\\Icons\\INV_Drink_07" or o.path == 132794 then cup(r, a); return end
   local c = o.tint or o.fill
   if o.isFill then c = o.tint or {1, 1, 1, 1} end
   if not c then return end
@@ -378,6 +430,7 @@ local CASTS = {
   neutral = {kind = "channel", name = "Arkane Salve", blocked = nil},
   interrupted = {kind = "cast", name = "Frostblitz", blocked = false},
 }
+local healerScene -- 1.8: extra group members of a healer picture (else only Bert, 72 %)
 local function scene(states)
   for i = 1, 40 do
     local u = "nameplate" .. i
@@ -385,7 +438,9 @@ local function scene(states)
     if T.casts[u] then fire("NAME_PLATE_UNIT_REMOVED", u) end
   end
   W.units.player = {name = "Luigi", player = true}
-  W.units.party1 = {name = "Bert", player = true, role = "HEALER"}
+  W.units.party1 = {name = "Bert", player = true, role = "HEALER", class = "PRIEST", mana = 7200, maxMana = 10000}
+  for k, v in pairs(healerScene or {}) do W.units[k] = v end
+  fire("GROUP_ROSTER_UPDATE")
   time = 100
   for i, state in ipairs(states) do
     local u = "nameplate" .. i
@@ -455,3 +510,25 @@ for _, width in ipairs{{"minimal", 160}, {"mittel", 260}, {"breit", 440}} do
   render(("breite-%d-%s"):format(width[2], width[1]))
 end
 local _ = backgrounds
+-- 1.8: healer mana strip (tank mode). Two healers: Bert 72 %, Lena 18 % and drinking (red).
+-- Then the same with secret mana (the client draws text and colour), narrow, dead/offline.
+local function healers(name, units, width, secretMana)
+  healerScene, W.manaSecret = units, secretMana
+  TankListDB.width = width
+  window.scripts.OnEvent(window, "ADDON_LOADED", "TankList")
+  scene({"melee", "interruptible", "melee"})
+  for i = 1, 3 do W.units["nameplate" .. i].band = 1 end
+  T.draw()
+  window.scripts.OnUpdate(window, 0.01)
+  render(name)
+  healerScene, W.manaSecret = nil, nil
+  W.units.party2 = nil
+end
+GetNumSubgroupMembers = function() return 2 end
+local LENA = {name = "Lena", player = true, role = "HEALER", class = "DRUID", mana = 1800, maxMana = 10000, drinking = true}
+healers("heiler-mana", {party2 = LENA}, 340)
+healers("heiler-mana-geheim", {party2 = LENA}, 340, true)
+healers("heiler-mana-schmal", {party2 = LENA}, 160)
+healers("heiler-tot-offline", {party1 = {name = "Bert", player = true, role = "HEALER", class = "PRIEST", mana = 7200,
+  maxMana = 10000, dead = true}, party2 = {name = "Lena", player = true, role = "HEALER", class = "DRUID", mana = 0,
+  maxMana = 10000, offline = true}}, 340)

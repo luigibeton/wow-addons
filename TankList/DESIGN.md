@@ -120,6 +120,107 @@ den Zeiger, Ziel außerhalb des Kampfes setzt ihn, im Kampf nie Strich-Zeilen un
 geschützten Aufrufe, gelbe Nummer nur mit Taste, Fußzeile und Tooltips, `Bindings.xml` klickt
 nur vorhandene sichere Knöpfe. Im Client ungeprüft.
 
+## Heiler-Mana (1.8.0)
+
+Owner-Wunsch: Im Tank-Modus soll man das Mana der Heiler sehen, damit man weiß, wann der Heiler
+kein Mana mehr hat und sich in Ruhe zum Trinken hinsetzen kann. Belege aus den Forever-Quellen
+(Basis-URL wie unter „Quellenstand“, Pfade unter `Interface/AddOns/`). Im Client ungeprüft.
+
+**Ist Mana fremder Spieler geheim?** Die Quellen legen es nicht fest, der Client entscheidet zur
+Laufzeit:
+
+- `UnitPower(unitToken, powerType, unmodified)` trägt `SecretWhenUnitPowerRestricted`
+  (`Blizzard_APIDocumentationGenerated/UnitDocumentation.lua`, Zeile 2731–2748). Laut
+  `SecretPredicatesDocumentation.lua`, Zeile 150–153, ist der Wert damit geheim „for power types not
+  explicitly flagged as being never secret“. Ob Mana so markiert ist, steht in keiner Lua-Datei.
+  Abfragen lässt es sich mit `C_Secrets.GetPowerTypeSecrecy(powerType)` und
+  `C_Secrets.ShouldUnitPowerBeSecret(unit, powerType)` (`SecretPredicateAPIDocumentation.lua`,
+  Zeile 29–43 und 321–336). `/tl debug` protokolliert beide.
+- `UnitPowerMax` trägt `SecretWhenUnitPowerMaxRestricted` (`UnitDocumentation.lua`, Zeile 2800–2817).
+  Der Wert ist nur geheim, wenn die Unit nicht spielergesteuert ist (`SecretPredicatesDocumentation.lua`,
+  Zeile 145–148). Für Gruppenmitglieder ist er also lesbar.
+- `UnitPowerPercent(unitToken, powerType, unmodified, curve)` ist geheim wie `UnitPower` und liefert
+  0–1 oder, mit Kurve, das vom Client ausgewertete Ergebnis (`UnitDocumentation.lua`, Zeile 2837–2857).
+  Kurven: `C_CurveUtil.CreateCurve`/`CreateColorCurve` (`CurveUtilDocumentation.lua`, Zeile 11–29),
+  `Step` rastet ohne Übergang ein (`LuaCurveObjectConstantsDocumentation.lua`, Zeile 13–16). Blizzards
+  eigene 0–100-Kurve: `CurveConstants.ScaleTo100` (`Blizzard_SharedXMLBase/CurveConstants.lua`, Zeile 8–12).
+- Blizzards Gruppenrahmen geben `UnitPower`/`UnitPowerMax` unverändert an die Leiste
+  (`Blizzard_UnitFrame/Shared/CompactUnitFrame.lua`, Zeile 749–758). TankList macht es genauso.
+
+**Anzeige ohne Rechnen mit Geheimem.** TankList fragt Mana immer ausdrücklich ab (`Enum.PowerType.Mana`),
+auch beim Druiden in Katzengestalt.
+
+- Lesbar: Prozent `⌊Mana · 100 / Max⌋` (abgerundet, damit ein roter Balken nie „30%“ zeigt),
+  niedrig bei `Mana · 100 < Max · 30`.
+- Geheim: Der Wert geht unverändert an `StatusBar:SetMinMaxValues`/`SetValue`
+  (`SimpleStatusBarAPIDocumentation.lua`, Zeile 229 und 355). Den Text formatiert der Client aus
+  `UnitPowerPercent(…, ScaleTo100)` über `FontString:SetFormattedText` (`SimpleFontStringAPIDocumentation.lua`,
+  Zeile 539). Die Farbe kommt aus `UnitPowerPercent(…, Farbkurve)`, einer Stufenkurve (rot unter 0,30,
+  blau ab 0,30), und geht an `SetStatusBarColor`/`SetTextColor` (Zeile 282 bzw. 675). Alle diese
+  Setter sind `SecretArguments = "AllowedWhenTainted"`. TankList vergleicht, speichert und protokolliert
+  den Wert nicht; `/tl debug` schreibt nur `secret` und `text=client colour=client`. Schlägt ein Aufruf
+  fehl (`pcall`), bleibt der Text leer und die Farbe neutral blau.
+
+**Schwelle 30 %.** Ein Dungeon-Pull kostet einen Heiler grob ein Viertel bis ein Drittel seines Manas.
+Unter 30 % ist der nächste Pull also knapp. Ab da wird Balken und Zahl rot: „jetzt trinken lassen“.
+Eine Zwischenstufe gibt es nicht, damit die Leiste ruhig bleibt.
+
+**Wer ist Heiler?** `UnitGroupRolesAssigned(unit) == "HEALER"` (`UnitDocumentation.lua`, Zeile
+1317–1332). Die Rolle trägt `SecretWhenUnitIdentityRestricted` und ist nur für Units außerhalb der
+Gruppe geheim (`SecretPredicatesDocumentation.lua`, Zeile 130–133). Hat niemand in der Gruppe eine Rolle
+(Gruppe von Hand gebildet), gilt ersatzweise jedes Mitglied einer heilfähigen Klasse (Priester, Druide,
+Paladin, Schamane, Mönch, Rufer), dessen Hauptressource Mana ist (`UnitClass`, Zeile 910–928;
+`UnitPowerType`, Zeile 2858–2878, ohne Geheim-Flag). Hat jemand eine Rolle, entscheiden nur die Rollen.
+Die Spezialisierung fremder Spieler (`GetInspectSpecialization`) braucht eine Betrachtung („Inspect“)
+und bleibt außen vor. Geheime oder fehlende Werte machen niemanden zum Heiler. Der Spieler selbst
+zählt nicht mit, er tankt.
+
+**Gruppe.** In der Gruppe sind es die anderen Mitglieder (`party1`–`party4`). Im Schlachtzug sind es
+nur die anderen Mitglieder der eigenen Untergruppe, wie bei der Gegnerliste (`groupUnits`).
+Begründung: Die Leiste soll kompakt bleiben (höchstens vier Zellen), und die Pause vor dem nächsten
+Pull plant im Schlachtzug der Leiter, nicht der Tank allein. Solo gibt es keine Leiste.
+
+**Tot, offline, trinkt.** `UnitIsDeadOrGhost` und `UnitIsConnected` haben kein Geheim-Flag (Zeile
+1930–1944 und 1854–1868). Tot oder offline zeigt die Zelle blass „tot“ bzw. „offline“ und einen leeren
+Balken. Trinken: `C_UnitAuras.GetAuraDataBySpellName(unit, Name, "HELPFUL")` mit den Namen der Zauber
+430 (Trinken), 167152 (Erfrischung) und 192002 (Essen & Trinken) in der Spielsprache (`C_Spell.GetSpellName`).
+Die Funktion trägt `RequiresNonSecretAura` und gibt unter Kampfsperren nichts zurück
+(`UnitAuraDocumentation.lua`, Zeile 245–262; `SecretPredicatesDocumentation.lua`, Zeile 28–31 und 80–83).
+Trinken geht ohnehin nur außerhalb des Kampfes. Im Kampf zeigt die Zelle deshalb nie einen Becher, und
+nichts geht kaputt. Der Becher ist das Symbol der Aura selbst.
+
+**Aktualisierung nur über Events.** Jede Zelle hat einen eigenen Rahmen mit `RegisterUnitEvent` für
+ihren Heiler: `UNIT_POWER_UPDATE` (nur Payload `MANA`), `UNIT_MAXPOWER`, `UNIT_DISPLAYPOWER`,
+`UNIT_AURA`, `UNIT_HEALTH` (Tod), `UNIT_CONNECTION`, `UNIT_NAME_UPDATE` (`UnitDocumentation.lua`,
+Zeile 4551–4561, 4406–4416, 4234–4243, 4317–4327, 4182–4192; `UnitAuraDocumentation.lua`, Zeile 645–655).
+`UNIT_POWER_FREQUENT` (Zeile 4529–4539) wäre feiner, als die Leiste braucht. Die Heilerliste wird bei
+`GROUP_ROSTER_UPDATE`, `PLAYER_ROLES_ASSIGNED` (`PartyInfoDocumentation.lua`, Zeile 677–682 und 826–831),
+`PLAYER_ENTERING_WORLD` und beim Laden neu gebaut, die alten Unit-Events werden abgemeldet. Der
+bestehende 150-ms-Takt prüft nur, ob der Modus gewechselt hat (Tank-Modus an oder aus). Er liest kein
+Mana. Neue Zellen werden nur bei geänderter Anzahl oder Fenstergröße neu angeordnet.
+
+**Aussehen.** Die Leiste liegt direkt unter der letzten Gegnerzeile bzw. der Hinweiszeile der leeren
+Liste, getrennt durch eine feine Linie, über der Fußzeile. Sie ist eine Zeilenhöhe hoch, je Heiler eine
+Zelle nebeneinander. Links steht der Name in Klassenfarbe, rechts die Prozentzahl, darunter ein dünner
+Manabalken im Stil der Zauberleiste. Der Becher steht links neben der Zahl. Passt eine Zelle nicht mehr
+in acht Schriftbreiten, bricht die Leiste in eine zweite Zeile um (vier Heiler bei Breite 160: zwei mal
+zwei). Die Prozentspalte ist so breit wie ihr längstes Wort („100%“, „tot“, „offline“). Die Rahmen sind
+nicht geschützt und ändern sich auch im Kampf. Im DD-Modus ist die Leiste weg, ebenso ohne Heiler.
+
+**Diagnose.** `/tl debug` schreibt bei jedem Neubau `healers <Anlass> raid=… n=… party1:role …` und je
+Heiler bei jeder Änderung `healer party1 by=role role=HEALER class=PRIEST mana=2000/10000 pct=20 low=true
+drink=false secrecy=0/false`. Bei geheimem Mana steht dort `mana=secret/10000 text=client colour=client`.
+`secrecy` nennt `GetPowerTypeSecrecy`/`ShouldUnitPowerBeSecret`, so belegt ein Mitschnitt von Freunden,
+was der Client tatsächlich tut. Der Schnappschuss nennt `healers=n shown=…`.
+
+**Tests** (`tests/test_logic.lua`, Mock nach den genannten Quellen): Rolle, Klassen-Ersatz ohne Rollen,
+kein Heiler, Rolle geheim, Solo, Schlachtzug nur Untergruppe, Gruppenwechsel mit Abmelden der Events,
+Modus DD/Tank ohne Event, tot, offline, trinkt, Auren unter Kampfsperre, Schwelle 29/30 %, andere
+Ressource im Payload, geheimes Mana (Wert, Text und Farbe nur über Setter, rot/blau aus der Kurve),
+geheimes Maximum, Kampf ohne geschützte Aufrufe, Umbruch und ungekürzte Wörter bei Breite 160,
+Diagnosezeilen. Bilder: `render_mock.sh` erzeugt `heiler-mana`, `heiler-mana-geheim`,
+`heiler-mana-schmal` und `heiler-tot-offline`, je dunkel und hell.
+
 ## Zeile
 
 Zeilenabstand 20 (vorher 18), Zeilenhöhe 18. Oben die Textzeile: Bedrohungsmarke, Gegnername,

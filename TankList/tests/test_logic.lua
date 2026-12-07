@@ -61,6 +61,7 @@ function GetNumSubgroupMembers() return 2 end
 local ALLOWED_WHEN_TAINTED = { -- SimpleFontString/SimpleStatusBar/SimpleRegion/SimpleFrame-API
   SetText = true, SetValue = true, SetMinMaxValues = true, SetStatusBarColor = true,
   SetAlpha = true, SetAlphaFromBoolean = true, SetVertexColorFromBoolean = true,
+  SetFormattedText = true, SetTextColor = true, -- 1.8 (SimpleFontStringAPIDocumentation.lua 539, 675)
 }
 local PROTECTED = { -- SimpleFrame-API, SimpleScriptRegion(Resizing)-API
   StartSizing = true, StartMoving = true, StopMovingOrSizing = true, SetFrameLevel = true,
@@ -330,6 +331,101 @@ local function fire(ev, unit)
   end
 end
 
+-- 1.8: mana of group members, after Blizzard's Forever 1.60.1 sources (wow-ui-source e52e9b1,
+-- Blizzard_APIDocumentationGenerated/...):
+-- * UnitPower(unitToken, powerType, unmodified) -> power: SecretWhenUnitPowerRestricted, secret
+--   unless the power type is flagged never secret (UnitDocumentation.lua 2732-2748,
+--   SecretPredicatesDocumentation.lua 150-153). W.manaSecret: the client treats mana as secret.
+-- * UnitPowerMax(unitToken, powerType, unmodified) -> maxPower: SecretWhenUnitPowerMaxRestricted,
+--   secret only for units that are not player-controlled (UnitDocumentation.lua 2801-2816,
+--   SecretPredicatesDocumentation.lua 145-148). W.maxSecret forces it (worst case).
+-- * UnitPowerPercent(unitToken, powerType, unmodified, curve) -> result: 0-1 without a curve,
+--   else the curve evaluated with it; secret like UnitPower (UnitDocumentation.lua 2838-2857).
+-- * UnitPowerType(unit, index) -> powerType, powerTypeToken, ...: no secret flag (2859-2877).
+-- * UnitIsConnected, UnitIsDeadOrGhost: bool, no secret flag (1855-1867, 1931-1943).
+-- * C_UnitAuras.GetAuraDataBySpellName(unit, spellName, filter) -> aura or nil:
+--   RequiresNonSecretAura, returns nothing under restrictions (UnitAuraDocumentation.lua 245-262,
+--   SecretPredicatesDocumentation.lua 28-31). W.auraRestricted: combat restrictions in effect.
+-- * C_CurveUtil.CreateCurve/CreateColorCurve, curve:SetType/AddPoint (CurveUtilDocumentation.lua,
+--   LuaCurveObjectAPIDocumentation.lua, LuaColorCurveObjectAPIDocumentation.lua); Step snaps
+--   to the last point at or below x (LuaCurveObjectConstantsDocumentation.lua 13-16).
+-- Secret results keep the value only the "client" knows in clientValue (tests may reveal it).
+local clientValue = setmetatable({}, {__mode = "k"})
+local function secretOf(v) local s = mk(); clientValue[s] = v; return s end
+Enum = {PowerType = {Mana = 0, Rage = 1, Energy = 3}, LuaCurveType = {Linear = 0, Step = 1}}
+local function member(u) return W and W.units[u] end
+local function manaOf(u) local m = member(u); return m and m.mana, m and (m.maxMana or 0) end
+function UnitPower(u, powerType)
+  assert(powerType == 0, "UnitPower: TankList asks for mana explicitly")
+  local cur = manaOf(u) or 0
+  if W.manaSecret and u ~= "player" then return secretOf(cur) end
+  return cur
+end
+function UnitPowerMax(u, powerType)
+  assert(powerType == 0)
+  local _, max = manaOf(u)
+  local m = member(u)
+  if W.maxSecret or (m and not m.player) then return secretOf(max or 0) end
+  return max or 0
+end
+local curveMT = {__index = {
+  SetType = function(c, kind) c.kind = kind end,
+  AddPoint = function(c, x, y) c.points[#c.points + 1] = {x, y}; table.sort(c.points, function(a, b) return a[1] < b[1] end) end,
+}}
+local function evaluate(c, x)
+  local p = c.points
+  if #p == 0 then return 0 end
+  if x <= p[1][1] then return p[1][2] end
+  for i = #p, 1, -1 do
+    if x >= p[i][1] then
+      local n = p[i + 1]
+      if c.kind == 1 or not n or type(p[i][2]) == "table" then return p[i][2] end
+      return p[i][2] + (n[2] - p[i][2]) * (x - p[i][1]) / (n[1] - p[i][1])
+    end
+  end
+end
+C_CurveUtil = {
+  CreateCurve = function() return setmetatable({points = {}, kind = 0}, curveMT) end,
+  CreateColorCurve = function() return setmetatable({points = {}, kind = 0, color = true}, curveMT) end,
+}
+function UnitPowerPercent(u, powerType, _, curve)
+  assert(powerType == 0)
+  local cur, max = manaOf(u)
+  local pct = (max and max > 0) and (cur or 0) / max or 0
+  local value = curve and evaluate(curve, pct) or pct
+  if not (W.manaSecret and u ~= "player") then return value end
+  if type(value) == "table" then -- colour: a ColorMixin whose components are secret
+    return {r = secretOf(value.r), g = secretOf(value.g), b = secretOf(value.b), a = secretOf(value.a)}
+  end
+  return secretOf(value)
+end
+function UnitPowerType(u) local m = member(u); if not m then return end
+  local p = m.power or (m.maxMana and 0 or 1); return p, p == 0 and "MANA" or "RAGE" end
+function UnitIsConnected(u) local m = member(u); return m ~= nil and not m.offline end
+function UnitIsDeadOrGhost(u) local m = member(u); return m ~= nil and m.dead == true end
+RAID_CLASS_COLORS = {PRIEST = {r = 1, g = 1, b = 1}, PALADIN = {r = 0.96, g = 0.55, b = 0.73},
+  SHAMAN = {r = 0, g = 0.44, b = 0.87}, DRUID = {r = 1, g = 0.49, b = 0.04}, WARRIOR = {r = 0.78, g = 0.61, b = 0.43}}
+C_Spell = {GetSpellName = function(id) return ({[430] = "Drink"})[id] end}
+C_UnitAuras = {GetAuraDataBySpellName = function(u, name, filter)
+  assert(type(name) == "string" and filter == "HELPFUL")
+  local m = member(u)
+  if W.auraRestricted or not (m and m.drinking and name == "Drink") then return end
+  return {name = "Drink", icon = 132794, spellId = 430}
+end}
+C_Secrets = {GetPowerTypeSecrecy = function() return W.manaSecret and 2 or 0 end,
+  ShouldUnitPowerBeSecret = function(u) return W.manaSecret and u ~= "player" or false end}
+function frameMethods:SetFormattedText(fmt, ...)
+  self.formatted = {fmt, ...}
+  if select("#", ...) == 1 and issecretvalue((...)) then self.text = (...) -- the client formats it
+  else self.text = fmt:format(...) end
+end
+function frameMethods:UnregisterAllEvents() self.units, self.events = {}, {} end
+function frameMethods:SetTexture(tex) self.texture = tex end
+local raidMode, subgroupMembers = false, nil
+function IsInRaid() return raidMode end
+function IsInGroup() return W == nil or W.solo ~= true end
+function GetNumSubgroupMembers() return subgroupMembers or 2 end
+
 function GetTime() return 0 end
 function UnitHealthMax() return 100 end
 function UnitHealth() return 60 end
@@ -538,7 +634,7 @@ if T.classify then
   local function mouse(name) grip:GetScript(name)(grip, "LeftButton") end
   -- The client sizes the frame and calls OnSizeChanged; the mock does the same.
   local function sizeTo(w2, h2) window:SetSize(w2, h2); window:GetScript("OnSizeChanged")(window, w2, h2) end
-  TankListDB = {scale = 2}
+  TankListDB = {scale = 2, mode = "dd"} -- 1.8: window sizes without the healer strip (tank mode, own tests)
   event("ADDON_LOADED")
   local row = T.rows[1]
   local w, h = window:GetWidth(), window:GetHeight()
@@ -867,7 +963,10 @@ if T.classify then
     W.tgt[token] = "party1"
   end
   T.draw()
-  check("Fenster: wächst automatisch auf fünf Gegnerzeilen", T.panel:GetHeight() == h + 4 * 20)
+  -- 1.8: tank mode with a healer in the group: the mana strip adds one line below the rows.
+  local strip = select(3, T.healers()) * 20
+  check("Fenster: wächst automatisch auf fünf Gegnerzeilen (plus Heiler-Leiste im Tank-Modus)",
+    strip == 20 and T.panel:GetHeight() == h + 4 * 20 + strip)
   print = function() end
   T.slash("lock")
   mouse("OnMouseDown")
@@ -878,7 +977,7 @@ if T.classify then
   T.slash("unlock")
   print = realPrint
   mouse("OnMouseDown")
-  sizeTo(400, h + 4 * 20)
+  sizeTo(400, h + 4 * 20 + strip)
   -- PLAYER_REGEN_DISABLED runs before the lockdown: stop sizing there, then combat starts.
   event("PLAYER_REGEN_DISABLED")
   combat = true
@@ -888,7 +987,7 @@ if T.classify then
   W.tgt.nameplate6 = "party1"
   local ok, err = pcall(T.draw)
   check("Fenster: Kampfnachzügler wächst nur im Hintergrund, keine geschützten Aufrufe",
-    ok and T.panel:GetHeight() == h + 5 * 20 and window:GetHeight() == h + 4 * 20 or print(err))
+    ok and T.panel:GetHeight() == h + 5 * 20 + strip and window:GetHeight() == h + 4 * 20 + strip or print(err))
   mouse("OnMouseDown")
   check("Fenster: im Kampf kein StartSizing", not window.sizing)
   combat = false
@@ -1160,6 +1259,205 @@ if T.keyNext then
   check("Bindings.xml: 12 Tasten (nächster, vorheriger, Zeile 1–10), jede klickt einen sicheren Knopf",
     count == 12 and good and xml:find('category="ADDONS"', 1, true) ~= nil)
   print = realPrint
+  -- 1.8: healer mana strip (tank mode). API mocks above, bound to the Forever 1.60.1 sources.
+  do
+    local Lh = ns.L
+    local cells, strip = T.healCells, T.healStrip
+    local errors = {}
+    print = function(s) s = tostring(s); if s:find(Lh.ERROR, 1, true) then errors[#errors + 1] = s end end
+    UnitClass = function(u) local m = W.units[u]; if m and m.class then return m.class, m.class, 1 end end
+    UnitInRaid = function(u) local m = W.units[u]; return m and m.raidIndex end
+    GetRaidRosterInfo = function(i)
+      for _, m in pairs(W.units) do if m.raidIndex == i then return m.name, 0, m.subgroup end end
+    end
+    MAX_RAID_MEMBERS = 8
+    local d
+    local function roster(ev) T.window:GetScript("OnEvent")(T.window, ev or "GROUP_ROSTER_UPDATE") end
+    -- party1 healer (priest, 8000/10000 mana), party2 tank; the player tanks.
+    local function healWorld(modeName, setup)
+      W = base()
+      W.units.party1.class, W.units.party1.mana, W.units.party1.maxMana = "PRIEST", 8000, 10000
+      W.units.party2.class, W.units.party2.power = "WARRIOR", 1
+      raidMode, subgroupMembers, combat = false, nil, false
+      if setup then setup(W) end
+      d = {mode = modeName or "tank", all = false}
+      T.setdb(d)
+      roster()
+      T.draw()
+    end
+    local function shown() local _, on, lines = T.healers(); return on == true and strip.visible == true and lines > 0 end
+    local function units() local list = T.healers(); local t = {}
+      for _, h in ipairs(list) do t[#t + 1] = h.unit .. ":" .. h.by end; return table.concat(t, " ") end
+    local function rgb(c) return c and ("%.2f,%.2f,%.2f"):format(c[1], c[2], c[3]) end
+    local BLUE, RED = "0.30,0.55,1.00", "1.00,0.22,0.17"
+
+    healWorld("tank")
+    local c1 = cells[1]
+    check("Heiler: Tank-Modus, Heiler per Rolle, Leiste unter der Liste sichtbar",
+      shown() and units() == "party1:role" and c1.visible and not cells[2].visible)
+    check("Heiler: Name, Klassenfarbe, Balken 8000/10000, 80 % blau",
+      c1.name.text == "Bert" and c1.name.textColor[1] == 1 and c1.bar.min == 0 and c1.bar.max == 10000
+      and c1.bar.value == 8000 and c1.pct.text == "80%" and rgb(c1.bar.color) == BLUE and rgb(c1.pct.textColor) == BLUE)
+    check("Heiler: Leiste sitzt direkt unter der letzten Zeile", strip.point[3] == -20 - 20 - 2)
+    W.units.party1.mana = 2900
+    fire("UNIT_POWER_UPDATE", "party1")
+    check("Heiler: 29 % per UNIT_POWER_UPDATE ohne draw: rot", c1.pct.text == "29%" and rgb(c1.bar.color) == RED and rgb(c1.pct.textColor) == RED)
+    W.units.party1.mana = 3000
+    fire("UNIT_POWER_UPDATE", "party1")
+    check("Heiler: genau 30 % ist nicht niedrig (Schwelle < 30 %)", c1.pct.text == "30%" and rgb(c1.bar.color) == BLUE)
+    W.units.party1.mana = 100
+    c1.events:GetScript("OnEvent")(c1.events, "UNIT_POWER_UPDATE", "party1", "ENERGY")
+    check("Heiler: andere Ressource (Payload ENERGY) löst nichts aus", c1.pct.text == "30%")
+    c1.events:GetScript("OnEvent")(c1.events, "UNIT_POWER_UPDATE", "party1", "MANA")
+    check("Heiler: Payload MANA zeichnet neu", c1.pct.text == "1%")
+    check("Heiler: Events nur für die eigene Unit registriert",
+      c1.events.units.UNIT_POWER_UPDATE.party1 and c1.events.units.UNIT_AURA.party1 and c1.events.units.UNIT_HEALTH.party1
+      and not next(cells[2].events.units))
+
+    -- Secret mana: setters only, the client formats and colours.
+    healWorld("tank", function(w) w.manaSecret = true; w.units.party1.mana = 2500 end)
+    local pctText, col = c1.pct.text, c1.bar.color
+    check("Heiler geheim: Balken bekommt den geheimen Wert, Maximum lesbar",
+      issecretvalue(c1.bar.value) and clientValue[c1.bar.value] == 2500 and c1.bar.max == 10000)
+    check("Heiler geheim: Prozent formatiert der Client (25)", issecretvalue(pctText) and clientValue[pctText] == 25
+      and c1.pct.formatted[1] == Lh.MANA_PCT_SECRET)
+    check("Heiler geheim: Farbe aus der Kurve, rot unter 30 %", issecretvalue(col[1]) and
+      ("%.2f,%.2f,%.2f"):format(clientValue[col[1]], clientValue[col[2]], clientValue[col[3]]) == RED)
+    W.units.party1.mana = 5000
+    fire("UNIT_POWER_UPDATE", "party1")
+    col = c1.bar.color
+    check("Heiler geheim: 50 % blau, kein Fehler", ("%.2f,%.2f,%.2f"):format(clientValue[col[1]], clientValue[col[2]],
+      clientValue[col[3]]) == BLUE and clientValue[c1.pct.text] == 50 and #errors == 0 or realPrint(errors[1]))
+    W.maxSecret = true
+    fire("UNIT_MAXPOWER", "party1")
+    check("Heiler geheim: auch geheimes Maximum nur an SetMinMaxValues", issecretvalue(c1.bar.max) and #errors == 0)
+
+    -- Modes and group make-up.
+    healWorld("dd")
+    check("Heiler: DD-Modus zeigt keine Leiste", not shown() and not strip.visible and units() == "party1:role")
+    d.mode = "tank"; T.draw()
+    check("Heiler: Wechsel auf Tank (ohne Event) zeigt sie beim nächsten Zeichnen", shown() and c1.pct.text == "80%")
+    d.mode = "dd"; T.draw()
+    check("Heiler: zurück auf DD blendet sie aus, Höhe ohne Leiste", not shown() and select(3, T.healers()) == 0)
+    healWorld("tank", function(w) w.units.party1.role = "DAMAGER" end)
+    check("Heiler: kein Heiler in der Gruppe: keine Leiste", not shown() and units() == "")
+    healWorld("tank", function(w) w.units.party1.role = "NONE"; w.units.party2.role = "NONE" end)
+    check("Heiler: keine Rollen gesetzt: Priester mit Mana per Klasse, Krieger nicht", shown() and units() == "party1:class")
+    healWorld("tank", function(w) w.units.party1.role = "NONE"; w.units.party1.class = "MAGE"; w.units.party2.role = "NONE" end)
+    check("Heiler: keine Rollen, Magier: kein Heiler", units() == "")
+    healWorld("tank", function(w) w.units.party1.role = "NONE" end)
+    check("Heiler: andere haben Rollen, party1 ohne: keine Klassen-Vermutung", units() == "")
+    healWorld("tank", function(w) w.units.party1.role = "SECRET" end)
+    check("Heiler: Rolle geheim: kein Heiler, kein Fehler", units() == "" and #errors == 0)
+    healWorld("tank", function(w) w.solo = true end)
+    check("Heiler: solo: keine Leiste", not shown() and units() == "")
+
+    -- Dead, offline, drinking (events only, no draw).
+    healWorld("tank")
+    W.units.party1.dead = true
+    fire("UNIT_HEALTH", "party1")
+    check("Heiler tot: „" .. Lh.MANA_DEAD .. "“, leerer Balken, blass", c1.pct.text == Lh.MANA_DEAD and c1.bar.value == 0 and c1.alpha == 0.6)
+    W.units.party1.dead, W.units.party1.offline = false, true
+    fire("UNIT_CONNECTION", "party1")
+    check("Heiler offline: „" .. Lh.MANA_OFFLINE .. "“", c1.pct.text == Lh.MANA_OFFLINE and c1.bar.value == 0)
+    W.units.party1.offline = false
+    W.units.party1.drinking = true
+    fire("UNIT_AURA", "party1")
+    check("Heiler trinkt: Becher mit dem Symbol der Aura", c1.drink.visible and c1.drink.texture == 132794 and c1.alpha == 1)
+    W.auraRestricted = true
+    fire("UNIT_AURA", "party1")
+    check("Heiler: Auren unter Kampfsperre (nichts zurück): kein Becher, kein Fehler", not c1.drink.visible and #errors == 0)
+
+    -- Group change: party1 leaves, party2 becomes the healer.
+    healWorld("tank", function(w) w.units.party2.role = "HEALER"; w.units.party2.class = "SHAMAN"
+      w.units.party2.power = 0; w.units.party2.mana, w.units.party2.maxMana = 6000, 6000 end)
+    check("Heiler: zwei Heiler, zwei Zellen", units() == "party1:role party2:role" and cells[2].visible and cells[2].pct.text == "100%")
+    W.units.party1 = nil; W.units.party2.role = "HEALER"
+    subgroupMembers = 1
+    W.units.party1, W.units.party2 = W.units.party2, nil -- WoW renumbers: the shaman is party1 now
+    roster()
+    check("Heiler: Gruppenwechsel: neue Liste, alte Events abgemeldet",
+      units() == "party1:role" and not cells[2].visible and not next(cells[2].events.units) and c1.pct.text == "100%")
+    roster("PLAYER_ROLES_ASSIGNED")
+    check("Heiler: PLAYER_ROLES_ASSIGNED baut neu", units() == "party1:role")
+
+    -- Raid: only your own subgroup (like the enemy list).
+    healWorld("tank", function(w)
+      raidMode = true
+      w.units.player.raidIndex, w.units.player.subgroup = 1, 1
+      w.units.raid1 = w.units.player
+      w.units.raid2 = {guid = "Player-6941-20", name = "Gruppe", player = true, role = "HEALER", class = "DRUID",
+        mana = 5000, maxMana = 10000, raidIndex = 2, subgroup = 1}
+      w.units.raid3 = {guid = "Player-6941-30", name = "Fremd", player = true, role = "HEALER", class = "PALADIN",
+        mana = 100, maxMana = 10000, raidIndex = 3, subgroup = 2}
+    end)
+    check("Heiler im Schlachtzug: nur die eigene Untergruppe", units() == "raid2:role" and c1.name.text == "Gruppe")
+
+    -- Narrow window, four healers: cells wrap, nothing leaves the row.
+    healWorld("tank", function(w)
+      raidMode = true
+      w.units.player.raidIndex, w.units.player.subgroup = 1, 1
+      w.units.raid1 = w.units.player
+      for i = 2, 5 do
+        w.units["raid" .. i] = {guid = "Player-6941-4" .. i, name = "Heilerin" .. i, player = true, role = "HEALER",
+          class = "PRIEST", mana = 1000 * i, maxMana = 10000, raidIndex = i, subgroup = 1}
+      end
+    end)
+    local function stripFits()
+      local width = strip.width
+      for i = 1, 4 do
+        local cell = cells[i]
+        if not cell.visible or cell.point[2] < 0 or cell.point[2] + cell.width > width + 0.001
+          or cell.nameWidth + cell.pct.width + cell.drink.width + 6 > cell.width + 0.001 then return false end
+      end
+      return true
+    end
+    check("Heiler: vier Zellen bei Standardbreite in einer Zeile", select(3, T.healers()) == 1 and stripFits())
+    T.window:SetSize(160, 54); T.window:GetScript("OnSizeChanged")(T.window, 160, 54)
+    T.grip:GetScript("OnMouseDown")(T.grip, "LeftButton"); T.window:GetScript("OnSizeChanged")(T.window, 160, 54)
+    T.grip:GetScript("OnMouseUp")(T.grip, "LeftButton")
+    T.draw()
+    check("Heiler: Breite 160: zwei Zeilen à zwei Zellen, alles in der Zeile", select(3, T.healers()) == 2 and stripFits())
+    local function wordFits(cell)
+      for _, word in ipairs{Lh.MANA_PCT:format(100), Lh.MANA_DEAD, Lh.MANA_OFFLINE} do
+        local _, n = word:gsub("[^\128-\191]", "")
+        if n * cell.pct.fontSize * 0.6 > cell.pct.width then return false end
+      end
+      return true
+    end
+    check("Heiler: Breite 160: „100%“, „" .. Lh.MANA_DEAD .. "“, „" .. Lh.MANA_OFFLINE .. "“ passen ungekürzt", wordFits(cells[1]) and wordFits(cells[4]))
+    T.grip:GetScript("OnMouseDown")(T.grip, "LeftButton"); T.window:SetSize(340, 54); T.window:GetScript("OnSizeChanged")(T.window, 340, 54)
+    T.grip:GetScript("OnMouseUp")(T.grip, "LeftButton")
+
+    -- Combat: the strip changes without protected calls.
+    healWorld("tank")
+    combat = true
+    W.units.party1.mana = 1000
+    local okCombat = pcall(function() fire("UNIT_POWER_UPDATE", "party1"); roster(); T.draw() end)
+    combat = false
+    check("Heiler: im Kampf ohne geschützte Aufrufe aktualisiert", okCombat and c1.pct.text == "10%" and #errors == 0)
+
+    -- /tl debug records detection and readable mana (secret only as "secret").
+    healWorld("tank")
+    T.slash("debug")
+    roster()
+    W.units.party1.mana = 2000
+    fire("UNIT_POWER_UPDATE", "party1")
+    local logText = table.concat(d.debugLog.entries, "\n")
+    check("Debug: Heiler-Erkennung und Manawerte",
+      logText:find("healers GROUP_ROSTER_UPDATE raid=false n=1 party1:role", 1, true)
+      and logText:find("healer party1 by=role role=HEALER class=PRIEST mana=2000/10000 pct=20 low=true drink=false secrecy=0/false", 1, true))
+    W.manaSecret = true
+    fire("UNIT_POWER_UPDATE", "party1")
+    logText = table.concat(d.debugLog.entries, "\n")
+    check("Debug: geheimes Mana nur als „secret“, Kurven-Herkunft und Geheimhaltung",
+      logText:find("mana=secret/10000 text=client colour=client drink=false secrecy=2/true", 1, true) ~= nil)
+    T.slash("debug off")
+    check("Heiler: keine Fehlermeldungen im ganzen Block", #errors == 0 or realPrint(table.concat(errors, " | ")))
+    UnitClass, UnitInRaid, GetRaidRosterInfo, MAX_RAID_MEMBERS = nil, nil, nil, nil
+    raidMode, subgroupMembers = false, nil
+    print = realPrint
+  end
 end
 print(label .. ": " .. (fails == 0 and "ALLE OK" or (fails .. " Fehler")))
 if fails > 0 then os.exit(1) end

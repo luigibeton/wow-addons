@@ -19,6 +19,7 @@ fighting you or your group, its health, your threat and who has aggro.
 - Enemy casts: a thin bar under the name fills while the enemy casts. Yellow-orange = can be interrupted,
   grey with a shield = cannot, pale blue = unknown, red = interrupted. Plain melee shows nothing.
 - Click a row to target the enemy. Clickable rows carry a number (1–10) on their left. In combat WoW freezes the clickable rows: each number keeps its enemy until the fight ends, and enemies joining mid-combat appear below with a dash instead of a number (visible, not clickable; a grey footer line and the row tooltip say so).
+- Tank mode: a strip below the list shows the mana of your group's healers (raid: your subgroup), name in class colour, bar and percent; red below 30 % (time to drink), a cup while the healer drinks, greyed out when dead or offline. Healers are members with the healer role; without any roles in the group, healing classes with mana. Secret mana is drawn by the game itself.
 - Own keys through the list (Options > Keybindings > AddOns): "TankList: next entry", "previous entry" and one key per row. They follow the list order, also in combat, over the numbered rows. With a "next" key bound, the number it targets next is yellow. WoW's own Tab order cannot be read or changed by addons.
 - Texts in the game language (German or English).
 
@@ -31,7 +32,7 @@ If something does not work: type `/tl debug`, play normally with enemy nameplate
 Send `_forever_/WTF/Account/<account>/SavedVariables/TankList.lua` to the owner.
 The log keeps the last 400 entries in `TankListDB.debugLog`: what the WoW API returned
 (secret values only as the word "secret"), cast events, the resize state, how many enemies
-are listed and why the others are not, and the last error. A Lua error shows once in the chat. Recording
+are listed and why the others are not, which healers were found and their mana (readable or "secret"), and the last error. A Lua error shows once in the chat. Recording
 stops with `/tl debug off` or the reload. `/tl debug threat` prints the old threat dump to chat.
 
 ---
@@ -56,6 +57,7 @@ der mit dir oder deiner Gruppe kämpft, mit Leben, deiner Bedrohung und wer die 
 - Gegnerzauber: Eine schmale Leiste unter dem Namen füllt sich, solange der Gegner zaubert. Gelb-orange = unterbrechbar,
   grau mit Schild = nicht unterbrechbar, hellblau = unbekannt, rot = unterbrochen. Im reinen Nahkampf erscheint nichts.
 - Klick auf eine Zeile wählt den Gegner als Ziel. Anklickbare Zeilen tragen links eine Nummer (1–10). Im Kampf friert WoW die anklickbaren Zeilen ein: Jede Nummer behält ihren Gegner bis zum Kampfende, und Gegner, die mitten im Kampf dazukommen, erscheinen darunter mit Strich statt Nummer (sichtbar, nicht anklickbar; eine graue Fußzeile und der Tooltip der Zeile sagen das).
+- Modus Tank: Unter der Liste zeigt eine Leiste das Mana der Heiler deiner Gruppe (im Schlachtzug deiner Untergruppe), Name in Klassenfarbe, Balken und Prozent. Unter 30 % rot (Zeit zum Trinken), ein Becher, solange der Heiler trinkt, blass bei tot oder offline. Heiler sind Mitglieder mit der Rolle Heiler; hat niemand in der Gruppe eine Rolle, heilfähige Klassen mit Mana. Geheimes Mana zeichnet das Spiel selbst.
 - Eigene Tasten durch die Liste (Optionen > Tastaturbelegung > AddOns): „TankList: nächster Eintrag“, „vorheriger Eintrag“ und eine Taste je Zeile. Sie folgen der Listenreihenfolge, auch im Kampf, über die nummerierten Zeilen. Ist „nächster Eintrag“ belegt, ist die Nummer gelb, die als Nächstes drankommt. WoWs eigene Tab-Reihenfolge können Addons weder lesen noch ändern.
 - Texte in der Sprache des Spiels (Deutsch oder Englisch).
 
@@ -70,7 +72,7 @@ der Ecke ziehen), dann `/reload`. Die Datei
 Das Protokoll hält die letzten 400 Einträge in `TankListDB.debugLog`: was die
 WoW-API geliefert hat (geheime Werte nur als Wort „secret“), Zauber-Ereignisse,
 den Zustand beim Größerziehen, wie viele Gegner gelistet sind und warum die anderen nicht,
-und den letzten Fehler. Ein Lua-Fehler erscheint einmal im Chat. `/tl debug off` oder das Neuladen beendet die
+welche Heiler erkannt wurden und ihr Mana (lesbar oder „secret“) und den letzten Fehler. Ein Lua-Fehler erscheint einmal im Chat. `/tl debug off` oder das Neuladen beendet die
 Aufzeichnung. `/tl debug threat` gibt die alte Bedrohungsübersicht im Chat aus.
 
 Lizenz: MIT

@@ -57,6 +57,10 @@ L.enUS = {
   TIP_EXTRA_FULL = "Only the first 10 rows can be clicked. Use Tab or click its nameplate.",
   LOCK_COMBAT = "Dash: clickable after combat",
   LOCK_FULL = "Dash: only rows 1-10 can be clicked",
+  -- 1.8: healer mana strip (tank mode)
+  MANA_PCT = "%d%%", MANA_PCT_SECRET = "%.0f%%",
+  MANA_DEAD = "dead", MANA_OFFLINE = "offline",
+  MANA_LEGEND = "Strip below the list (tank mode): mana of your group's healers. Red below 30 %: let them drink. Cup: drinking right now.",
 }
 L.deDE = {
   TITLE = "Gegner",
@@ -111,6 +115,9 @@ L.deDE = {
   TIP_EXTRA_FULL = "Nur die ersten 10 Zeilen sind anklickbar. Tab oder Klick auf die Namensplakette geht.",
   LOCK_COMBAT = "Strich: nach dem Kampf anklickbar",
   LOCK_FULL = "Strich: nur Zeilen 1–10 anklickbar",
+  MANA_PCT = "%d%%", MANA_PCT_SECRET = "%.0f%%",
+  MANA_DEAD = "tot", MANA_OFFLINE = "offline",
+  MANA_LEGEND = "Leiste unter der Liste (Modus Tank): Mana der Heiler deiner Gruppe. Rot unter 30 %: trinken lassen. Becher: trinkt gerade.",
 }
 
 local locale = GetLocale and GetLocale() or "enUS"
