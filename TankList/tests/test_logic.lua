@@ -1412,7 +1412,10 @@ if T.keyNext then
       end
       return true
     end
-    check("Heiler: vier Zellen bei Standardbreite in einer Zeile", select(3, T.healers()) == 1 and stripFits())
+    -- 1.9: joining a group lays the window out at its saved size (here the default 340, font 11):
+    -- a cell needs 8 font widths, so three fit per line and the fourth wraps (DESIGN.md, 1.8 rule).
+    check("Heiler: vier Zellen bei Standardgröße (Schrift 11): drei je Zeile, alles in der Zeile",
+      T.layoutInfo.font == 11 and select(3, T.healers()) == 2 and stripFits())
     T.window:SetSize(160, 54); T.window:GetScript("OnSizeChanged")(T.window, 160, 54)
     T.grip:GetScript("OnMouseDown")(T.grip, "LeftButton"); T.window:GetScript("OnSizeChanged")(T.window, 160, 54)
     T.grip:GetScript("OnMouseUp")(T.grip, "LeftButton")
@@ -1458,6 +1461,241 @@ if T.keyNext then
     raidMode, subgroupMembers = false, nil
     print = realPrint
   end
+end
+-- 1.9 (owner: "show which enemy teammates have targeted or attack"): dots before the enemy name.
+-- API mocks bound to Blizzard's Forever 1.60.1 sources (wow-ui-source e52e9b1,
+-- Blizzard_APIDocumentationGenerated/...):
+-- * UnitIsUnit(unit1, unit2) -> result bool: RequiresComparableUnitTokens,
+--   SecretWhenUnitComparisonRestricted (UnitDocumentation.lua 2410-2425). Comparisons with a
+--   compound token ("party1target") are always secret on an addon-restricted map
+--   (SecretPredicatesDocumentation.lua 120-123): W.cmp = "secret". Open world: W.cmp = "readable".
+--   Default (W.cmp nil): the older mock above, nothing for enemy targets (observed on Forever).
+--   W.cmpError: the call fails (RequiresComparableUnitTokens).
+-- * C_Secrets.CanCompareUnitTokens(unit1, unit2) -> bool (SecretPredicateAPIDocumentation.lua 12-27):
+--   W.cmpBlocked = true makes it false. ShouldUnitComparisonBeSecret (272-287), ShouldUnitIdentityBeSecret (305-319).
+-- * UnitGUID: SecretWhenUnitIdentityRestricted (UnitDocumentation.lua 1241-1254); W.guidSecret.
+-- * UnitExists, UnitCanAttack, UnitIsConnected, UnitIsDeadOrGhost: no secret flag (1192, 763, 1855, 1931).
+-- * UNIT_TARGET payload unitTarget (UnitDocumentation.lua 4869-4876), RegisterUnitEvent per member.
+-- * Frame:SetAlphaFromBoolean(value, alphaIfTrue, alphaIfFalse), AllowedWhenTainted
+--   (SimpleFrameAPIDocumentation.lua 1145-1156).
+if T.targets then
+  local function check(name, ok)
+    if not ok then fails = fails + 1 end
+    io.write(string.format("%-4s %s\n", ok and "ok" or "FAIL", name))
+  end
+  local Lt = ns.L
+  local realPrint = print
+  local errors = {}
+  print = function(s) s = tostring(s); if s:find(Lt.ERROR, 1, true) then errors[#errors + 1] = s end end
+  local oldUnitIsUnit, oldSecrets = UnitIsUnit, C_Secrets
+  local cmpCalls = 0
+  local function compound(t) return t:find("target$") ~= nil end
+  local function memberTarget(t) return t:find("^party%d+target$") or t:find("^raid%d+target$") end
+  UnitIsUnit = function(a, b)
+    if memberTarget(a) then
+      cmpCalls = cmpCalls + 1
+      if W.cmpError then error("UnitIsUnit: tokens not comparable") end
+    end
+    if W.cmp == "secret" and (compound(a) or compound(b)) then return secretOf(resolve(a) == resolve(b)) end
+    if W.cmp == "readable" then return resolve(a) == resolve(b) end
+    return oldUnitIsUnit(a, b)
+  end
+  C_Secrets = setmetatable({
+    CanCompareUnitTokens = function(a, b) assert(type(a) == "string" and type(b) == "string"); return not W.cmpBlocked end,
+    ShouldUnitComparisonBeSecret = function() return W.cmp == "secret" end,
+    ShouldUnitIdentityBeSecret = function() return W.guidSecret == true end,
+  }, {__index = oldSecrets})
+  UnitClass = function(u) local m = W.units[resolve(u) or ""]; if m and m.class then return m.class, m.class, 1 end end
+  UnitInRaid = function(u) local m = W.units[u]; return m and m.raidIndex end
+  GetRaidRosterInfo = function(i) for _, m in pairs(W.units) do if m.raidIndex == i then return m.name, 0, m.subgroup end end end
+  MAX_RAID_MEMBERS = 8
+  local window = T.window
+  local function event(ev, a) window:GetScript("OnEvent")(window, ev, a) end
+  function frameMethods:SetColorTexture(r, g, b, a) self.colorTexture = {r, g, b, a} end
+  local d
+  -- Party: Bert (priest), Anna (warrior); three enemies fighting the player, rows 1-3 in order.
+  local function world(setup)
+    W = base()
+    W.units.party1.class, W.units.party2.class = "PRIEST", "WARRIOR"
+    for i = 2, 3 do
+      W.units["nameplate" .. i] = {guid = "Creature-0-" .. i, name = "Defias " .. i, enemy = true, combat = true}
+    end
+    for i = 1, 3 do W.tgt["nameplate" .. i] = "player"; W.threat["player>nameplate" .. i] = {true, 3, 100} end
+    W.units.farmob = {guid = "Creature-0-99", name = "Weit weg", enemy = true, combat = true} -- no nameplate
+    raidMode, subgroupMembers, combat = false, nil, false
+    if setup then setup(W) end
+    d = {mode = "tank", all = false}
+    T.setdb(d)
+    event("GROUP_ROSTER_UPDATE")
+    T.draw()
+  end
+  local rows = T.allRows
+  local function dot(row, k) local dt = rows[row].dots[k]; return dt.visible == true end
+  local function state(row, k) return rows[row].dotState[k] end
+  local function aim(member, unit) W.tgt[member] = unit; fire("UNIT_TARGET", member); T.draw() end
+  local function noDots() for _, r in ipairs(rows) do for k = 1, 4 do if r.dots[k].visible then return false end end end return true end
+
+  world()
+  local members = T.targets()
+  local ev1 = T.targetEvents[1].units
+  check("Ziele: Mitglieder party1, party2 (nicht ich), UNIT_TARGET je Mitglied registriert",
+    #members == 2 and members[1].unit == "party1" and members[2].unit == "party2"
+    and ev1.UNIT_TARGET.party1 and not ev1.UNIT_TARGET.party2 and T.targetEvents[2].units.UNIT_TARGET.party2
+    and not next(T.targetEvents[3].units))
+  local r2 = rows[2]
+  local size = r2.dots[1].width
+  local c1, c2 = rawget(r2.dots[1].dot, "colorTexture") or {}, rawget(r2.dots[2].dot, "colorTexture") or {}
+  check("Ziele: Punkte vor dem Namen, Platz reserviert, Klassenfarbe (Priester weiß, Krieger braun)",
+    T.layoutInfo.dots > 0 and r2.dots[1].point[4] + 2 * (size + 1) <= r2.nameColumn.point[2] + 0.001
+    and r2.dots[1].point[4] >= r2.dotX and r2.dots[1].point[2] == r2.bar
+    and c1[1] == 1 and c1[2] == 1 and c1[3] == 1 and c2[1] == 0.78 and c2[2] == 0.61 and c2[3] == 0.43)
+  check("Ziele: kein Mitglied hat ein Ziel: keine Punkte", noDots() and state(1, 1) == "none")
+
+  -- Readable (default mock: UnitIsUnit gives nothing, GUIDs readable).
+  W.tgt.party1 = "nameplate2"; T.draw()
+  check("Ziele: ohne Event keine Neuberechnung (nur bei Änderung)", noDots())
+  fire("UNIT_TARGET", "party1"); T.draw()
+  check("Ziele: Bert zielt auf Zeile 2 (GUID lesbar): Punkt 1 nur dort", dot(2, 1) and not dot(1, 1) and not dot(3, 1)
+    and not dot(2, 2) and rows[2].dots[1].alpha == 1 and state(2, 1) == "yes" and state(1, 1) == "no")
+  aim("party2", "nameplate2")
+  check("Ziele: zwei Mitglieder auf demselben Gegner: zwei Punkte in einer Zeile", dot(2, 1) and dot(2, 2) and not dot(1, 2))
+  cmpCalls = 0
+  T.draw(); T.draw()
+  check("Ziele: weiteres Zeichnen ohne Event vergleicht nichts", cmpCalls == 0)
+  GameTooltip.lines = {}
+  T.rowTip(rows[2])
+  local tip = table.concat(GameTooltip.lines, "\n")
+  check("Ziele: Tooltip nennt Bert und Anna in Klassenfarbe", tip:find(Lt.TIP_TARGETED:format(""), 1, true)
+    and tip:find("|cffffffffBert|r", 1, true) and tip:find("Anna|r", 1, true))
+  aim("party1", "nameplate3")
+  check("Ziele: Zielwechsel per UNIT_TARGET: Punkt wandert", dot(3, 1) and not dot(2, 1) and dot(2, 2))
+
+  -- Edge cases.
+  aim("party1", nil)
+  check("Ziele: kein Ziel: kein Punkt", not dot(3, 1) and T.targets() and select(3, T.targets())[1] == "notarget")
+  aim("party1", "party2")
+  check("Ziele: Ziel freundlich: kein Punkt", not dot(1, 1) and not dot(2, 1) and select(3, T.targets())[1] == "friendly")
+  aim("party1", "farmob")
+  check("Ziele: Ziel nicht in der Liste: kein Punkt, Zustand ok", dot(2, 2) and not dot(1, 1) and not dot(2, 1)
+    and not dot(3, 1) and select(3, T.targets())[1] == "ok")
+  aim("party1", "nameplate1")
+  W.units.party1.dead = true
+  fire("UNIT_HEALTH", "party1"); T.draw()
+  check("Ziele: Mitglied tot: Punkt weg", not dot(1, 1) and select(3, T.targets())[1] == "dead")
+  local _, stamp = T.targets()
+  fire("UNIT_HEALTH", "party1")
+  check("Ziele: UNIT_HEALTH ohne Änderung von tot/lebendig löst nichts aus", select(2, T.targets()) == stamp)
+  W.units.party1.dead = false
+  fire("UNIT_HEALTH", "party1"); T.draw()
+  check("Ziele: wieder lebendig: Punkt zurück", dot(1, 1))
+  W.units.party1.offline = true
+  fire("UNIT_CONNECTION", "party1"); T.draw()
+  check("Ziele: Mitglied offline: Punkt weg", not dot(1, 1) and select(3, T.targets())[1] == "offline")
+  W.units.party1.offline = false
+  fire("UNIT_CONNECTION", "party1"); T.draw()
+  W.units.nameplate1 = nil
+  event("NAME_PLATE_UNIT_REMOVED", "nameplate1"); T.draw()
+  check("Ziele: Gegner verschwindet (Namensplakette weg): kein Punkt mehr", not dot(1, 1) and not dot(2, 1)
+    and not dot(3, 1))
+
+  -- Secret: dungeon or raid, comparison and GUIDs secret. The client decides through the setter.
+  world(function(w) w.cmp, w.guidSecret, w.instance = "secret", true, "party"; w.tgt.party1 = "nameplate2" end)
+  fire("UNIT_TARGET", "party1"); T.draw()
+  local a1, a2 = rawget(rows[1].dots[1], "alphaFrom"), rawget(rows[2].dots[1], "alphaFrom")
+  check("Ziele geheim: Wert unverändert an SetAlphaFromBoolean, Client zeigt nur Zeile 2",
+    a1 and a2 and issecretvalue(a2[1]) and clientValue[a2[1]] == true and clientValue[a1[1]] == false
+    and a2[2] == 1 and a2[3] == 0 and dot(2, 1) and state(2, 1) == "secret" and #errors == 0)
+  GameTooltip.lines = {}
+  T.rowTip(rows[2])
+  tip = table.concat(GameTooltip.lines, "\n")
+  check("Ziele geheim: Tooltip nennt die Reihenfolge der Punkte, keinen Namen als Treffer",
+    tip:find(Lt.TIP_TARGET_DOTS:sub(1, 8), 1, true) and not tip:find(Lt.TIP_TARGETED:format(""), 1, true))
+  world(function(w) w.cmpBlocked = true; w.tgt.party1 = "nameplate2" end)
+  fire("UNIT_TARGET", "party1"); T.draw()
+  check("Ziele: Vergleich nicht erlaubt (CanCompareUnitTokens false): kein Punkt, kein Fehler",
+    noDots() and state(2, 1) == "blocked" and #errors == 0)
+  world(function(w) w.cmpError = true; w.tgt.party1 = "nameplate2" end)
+  fire("UNIT_TARGET", "party1"); T.draw()
+  check("Ziele: UnitIsUnit schlägt fehl: kein Punkt, keine Fehlermeldung", noDots() and state(2, 1) == "blocked" and #errors == 0)
+  world(function(w) w.cmp = "readable"; w.guidSecret = true; w.tgt.party1 = "nameplate2" end)
+  fire("UNIT_TARGET", "party1"); T.draw()
+  check("Ziele: offene Welt, UnitIsUnit lesbar (GUID geheim): Punkt", dot(2, 1) and state(2, 1) == "yes")
+  world(function(w) w.guidSecret = true; w.tgt.party1 = "nameplate2" end)
+  fire("UNIT_TARGET", "party1"); T.draw()
+  check("Ziele: keine Antwort und GUID geheim: kein Punkt (unbekannt)", noDots() and state(2, 1) == "unknown")
+
+  -- Modes, solo, raid, combat.
+  world(function(w) w.tgt.party1 = "nameplate2" end)
+  d.mode = "dd"; fire("UNIT_TARGET", "party1"); T.draw()
+  check("Ziele: auch im Modus DD/Heiler", dot(2, 1))
+  GameTooltip.lines = {}
+  T.showLegend(T.window)
+  check("Ziele: Legende erklärt die Punkte", table.concat(GameTooltip.lines, "\n"):find(Lt.TARGETS_LEGEND, 1, true) ~= nil)
+  world(function(w) w.solo = true end)
+  check("Ziele: solo: keine Mitglieder, kein Platz vor dem Namen", #T.targets() == 0 and T.layoutInfo.dots == 0 and noDots())
+  world(function(w)
+    raidMode = true
+    w.units.player.raidIndex, w.units.player.subgroup = 1, 1
+    w.units.raid1 = w.units.player
+    w.units.raid2 = {guid = "Player-6941-20", name = "Gruppe", player = true, class = "DRUID", raidIndex = 2, subgroup = 1}
+    w.units.raid3 = {guid = "Player-6941-30", name = "Fremd", player = true, class = "PALADIN", raidIndex = 3, subgroup = 2}
+    w.tgt.raid2, w.tgt.raid3 = "nameplate2", "nameplate1"
+  end)
+  fire("UNIT_TARGET", "raid2"); T.draw()
+  members = T.targets()
+  check("Ziele im Schlachtzug: nur die eigene Untergruppe (höchstens vier Punkte)",
+    #members == 1 and members[1].unit == "raid2" and dot(2, 1) and not dot(1, 1))
+  world(function(w) w.tgt.party1 = "nameplate2" end)
+  combat = true
+  local okCombat = pcall(function() aim("party1", "nameplate3"); event("GROUP_ROSTER_UPDATE"); T.draw() end)
+  check("Ziele: im Kampf ohne geschützte Aufrufe", okCombat and dot(3, 1) and #errors == 0)
+  combat = false
+  world(function(w) w.solo = true end)
+  combat = true
+  W.solo = false
+  okCombat = pcall(function() event("GROUP_ROSTER_UPDATE"); W.tgt.party1 = "nameplate2"; fire("UNIT_TARGET", "party1"); T.draw() end)
+  check("Ziele: Gruppe im Kampf gebildet: erst nach dem Kampf Platz und Punkte", okCombat and T.layoutInfo.dots == 0 and noDots())
+  combat = false
+  event("PLAYER_REGEN_ENABLED"); T.draw()
+  check("Ziele: nach dem Kampf: Platz vor dem Namen und Punkt", T.layoutInfo.dots > 0 and dot(2, 1))
+
+  -- Narrow window: dots, name (also while casting) and target never overlap.
+  world()
+  T.grip:GetScript("OnMouseDown")(T.grip, "LeftButton"); T.window:SetSize(160, 200)
+  T.window:GetScript("OnSizeChanged")(T.window, 160, 200); T.grip:GetScript("OnMouseUp")(T.grip, "LeftButton")
+  local r = rows[1]
+  local font = T.layoutInfo.font
+  local dotsRight = r.dots[2].point[4] + r.dots[2].width
+  check(("Ziele: Breite 160 (Schrift %d): Punkte vor dem Namen, Name beim Zaubern noch zwei Schriftbreiten"):format(font),
+    dotsRight <= r.nameColumn.point[2] + 0.001 and r.nameColumn.point[2] + r.shortNameWidth <= r.whoX + 0.001
+    and r.shortNameWidth - r.castInset >= 2 * font and r.dots[3].point[5] < r.dots[1].point[5])
+  T.grip:GetScript("OnMouseDown")(T.grip, "LeftButton"); T.window:SetSize(340, 200)
+  T.window:GetScript("OnSizeChanged")(T.window, 340, 200); T.grip:GetScript("OnMouseUp")(T.grip, "LeftButton")
+
+  -- /tl debug: member -> row, "notlisted", "secret", reasons; secrecy as the client reports it.
+  world()
+  T.slash("debug")
+  aim("party1", "nameplate2")
+  local logText = table.concat(d.debugLog.entries, "\n")
+  check("Debug: Zuordnung Mitglied -> Zeile", logText:find("targets party1->row2/nameplate2 party2->notarget", 1, true) ~= nil)
+  aim("party1", "farmob"); aim("party2", "party1")
+  logText = table.concat(d.debugLog.entries, "\n")
+  check("Debug: nicht in Liste, freundlich", logText:find("targets party1->notlisted party2->friendly", 1, true) ~= nil)
+  W.cmp, W.guidSecret = "secret", true
+  aim("party1", "nameplate3")
+  T.slash("debug")
+  logText = table.concat(d.debugLog.entries, "\n")
+  check("Debug: geheim nur als „secret“ mit den Zeilen, Geheimhaltung des Clients",
+    logText:find("targets party1->secret rows=1,2,3 party2->friendly", 1, true)
+    and logText:find("target secrecy party1 identity=true compare[nameplate1]=true/true", 1, true)
+    and logText:find("snapshot .* targets=2") and not logText:find("table: ", 1, true))
+  T.slash("debug off")
+  check("Ziele: keine Fehlermeldungen im ganzen Block", #errors == 0 or realPrint(table.concat(errors, " | ")))
+
+  UnitIsUnit, C_Secrets = oldUnitIsUnit, oldSecrets
+  UnitClass, UnitInRaid, GetRaidRosterInfo, MAX_RAID_MEMBERS = nil, nil, nil, nil
+  raidMode, subgroupMembers, combat = false, nil, false
+  print = realPrint
 end
 print(label .. ": " .. (fails == 0 and "ALLE OK" or (fails .. " Fehler")))
 if fails > 0 then os.exit(1) end

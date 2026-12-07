@@ -221,6 +221,116 @@ geheimes Maximum, Kampf ohne geschützte Aufrufe, Umbruch und ungekürzte Wörte
 Diagnosezeilen. Bilder: `render_mock.sh` erzeugt `heiler-mana`, `heiler-mana-geheim`,
 `heiler-mana-schmal` und `heiler-tot-offline`, je dunkel und hell.
 
+## Gruppenziele (1.9.0)
+
+Owner-Wunsch: „Und kann man iwie sichtbar machen welchen Gegner teammates anvisiert haben oder
+attacken?“ Belege aus den Forever-Quellen (Basis wie unter „Quellenstand“). Im Client ungeprüft.
+
+**Was die Quellen hergeben.**
+
+- Das Ziel eines Mitglieds ist der zusammengesetzte Token `party1target` bzw. `raid5target`.
+  `UnitExists` hat kein Geheim-Flag ([UnitDocumentation.lua, Zeile 1192–1204](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua#L1192-L1204)),
+  ebenso `UnitCanAttack` (Zeile 763–776), `UnitIsConnected` (1855–1867) und `UnitIsDeadOrGhost`
+  (1931–1943). Diese Werte sind also auch im Kampf lesbar.
+- Ob dieses Ziel der Gegner einer Zeile ist (`nameplateN`), sagt `UnitIsUnit(unit1, unit2)`. Die
+  Funktion trägt `RequiresComparableUnitTokens` und `SecretWhenUnitComparisonRestricted`
+  ([UnitDocumentation.lua, Zeile 2410–2425](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua#L2410-L2425)). Laut
+  [SecretPredicatesDocumentation.lua, Zeile 120–123](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SecretPredicatesDocumentation.lua#L120-L123)
+  sind „Comparisons involving compound unit tokens (eg. 'boss1target') … always secret“, aber nur
+  „when the player is on an addon-restricted map“. In der offenen Welt ist die Antwort also lesbar,
+  im Dungeon und Schlachtzug ein geheimer Boolean. `RequiresComparableUnitTokens`: Liefert
+  `C_Secrets.CanCompareUnitTokens` `false`, „APIs guarded by the RequiresComparableUnitTokens predicate
+  will fail“ ([SecretPredicateAPIDocumentation.lua, Zeile 12–27](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SecretPredicateAPIDocumentation.lua#L12-L27)).
+- `UnitGUID` trägt `SecretWhenUnitIdentityRestricted` (UnitDocumentation.lua, Zeile 1241–1254): geheim für
+  Units, die nicht spielergesteuert oder in der Gruppe sind, bei zusammengesetzten Tokens, wenn ein
+  Glied der Kette das nicht erfüllt (SecretPredicatesDocumentation.lua, Zeile 130–133). Die GUID eines
+  gegnerischen Ziels ist also oft geheim; ein GUID-Vergleich geht nur, wenn beide lesbar sind.
+- Einen geheimen Boolean darf Addon-Code nicht prüfen, aber unverändert an
+  `Frame:SetAlphaFromBoolean(value, alphaIfTrue, alphaIfFalse)` geben (`SecretArguments =
+  "AllowedWhenTainted"`, [SimpleFrameAPIDocumentation.lua, Zeile 1145–1156](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleFrameAPIDocumentation.lua#L1145-L1156)).
+  Blizzard empfiehlt genau das für Addons: „Tainted callers must apply showRoleIcon with
+  SetAlphaFromBoolean; SetShown does not accept secret arguments from tainted execution“
+  ([Blizzard_UnitFrame/Shared/UnitFrameUtil.lua, Zeile 487](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_UnitFrame/Shared/UnitFrameUtil.lua#L487)).
+  TankList nutzt denselben Weg seit 1.5.2 für den Unterbrechungs-Schild.
+- Wann das Ziel wechselt, meldet `UNIT_TARGET` mit dem Token des Mitglieds
+  ([UnitDocumentation.lua, Zeile 4869–4876](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua#L4869-L4876)).
+
+Ergebnis: Es geht auf Forever, auch im Kampf und im Dungeon. Außerhalb von Instanzen entscheidet
+TankList selbst, in Instanzen zeichnet der Client die Punkte aus dem geheimen Wert.
+
+**Zuordnung zur Zeile.** Die Liste führt ihre Gegner seit 1.0 über die Nameplate-Tokens
+`nameplate1`–`nameplate40` (`info`, `draw`), nicht über GUIDs. Für jedes Mitglied und jede
+sichtbare Zeile fragt TankList in dieser Reihenfolge:
+
+1. `C_Secrets.CanCompareUnitTokens(party1target, nameplateN)` ist lesbar `false`: `blocked`, kein Punkt.
+2. `UnitIsUnit` in `pcall` (scheitert der Aufruf: `blocked`). Geheim: der Boolean geht unverändert an
+   `SetAlphaFromBoolean(wert, 1, 0)` des Punkts (`secret`). Lesbar `true`/`false`: `yes`/`no`.
+3. Keine Antwort (auf Forever bei Gegnerzielen beobachtet, siehe `same` in TankList.lua): GUIDs, nur wenn
+   beide lesbar sind, sonst `unknown` ohne Punkt.
+
+TankList vergleicht, speichert, verzweigt oder protokolliert den geheimen Wert nie; gespeichert wird
+nur das Wort `secret`. Keine Arithmetik und kein Vergleich auf geheimen Werten.
+
+**„Angreifen“ wird nicht gezeigt, nur „im Ziel“.** Keine Funktion sagt, welchen Gegner ein Mitglied
+gerade schlägt. `UnitAffectingCombat(Mitglied)` sagt nur „im Kampf“, gegen wen auch immer.
+`UnitDetailedThreatSituation(Mitglied, Gegner)` sagt nur, dass das Mitglied auf der Bedrohungsliste
+steht (UnitDocumentation.lua, Zeile 1086–1106); Heiler stehen durch Heilung auf der Liste jedes
+Gegners, ohne ihn anzugreifen. Der Kampflog (`COMBAT_LOG_EVENT_UNFILTERED`) trägt `HasRestrictions`
+([CombatLogDocumentation.lua, Zeile 130–136](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/CombatLogDocumentation.lua#L130-L136)) und wäre ein
+neuer, großer Datenweg nur für diese Anzeige. Das Ziel ist im Spiel fast immer der Gegner, den man
+angreift (Fernkampf, Zauber, Auto-Angriff gehen aufs Ziel). Darum nur „im Ziel“, und das ehrlich so benannt.
+
+**Wer zählt, und wie viele.** Die anderen Mitglieder der Gruppe (`party1`–`party4`), im Schlachtzug
+nur die eigene Untergruppe, wie bei der Gegnerliste und der Heiler-Leiste (`otherMembers`). Ohne
+Begleiter. Begründung: höchstens vier Punkte passen ruhig vor einen Namen; 39 Punkte für einen
+ganzen Schlachtzug wären eine Punktwand, und die Untergruppe ist die Gruppe, mit der man zusammen
+zieht. Der Spieler selbst bekommt keinen Punkt: Sein Ziel hat schon den hellen Rahmen und den Pfeil.
+Solo gibt es keine Punkte und keinen reservierten Platz.
+
+**Alle Modi.** Die Punkte erscheinen in Tank- und DD/Heiler-Modus. Der Tank sieht, wen die Gruppe
+schlägt und welcher Gegner frei läuft; DD und Heiler sehen, auf wen der Tank und die anderen gehen
+(gemeinsames Ziel, Fokus). Die Information hängt nicht von der Rolle ab.
+
+**Aussehen.** Vor dem Gegnernamen steht ein 2×2-Block aus kleinen Quadraten in Klassenfarbe mit
+dunklem Rand (Seite `max(3, ⌊Schrift/2⌋)`, 5 bei Standardgröße), je Mitglied ein fester Platz: 1 oben
+links, 2 oben rechts, 3 unten links, 4 unten rechts, in Gruppenreihenfolge. Ein Platz bleibt leer,
+wenn das Mitglied den Gegner nicht im Ziel hat. Der Block braucht `2·(Seite+1)+1` Breite; `layout`
+rechnet ihn wie die anderen Spalten ein, der Name beginnt dahinter. So passt auch bei Breite 160 der
+Name beim Zaubern noch (zwei Schriftbreiten, Test). Ändert sich solo ↔ Gruppe im Kampf, kommt der
+Platz erst nach dem Kampf (Zeilen sind geschützt); bis dahin keine Punkte. Mouseover über die Zeile:
+„Im Ziel von: Bert, Anna“ in Klassenfarbe (lesbar). Bei geheimem Wert kennt TankList die Treffer
+nicht; der Tooltip nennt dann die Reihenfolge der Punkte („Punkte von links: …“). Die Kopfzeilen-Legende
+erklärt die Punkte, sobald man in einer Gruppe ist.
+
+**Aktualisierung nur über Events.** Je Mitglied ein eigener Rahmen mit `RegisterUnitEvent` für
+`UNIT_TARGET`, `UNIT_HEALTH` (nur der Wechsel tot ↔ lebendig zählt), `UNIT_CONNECTION` und
+`UNIT_NAME_UPDATE`. Dazu `NAME_PLATE_UNIT_ADDED/REMOVED`, `GROUP_ROSTER_UPDATE`,
+`PLAYER_ROLES_ASSIGNED`, `PLAYER_ENTERING_WORLD` und `PLAYER_REGEN_DISABLED/ENABLED` (Kampfsperren
+wechseln). Jedes Event erhöht nur einen Zähler. Der bestehende 150-ms-Takt vergleicht je Zeile
+Zähler und Nameplate-Token. Nur wenn sich eines geändert hat (neues Event oder ein anderer Gegner in der
+Zeile), fragt er neu, höchstens 16 Zeilen × 4 Mitglieder. Ohne Änderung ruft er nichts auf (Test:
+null Vergleiche bei zwei weiteren Zeichnungen). Neu platziert werden die Punkte nur bei
+Layout- oder Gruppenwechsel.
+
+**Diagnose.** `/tl debug` schreibt bei Gruppenwechsel `targets members <Anlass> n=… party1 party2`, bei
+Events `targets bump <Event> <Unit>` und bei jeder Änderung der Zuordnung eine Zeile wie
+`targets party1->row2/nameplate2 party2->notlisted party3->secret rows=1,2,3 party4->notarget`.
+Mögliche Werte: `rowN/nameplateM` (lesbarer Treffer), `secret rows=…` (Client entscheidet in diesen
+Zeilen), `notlisted` (feindliches Ziel, aber keine Zeile), `notarget`, `friendly`, `dead`, `offline`,
+`blocked`, `failed`, `unknown`. Der Snapshot nennt `targets=n` und je Mitglied
+`target secrecy party1 identity=… compare[nameplateN]=<CanCompareUnitTokens>/<ShouldUnitComparisonBeSecret>`
+([SecretPredicateAPIDocumentation.lua, Zeile 272–287 und 305–319](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SecretPredicateAPIDocumentation.lua#L272-L287)).
+So belegt ein Mitschnitt, was der Client tatsächlich tut.
+
+**Tests** (`tests/test_logic.lua`, Mock nach den genannten Quellen): Mitglieder und Events je Mitglied,
+Platz und Klassenfarbe, kein Ziel, Ziel freundlich, Ziel nicht in der Liste, zwei Mitglieder auf einem
+Gegner, Zielwechsel, tot und wieder lebendig, `UNIT_HEALTH` ohne Wechsel, offline, Namensplakette weg,
+geheimer Vergleich (Wert nur an `SetAlphaFromBoolean`, der Client zeigt nur die richtige Zeile),
+`CanCompareUnitTokens` falsch, `UnitIsUnit` scheitert, offene Welt lesbar, keine Antwort und GUID geheim,
+DD-Modus, Legende, solo, Schlachtzug nur Untergruppe, Kampf ohne geschützte Aufrufe, Gruppe im Kampf
+gebildet, Breite 160, Diagnosezeilen. Bilder: `render_mock.sh` erzeugt `gruppenziele`,
+`gruppenziele-geheim` und `gruppenziele-schmal`, je dunkel und hell.
+
 ## Zeile
 
 Zeilenabstand 20 (vorher 18), Zeilenhöhe 18. Oben die Textzeile: Bedrohungsmarke, Gegnername,
@@ -459,4 +569,4 @@ Ziel geheim waren. Die Entfernung ist kein Grund, sie blendet nichts aus. Der Sn
 `why` ist der Grund fürs Ausblenden oder, wenn gelistet, Bezug und Farbe (etwa `threat:mine`,
 `target:other`, `instance:none`, `idle`). `cast[true]` ohne weitere Werte heißt: Der Aufruf gelang, kein Zauber
 läuft. Ein geheimer Wert stünde dort als `secret`. Geheime Werte stehen nur als `secret` darin; bei geheimer Unterbrechbarkeit steht
-nur `colour=boolean shield=boolean`.
+nur `colour=boolean shield=boolean`. Gruppenziele (1.9): Abschnitt „Gruppenziele“.

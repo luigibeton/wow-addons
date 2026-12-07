@@ -7,6 +7,7 @@
 -- 1.7: clickable rows carry their number (1-10), the others a dash; a footer line and a
 -- hover tooltip say why. Own keys (Bindings.xml): one per row, next/previous entry.
 -- 1.8: tank mode shows a strip below the list with the mana of your group's healers.
+-- 1.9: dots in class colour before an enemy's name: which members of your group target it.
 -- /tl lock | unlock | reset | scale <0.5-2> | all (toggle idle enemies) | mode tank|dd|auto
 -- /tl debug [off|threat]: records what the API returns into TankListDB.debugLog (see README).
 -- Mode (1.3): colours from a tank's view ("tank") or a DD's/healer's view ("dd"). "auto"
@@ -303,6 +304,28 @@ local healLines = 0 -- lines the strip takes (0 = hidden), read by updatePanel
 local healGeom = {rowWidth = WIDTH - 8, font = 10, pitch = ROW_PITCH, barHeight = 5} -- set by layout
 local placeHealCells -- defined with the healer logic below
 
+-- 1.9 (owner: "can you somehow show which enemy teammates have targeted or attack?"): small
+-- dots in class colour before the enemy name, one fixed place per member of your group (party,
+-- or your raid subgroup like the healer strip; not you: your own target has the bright frame).
+-- All modes. Plain frames, changed in combat too. Details and API sources: DESIGN.md, "Gruppenziele".
+-- State and functions in one table (the main chunk is near Lua's 200-locals limit):
+-- members {unit, name, label, color} in group order, rebuilt on roster changes; stamp, bumped
+-- by events (a row repaints its dots only when it changed); pre: slot -> readable member state
+-- "ok"|"notarget"|"friendly"|"dead"|"offline"; dirty: some row repainted (for /tl debug).
+local TG = {slots = 4, members = {}, stamp = 0, pre = {}, preStamp = -1, dirty = false, events = {}}
+for _, r in ipairs(allRows) do
+  r.dots, r.dotState = {}, {}
+  for k = 1, TG.slots do
+    local d = CreateFrame("Frame", nil, r.bar)
+    d.edge = d:CreateTexture(nil, "OVERLAY")
+    d.edge:SetAllPoints(); d.edge:SetColorTexture(0, 0, 0, 0.9) -- dark rim, visible on every bar colour
+    d.dot = d:CreateTexture(nil, "OVERLAY", nil, 1)
+    d.dot:SetPoint("TOPLEFT", 1, -1); d.dot:SetPoint("BOTTOMRIGHT", -1, 1)
+    d:Hide()
+    r.dots[k] = d
+  end
+end
+
 -- 1.7 (owner: "no idea what the tab order is", "I can't tell when I can click"). Forever
 -- 1.60.1, TargetScriptDocumentation.lua: TargetNearestEnemy has no return value and is
 -- SecretArguments = "AllowedWhenUntainted" (Blizzard code only), TargetUnit has
@@ -385,6 +408,18 @@ local function rowTip(r)
   else
     GameTooltip:AddLine(L.TIP_NOCLICK, 1, 0.7, 0.3)
     GameTooltip:AddLine(fight and L.TIP_EXTRA_COMBAT or L.TIP_EXTRA_FULL, 1, 1, 1, true)
+  end
+  -- 1.9: who of the group has it targeted (readable), or which dot is whose (secret).
+  local named, anySecret = {}, false
+  for k, m in ipairs(TG.members) do
+    local s = r.dotState[k]
+    if s == "yes" then named[#named + 1] = m.label elseif s == "secret" then anySecret = true end
+  end
+  if #named > 0 then GameTooltip:AddLine(L.TIP_TARGETED:format(table.concat(named, ", ")), 1, 1, 1, true) end
+  if anySecret then
+    local order = {}
+    for k, m in ipairs(TG.members) do order[k] = m.label end
+    GameTooltip:AddLine(L.TIP_TARGET_DOTS:format(table.concat(order, ", ")), 0.7, 0.7, 0.7, true)
   end
   GameTooltip:Show()
 end
@@ -481,7 +516,10 @@ local function layout(width, height)
   pitch = math.max(MIN_PITCH, ((height or HEIGHT) - HEADER_H - FOOTER_H) / ROW_COUNT)
   local font = math.floor(math.min(16, math.max(MIN_FONT, width / 29), 10 + (pitch - 16) / 3))
   local rowWidth = width - 8
-  local nameX = 12 + font
+  -- 1.9: in a group the target dots (TG.room) sit before the name; the columns get what is left.
+  local dotX = 12 + font
+  local dots = TG.room and TG.room(font) or 0
+  local nameX = dotX + dots
   local leadWidth = math.max(12, math.floor(width * 0.12))
   local distanceWidth = widest({L.BAND_MELEE, L.BAND_CHARGE, L.BAND_30, L.BAND_FAR}, font)
   local stageWidth = widest({L.LEAD_STRONG, L.LEAD_GOOD, L.LEAD_WEAK, L.LEAD_LOST, L.LEAD_PULLED}, font)
@@ -506,6 +544,7 @@ local function layout(width, height)
   local modeWidth = widest({L.MODE_AUTO_FMT:format(L.MODE_TANK), L.MODE_AUTO_FMT:format(L.MODE_DD), L.MODE_TANK, L.MODE_DD}, headerFont)
   modeBtn:SetWidth(modeWidth + 8)
   layoutInfo.font, layoutInfo.showDist, layoutInfo.showStage = font, showDist, showStage
+  layoutInfo.dots = dots
   layoutInfo.titleWidth = widest({L.TITLE_N:format(ROW_COUNT)}, headerFont)
   layoutInfo.modeWidth = modeWidth + 8
   -- Fixed cast bar at the bottom of every row (border included); the text line sits above it.
@@ -528,6 +567,7 @@ local function layout(width, height)
     local nameWidth = whoX - nameX - 4
     r.shortNameWidth, r.longNameWidth, r.targetNameWidth = nameWidth, stageX - nameX - 4, whoWidth
     r.whoX, r.castInset, r.nameInset = whoX, castInset, nil
+    r.dotX, r.dotsWidth = dotX, dots -- 1.9: the target dots start here, the name after them
     r.showDist, r.showStage = showDist, showStage
     r.name.nameWidth, r.who.nameWidth = nil, nil
     r.nameColumn:SetPoint("LEFT", nameX, textY); r.nameColumn:SetSize(nameWidth, textHeight)
@@ -551,7 +591,14 @@ local function layout(width, height)
   end
   healGeom.rowWidth, healGeom.font, healGeom.pitch, healGeom.barHeight = rowWidth, font, pitch, castHeight
   if placeHealCells then placeHealCells() end
+  if TG.place then TG.place() end
   updatePanel()
+end
+
+-- Layout at the saved size (load; 1.9: when the group's target dots appear or go).
+function TG.relayout()
+  local width, height = windowSize(db.width, db.height)
+  layout(width, db.height and height)
 end
 
 -- Size grip like Blizzard's chat frame (FloatingChatFrame.xml, ResizeButton): a Button with
@@ -933,6 +980,195 @@ local function rebuildHealers(why, mode)
   end
   healShown = nil -- showHealers repaints every cell of the new list
   showHealers(mode)
+end
+
+-- 1.9: which enemy do the members of your group have targeted (dots before the name).
+-- Forever 1.60.1 (DESIGN.md "Gruppenziele"): "party1target" is a compound unit token.
+-- UnitIsUnit is SecretWhenUnitComparisonRestricted (always secret with a compound token on an
+-- addon-restricted map, i.e. in dungeons and raids) and RequiresComparableUnitTokens (fails when
+-- C_Secrets.CanCompareUnitTokens is false). A readable answer decides here; a secret boolean
+-- goes unmodified to Frame:SetAlphaFromBoolean (AllowedWhenTainted), the client shows or hides
+-- the dot. TankList never tests, stores or logs it. GUIDs only when both are readable.
+-- "Attacking" is not shown: no API says which enemy a member hits (DESIGN.md: why).
+do
+local TARGET_UNIT_EVENTS = {"UNIT_TARGET", "UNIT_HEALTH", "UNIT_CONNECTION", "UNIT_NAME_UPDATE"}
+local function bumpTargets(why, quiet)
+  TG.stamp = TG.stamp + 1
+  if debugLast and not quiet then trace(("targets bump %s stamp=%d"):format(tostring(why), TG.stamp)) end
+end
+local function memberLabel(m)
+  local c = m.color
+  return ("|cff%02x%02x%02x%s|r"):format(math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5),
+    math.floor(c[3] * 255 + 0.5), m.name)
+end
+-- Readable state of a member before any comparison. A secret value never hides a dot on its own:
+-- only a readable false (offline, no target, cannot attack) or a readable true (dead) does.
+local function memberState(u)
+  local connected = UnitIsConnected and UnitIsConnected(u)
+  if open(connected) and connected == false then return "offline" end
+  if UnitIsDeadOrGhost and yes(UnitIsDeadOrGhost(u)) then return "dead" end
+  local t = u .. "target"
+  local exists = UnitExists(t)
+  if not secret(exists) and exists ~= true then return "notarget" end
+  local hostile = UnitCanAttack("player", t)
+  if open(hostile) and hostile == false then return "friendly" end
+  return "ok"
+end
+-- Is the member's target a (compound token, e.g. "party1target") the listed enemy b ("nameplateN")?
+-- "yes"/"no"; "secret" plus the secret boolean; "blocked" (comparison not permitted or failed);
+-- "unknown" (no answer, GUIDs not both readable).
+local function compareTarget(a, b)
+  if C_Secrets and C_Secrets.CanCompareUnitTokens then
+    local ok, can = pcall(C_Secrets.CanCompareUnitTokens, a, b)
+    if ok and open(can) and can == false then return "blocked" end
+  end
+  local ok, same = pcall(UnitIsUnit, a, b)
+  if not ok then return "blocked" end
+  if secret(same) then return "secret", same end
+  if same == true then return "yes" end
+  if same == false then return "no" end
+  local ga, gb = str(UnitGUID(a)), str(UnitGUID(b))
+  if ga and gb then return ga == gb and "yes" or "no" end
+  return "unknown"
+end
+local function refreshMembers()
+  if TG.preStamp == TG.stamp then return end
+  TG.preStamp = TG.stamp
+  for k, m in ipairs(TG.members) do TG.pre[k] = memberState(m.unit) end
+  for k = #TG.members + 1, TG.slots do TG.pre[k] = nil end
+end
+-- One row: only when its enemy or the stamp changed (draw runs every 150 ms).
+local function paintDots(r, u)
+  if r.dotUnit == u and r.dotStamp == TG.stamp then return end
+  r.dotUnit, r.dotStamp = u, TG.stamp
+  TG.dirty = true
+  for k, d in ipairs(r.dots) do
+    local state = "none"
+    -- (r.dotsWidth 0: joined a group in combat, the room comes with the layout after the fight)
+    if u and TG.members[k] and TG.pre[k] == "ok" and (r.dotsWidth or 0) > 0 then
+      local value
+      state, value = compareTarget(TG.members[k].unit .. "target", u)
+      if state == "yes" then
+        d:SetAlpha(1); d:Show()
+      elseif state == "secret" then
+        if pcall(d.SetAlphaFromBoolean, d, value, 1, 0) then d:Show() else d:Hide(); state = "failed" end
+      else
+        d:Hide()
+      end
+    else
+      d:Hide()
+    end
+    r.dotState[k] = state
+  end
+end
+-- Room before the name for the dots: a 2x2 block (slot 1 top left, 2 top right, 3 bottom
+-- left, 4 bottom right), only in a group. layout() asks for it when it places the columns.
+local function dotSize(font) return math.max(3, math.floor(font * 0.5)) end
+local function room(font) return #TG.members > 0 and 2 * (dotSize(font) + 1) + 1 or 0 end
+-- Dot places and colours (layout, roster). Never protected: also in combat.
+local function placeDots()
+  local size = dotSize(layoutInfo.font or 10)
+  for _, r in ipairs(allRows) do
+    for k, d in ipairs(r.dots) do
+      local m = TG.members[k]
+      local col, line = (k - 1) % 2, math.floor((k - 1) / 2)
+      d:SetSize(size, size)
+      d:SetPoint("TOPLEFT", r.bar, "LEFT", (r.dotX or 22) + col * (size + 1), (r.textY or 0) + size + 0.5 - line * (size + 1))
+      if m then d.dot:SetColorTexture(m.color[1], m.color[2], m.color[3], 1) end
+    end
+    r.dotUnit = false -- repaint on the next draw
+  end
+end
+for i = 1, TG.slots do
+  local w = CreateFrame("Frame")
+  w:SetScript("OnEvent", function(_, ev)
+    local m = TG.members[i]
+    if not m then return end
+    if ev == "UNIT_HEALTH" then
+      -- Fires on every hit: only dying or coming back to life changes anything.
+      local dead = UnitIsDeadOrGhost and yes(UnitIsDeadOrGhost(m.unit)) or false
+      if dead == (TG.pre[i] == "dead") then return end
+    elseif ev == "UNIT_NAME_UPDATE" then
+      m.name = str(UnitName(m.unit)) or m.unit; m.label = memberLabel(m)
+      return
+    end
+    bumpTargets(ev .. " " .. m.unit)
+  end)
+  TG.events[i] = w
+end
+-- Members: the others of your party or raid subgroup (otherMembers, like the healer strip).
+local function rebuildTargets(why)
+  local list = {}
+  for _, u in ipairs(otherMembers()) do
+    if #list >= TG.slots then break end
+    local class = UnitClass and str(select(2, UnitClass(u)))
+    local cc = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    local m = {unit = u, name = str(UnitName(u)) or u, color = cc and {cc.r, cc.g, cc.b} or {0.85, 0.85, 0.85}}
+    m.label = memberLabel(m)
+    list[#list + 1] = m
+  end
+  for i, w in ipairs(TG.events) do
+    w:UnregisterAllEvents()
+    if list[i] then for _, ev in ipairs(TARGET_UNIT_EVENTS) do w:RegisterUnitEvent(ev, list[i].unit) end end
+  end
+  TG.members = list
+  TG.logged = nil
+  if debugLast then
+    local parts = {}
+    for _, m in ipairs(list) do parts[#parts + 1] = m.unit end
+    trace(("targets members %s n=%d %s"):format(why, #list, table.concat(parts, " ")))
+  end
+  bumpTargets(why)
+  -- Solo <-> group changes the room before the name: new layout (protected calls: after combat).
+  if layoutInfo.font and room(layoutInfo.font) ~= (layoutInfo.dots or 0) then
+    if InCombatLockdown() then TG.pendingLayout = true else TG.relayout() end
+  end
+  placeDots()
+end
+-- /tl debug: member -> row (and its nameplate), "notlisted", "secret rows=..", or why not.
+local function targetSummary()
+  local parts = {}
+  for k, m in ipairs(TG.members) do
+    local pre, result = TG.pre[k] or "?", nil
+    if pre ~= "ok" then result = pre
+    else
+      local secretRows, other = {}, nil
+      for _, r in ipairs(allRows) do
+        local s = r.enemy and r.dotState[k]
+        if s == "yes" then result = ("row%d/%s"):format(r.index, tostring(r.dotUnit)); break end
+        if s == "secret" then secretRows[#secretRows + 1] = r.index
+        elseif s == "blocked" or s == "failed" or s == "unknown" then other = other or s end
+      end
+      if not result then
+        result = #secretRows > 0 and "secret rows=" .. table.concat(secretRows, ",") or other or "notlisted"
+      end
+    end
+    parts[#parts + 1] = m.unit .. "->" .. result
+  end
+  return table.concat(parts, " ")
+end
+local function logTargets()
+  if not (debugLast and TG.dirty) then return end
+  TG.dirty = false
+  local line = targetSummary()
+  if line == TG.logged then return end
+  TG.logged = line
+  trace("targets " .. (line ~= "" and line or "none"))
+end
+-- /tl debug snapshot: what the client says about secrecy for each member's target.
+local function targetSecrecy()
+  local first
+  for _, r in ipairs(allRows) do if r.enemy and r.dotUnit then first = r.dotUnit; break end end
+  for _, m in ipairs(TG.members) do
+    local t = m.unit .. "target"
+    local function ask(fn, ...) if not (C_Secrets and C_Secrets[fn]) then return "-" end
+      local ok, v = pcall(C_Secrets[fn], ...); return ok and show(v) or "error" end
+    trace(("target secrecy %s identity=%s compare[%s]=%s/%s"):format(m.unit, ask("ShouldUnitIdentityBeSecret", t),
+      tostring(first), first and ask("CanCompareUnitTokens", t, first) or "-", first and ask("ShouldUnitComparisonBeSecret", t, first) or "-"))
+  end
+end
+TG.bump, TG.refresh, TG.paint, TG.place, TG.room = bumpTargets, refreshMembers, paintDots, placeDots, room
+TG.rebuild, TG.log, TG.secrecy = rebuildTargets, logTargets, targetSecrecy
 end
 
 -- Distance via spell ranges (WoW does not expose enemy positions to addons).
@@ -1362,6 +1598,7 @@ end
 
 local function paint(r, e, mode)
   paintCast(r, e and e.u)
+  TG.paint(r, e and e.u) -- 1.9: group targets, only on change
   if not e then r:SetAlpha(0); r.hl:Hide(); r.heal:Hide(); return end
   local key = classify(e, mode)
   local c = C[key]
@@ -1445,6 +1682,7 @@ local function draw()
   local mode = currentMode()
   modeText:SetText(modeLabel())
   local group, found = groupUnits(), {}
+  TG.refresh() -- 1.9: member states, only after an event
   local hidden, total = {nolink = 0, secret = 0, friendly = 0, dead = 0}, 0
   for i = 1, 40 do
     local e, why = info("nameplate" .. i, group)
@@ -1503,6 +1741,7 @@ local function draw()
   paintKeys(k)
   occupied = lastRow + k
   showHealers(mode) -- 1.8: healer mana strip in tank mode
+  TG.log() -- 1.9: /tl debug, member -> row on change
   updatePanel()
   title:SetText(#found > 0 and L.TITLE_N:format(#found) or L.TITLE)
   return used
@@ -1562,6 +1801,7 @@ local function showLegend(owner)
   GameTooltip:AddLine(L.CAST_LEGEND, 1, 1, 1, true)
   GameTooltip:AddLine(L.KEYS_LEGEND, 1, 1, 1, true)
   if currentMode() == "tank" then GameTooltip:AddLine(L.MANA_LEGEND, 1, 1, 1, true) end
+  if #TG.members > 0 then GameTooltip:AddLine(L.TARGETS_LEGEND, 1, 1, 1, true) end
   for _, it in ipairs(LEGEND[currentMode()]) do
     local c = C[it[1]]; GameTooltip:AddLine(L[it[2]], c[1], c[2], c[3], true)
   end
@@ -1604,6 +1844,9 @@ if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.
   TankList_TEST.healStrip, TankList_TEST.healCells = healStrip, healCells
   TankList_TEST.healers = function() return healers, healShown, healLines end
   TankList_TEST.findHealers, TankList_TEST.LOW_MANA = findHealers, LOW_MANA
+  TankList_TEST.targets = function() return TG.members, TG.stamp, TG.pre end
+  TankList_TEST.targetEvents, TankList_TEST.rowTip = TG.events, rowTip
+  TankList_TEST.showLegend = showLegend
   TankList_TEST.setdb = function(t) db = t end end
 f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("SPELLS_CHANGED")
 f:RegisterEvent("PLAYER_REGEN_DISABLED"); f:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -1623,17 +1866,21 @@ f:SetScript("OnEvent", function(_, ev, name)
       -- The token now belongs to no enemy (or soon another one): forget at once, no fade.
       casts[unit] = nil
     end
+    TG.bump(ev, true) -- 1.9: a member's target may have got (or lost) its nameplate (logged below)
     if debugLast then
       local c = unit and casts[unit]
       trace(("%s %s state=%s"):format(ev, show(name), c and c.kind or "none"))
     end
     return
   end
-  if ev == "GROUP_ROSTER_UPDATE" or ev == "PLAYER_ROLES_ASSIGNED" then rebuildHealers(ev, currentMode()); return end
-  if ev == "PLAYER_ENTERING_WORLD" then seedAll(ev); rebuildHealers(ev, currentMode()); return end
+  if ev == "GROUP_ROSTER_UPDATE" or ev == "PLAYER_ROLES_ASSIGNED" then
+    rebuildHealers(ev, currentMode()); TG.rebuild(ev); return
+  end
+  if ev == "PLAYER_ENTERING_WORLD" then seedAll(ev); rebuildHealers(ev, currentMode()); TG.rebuild(ev); return end
   if ev == "SPELLS_CHANGED" then known = nil; return end
   if ev == "UPDATE_BINDINGS" then readKeys(); return end
   if ev == "PLAYER_REGEN_DISABLED" or ev == "PLAYER_REGEN_ENABLED" then
+    TG.bump(ev) -- 1.9: restrictions may change with combat
     if db then
       if ev == "PLAYER_REGEN_DISABLED" then
         -- Still before the lockdown: protected sizing/moving calls are allowed here.
@@ -1641,6 +1888,7 @@ f:SetScript("OnEvent", function(_, ev, name)
         if moving then f:GetScript("OnDragStop")(f) end
       end
       updateGrip(ev == "PLAYER_REGEN_DISABLED")
+      if ev == "PLAYER_REGEN_ENABLED" and TG.pendingLayout then TG.pendingLayout = nil; TG.relayout() end
     end
     return
   end
@@ -1652,11 +1900,11 @@ f:SetScript("OnEvent", function(_, ev, name)
   if db.pos then f:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
   else f:SetPoint("RIGHT", UIParent, "RIGHT", -260, 80) end
   f:SetScale(db.scale or 1)
-  local width, height = windowSize(db.width, db.height)
-  layout(width, db.height and height)
+  TG.relayout()
   updateGrip()
   readKeys()
   rebuildHealers(ev, currentMode())
+  TG.rebuild(ev)
 end)
 
 SLASH_TANKLIST1 = "/tl"
@@ -1694,7 +1942,11 @@ SlashCmdList.TANKLIST = function(msg)
     state = state .. (" healers=%d shown=%s"):format(#healers, tostring(healShown == true))
     healLog = {}
     for i = 1, #healers do safePaintHealer(i) end
+    -- 1.9: group targets; the assignment line follows on the next draw (logged afresh now).
+    state = state .. (" targets=%d"):format(#TG.members)
+    TG.logged, TG.dirty = nil, true
     trace("snapshot " .. state)
+    TG.secrecy()
     print(L.DEBUG_ON)
     print(state)
   elseif cmd == "debug" then

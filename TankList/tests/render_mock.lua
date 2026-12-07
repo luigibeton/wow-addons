@@ -135,9 +135,15 @@ function SecureHandlerSetFrameRef() end
 function SecureHandlerWrapScript() end
 function GetBindingKey() return nil end
 function UnitExists(u) local b = u:match("^(.-)target$"); if b then return W.tgt[b] ~= nil end return W.units[u] ~= nil end
-function UnitCanAttack(_, u) return W.units[u] and W.units[u].enemy or false end
+local function base(u) local b = u:match("^(.-)target$"); if b then return W.tgt[b] end return u end
+function UnitCanAttack(_, u) u = base(u); return u and W.units[u] and W.units[u].enemy or false end
 function UnitIsDead() return false end
-function UnitIsUnit() return nil end
+-- 1.9: UnitIsUnit answers nothing for enemy targets (older mock, GUIDs decide), unless the scene
+-- plays a dungeon (W.cmpSecret): a compound token makes the answer secret, only the client knows it.
+function UnitIsUnit(a, b)
+  if W.cmpSecret and (a:find("target$") or b:find("target$")) then return secretOf(base(a) == base(b)) end
+  return nil
+end
 function UnitGUID(u) local b = u:match("^(.-)target$"); u = b and W.tgt[b] or u; return W.units[u] and u end
 function UnitName(u)
   local b = u:match("^(.-)target$"); u = b and W.tgt[b] or u
@@ -193,7 +199,8 @@ function UnitClass(u) local x = W.units[u]; if x and x.class then return x.class
 function UnitIsConnected(u) return not (W.units[u] and W.units[u].offline) end
 function UnitIsDeadOrGhost(u) return W.units[u] and W.units[u].dead or false end
 RAID_CLASS_COLORS = {PRIEST = {r = 1, g = 1, b = 1}, DRUID = {r = 1, g = 0.49, b = 0.04},
-  SHAMAN = {r = 0, g = 0.44, b = 0.87}, PALADIN = {r = 0.96, g = 0.55, b = 0.73}}
+  SHAMAN = {r = 0, g = 0.44, b = 0.87}, PALADIN = {r = 0.96, g = 0.55, b = 0.73},
+  MAGE = {r = 0.25, g = 0.78, b = 0.92}, ROGUE = {r = 1, g = 0.96, b = 0.41}}
 C_Spell = {GetSpellName = function(id) if id == 430 then return "Trinken" end end}
 C_UnitAuras = {GetAuraDataBySpellName = function(u, name)
   if W.units[u] and W.units[u].drinking and name == "Trinken" then return {icon = 132794} end
@@ -532,3 +539,30 @@ healers("heiler-mana-schmal", {party2 = LENA}, 160)
 healers("heiler-tot-offline", {party1 = {name = "Bert", player = true, role = "HEALER", class = "PRIEST", mana = 7200,
   maxMana = 10000, dead = true}, party2 = {name = "Lena", player = true, role = "HEALER", class = "DRUID", mana = 0,
   maxMana = 10000, offline = true}}, 340)
+-- 1.9: group targets. Bert (priest) and Annabell (mage) target the Defias-Hexer, Lena (druid)
+-- the Defias-Schläger, Kurt (rogue) nothing. Readable, secret (dungeon: the client draws the
+-- dots from the secret answer) and at the minimum width.
+local function targets(name, width, secretCompare)
+  healerScene = {
+    party2 = {name = "Annabell", player = true, role = "DAMAGER", class = "MAGE"},
+    party3 = {name = "Lena", player = true, role = "DAMAGER", class = "DRUID"},
+    party4 = {name = "Kurt", player = true, role = "DAMAGER", class = "ROGUE"},
+  }
+  GetNumSubgroupMembers = function() return 4 end
+  W.cmpSecret = secretCompare
+  TankListDB.width = width
+  window.scripts.OnEvent(window, "ADDON_LOADED", "TankList")
+  W.tgt.party1, W.tgt.party2, W.tgt.party3, W.tgt.party4 = "nameplate2", "nameplate2", "nameplate1", nil
+  scene({"melee", "interruptible", "melee", "melee"})
+  for i = 1, 4 do W.units["nameplate" .. i].band = 1 end
+  T.draw()
+  window.scripts.OnUpdate(window, 0.01)
+  render(name)
+  healerScene, W.cmpSecret = nil, nil
+  for i = 2, 4 do W.units["party" .. i] = nil end
+  W.tgt.party1, W.tgt.party2, W.tgt.party3 = nil, nil, nil
+  GetNumSubgroupMembers = function() return 2 end
+end
+targets("gruppenziele", 340)
+targets("gruppenziele-geheim", 340, true)
+targets("gruppenziele-schmal", 160)

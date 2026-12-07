@@ -61,6 +61,10 @@ L.enUS = {
   MANA_PCT = "%d%%", MANA_PCT_SECRET = "%.0f%%",
   MANA_DEAD = "dead", MANA_OFFLINE = "offline",
   MANA_LEGEND = "Strip below the list (tank mode): mana of your group's healers. Red below 30 %: let them drink. Cup: drinking right now.",
+  -- 1.9: which members of your group target an enemy
+  TARGETS_LEGEND = "Dots before an enemy's name: members of your group who have it targeted, one dot in class colour per member, always in the same place. Names: hover the row.",
+  TIP_TARGETED = "Targeted by: %s",
+  TIP_TARGET_DOTS = "Dots from the left: %s. WoW keeps this secret here; the game draws the dots, TankList cannot read them.",
 }
 L.deDE = {
   TITLE = "Gegner",
@@ -118,6 +122,9 @@ L.deDE = {
   MANA_PCT = "%d%%", MANA_PCT_SECRET = "%.0f%%",
   MANA_DEAD = "tot", MANA_OFFLINE = "offline",
   MANA_LEGEND = "Leiste unter der Liste (Modus Tank): Mana der Heiler deiner Gruppe. Rot unter 30 %: trinken lassen. Becher: trinkt gerade.",
+  TARGETS_LEGEND = "Punkte vor dem Gegnernamen: Diese Mitglieder deiner Gruppe haben ihn im Ziel, je Mitglied ein Punkt in Klassenfarbe, immer an derselben Stelle. Namen: Maus über die Zeile.",
+  TIP_TARGETED = "Im Ziel von: %s",
+  TIP_TARGET_DOTS = "Punkte von links: %s. WoW hält das hier geheim; das Spiel zeichnet die Punkte, TankList kann sie nicht lesen.",
 }
 
 local locale = GetLocale and GetLocale() or "enUS"
