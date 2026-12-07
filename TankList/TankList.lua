@@ -8,6 +8,8 @@
 -- hover tooltip say why. Own keys (Bindings.xml): one per row, next/previous entry.
 -- 1.8: tank mode shows a strip below the list with the mana of your group's healers.
 -- 1.9: dots in class colour before an enemy's name: which members of your group target it.
+-- 1.10: DD/healer mode with a tank in the group: a thin edge on each row's left (green = the
+-- tank has it, orange = not), and the title says "Tank holds all", "N on you!" and the like.
 -- /tl lock | unlock | reset | scale <0.5-2> | all (toggle idle enemies) | mode tank|dd|auto
 -- /tl debug [off|threat]: records what the API returns into TankListDB.debugLog (see README).
 -- Mode (1.3): colours from a tank's view ("tank") or a DD's/healer's view ("dd"). "auto"
@@ -126,6 +128,7 @@ if panel.SetBackdrop then
 end
 local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 title:SetPoint("TOPLEFT", 4, -3); title:SetText(L.TITLE)
+title:SetJustifyH("LEFT"); title:SetWordWrap(false) -- 1.10: may carry the tank-aggro phrase
 -- 1.6.2: a quiet grey line in the empty list explains why it is empty (owner: the UI
 -- explains itself). It goes away as soon as an enemy is listed.
 local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
@@ -313,6 +316,8 @@ local placeHealCells -- defined with the healer logic below
 -- by events (a row repaints its dots only when it changed); pre: slot -> readable member state
 -- "ok"|"notarget"|"friendly"|"dead"|"offline"; dirty: some row repainted (for /tl debug).
 local TG = {slots = 4, members = {}, stamp = 0, pre = {}, preStamp = -1, dirty = false, events = {}}
+-- 1.10: tank aggro in DD/healer mode (edge per row, header phrase), filled in further below.
+local TA = {slots = 4, tanks = {}, stamp = 0, unit = {}, events = {}}
 for _, r in ipairs(allRows) do
   r.dots, r.dotState = {}, {}
   for k = 1, TG.slots do
@@ -416,6 +421,11 @@ local function rowTip(r)
     if s == "yes" then named[#named + 1] = m.label elseif s == "secret" then anySecret = true end
   end
   if #named > 0 then GameTooltip:AddLine(L.TIP_TARGETED:format(table.concat(named, ", ")), 1, 1, 1, true) end
+  -- 1.10: tank aggro (DD/healer mode), as the edge shows it.
+  if r.aggro == "tank" then
+    GameTooltip:AddLine(L.TIP_AGGRO_TANK:format(str(UnitName(r.aggroBy)) or ""), C.tankok[1], C.tankok[2], C.tankok[3], true)
+  elseif r.aggro == "loose" then GameTooltip:AddLine(L.TIP_AGGRO_LOOSE, C.warn[1], C.warn[2], C.warn[3], true)
+  elseif r.aggro == "secret" then GameTooltip:AddLine(L.TIP_AGGRO_SECRET, 0.7, 0.7, 0.7, true) end
   if anySecret then
     local order = {}
     for k, m in ipairs(TG.members) do order[k] = m.label end
@@ -543,6 +553,7 @@ local function layout(width, height)
   setFontSize(title, headerFont); setFontSize(modeText, headerFont)
   local modeWidth = widest({L.MODE_AUTO_FMT:format(L.MODE_TANK), L.MODE_AUTO_FMT:format(L.MODE_DD), L.MODE_TANK, L.MODE_DD}, headerFont)
   modeBtn:SetWidth(modeWidth + 8)
+  title:SetWidth(width - 16 - modeWidth) -- 1.10: never under the mode button
   layoutInfo.font, layoutInfo.showDist, layoutInfo.showStage = font, showDist, showStage
   layoutInfo.dots = dots
   layoutInfo.titleWidth = widest({L.TITLE_N:format(ROW_COUNT)}, headerFont)
@@ -592,6 +603,7 @@ local function layout(width, height)
   healGeom.rowWidth, healGeom.font, healGeom.pitch, healGeom.barHeight = rowWidth, font, pitch, castHeight
   if placeHealCells then placeHealCells() end
   if TG.place then TG.place() end
+  if TA.place then TA.place() end
   updatePanel()
 end
 
@@ -1171,6 +1183,209 @@ TG.bump, TG.refresh, TG.paint, TG.place, TG.room = bumpTargets, refreshMembers, 
 TG.rebuild, TG.log, TG.secrecy = rebuildTargets, logTargets, targetSecrecy
 end
 
+-- 1.10 (owner: "in DPS/healer mode show: does my tank have aggro?"). DD/healer mode only, with at
+-- least one member whose assigned group role is TANK. Each row gets a thin edge on its left:
+-- green = a tank of your group has it, orange = not on the tank. The header title then says it in
+-- one phrase: "Tank holds all", "N not on tank", "N on you!", "N on healer!", "Tank dead".
+-- Forever 1.60.1 (DESIGN.md "Tank-Aggro"): UnitThreatSituation(tank, nameplateN) is
+-- SecretWhenUnitThreatStateRestricted, "generally not secret" for an ally against a nameplate;
+-- UnitDetailedThreatSituation is SecretWhenUnitThreatValuesRestricted (same wording, "non-boss or
+-- nameplate target"). Readable status 2/3 = tanking, 0/1 or nothing = not. A secret status falls back
+-- to isTanking; a secret isTanking goes unmodified to Texture:SetAlphaFromBoolean (AllowedWhenTainted)
+-- of a green layer above the orange edge: the client shows green if that tank has it. One layer per
+-- tank, so several tanks need no OR in addon code. Never compared, counted, stored or logged.
+-- The header counts only readable rows; with a secret row it names only what is readable (you,
+-- a healer), never a total. Updated through events only (stamps), like the 1.9 dots.
+-- State in one table (main chunk near Lua's 200-locals limit): tanks {unit, state}; stamp (global)
+-- and per-unit stamps bumped by events; summary/logged for /tl debug.
+do
+local GREEN, ORANGE = C.tankok, C.warn
+-- Header text: the row colours, lightened for small text on the dark window (DESIGN.md "Tank-Aggro").
+local TEXT = {all = {0.35, 1.00, 0.78}, loose = {1.00, 0.65, 0.20}, danger = {1.00, 0.35, 0.30},
+  healer = {1.00, 0.45, 0.95}} -- healer: the magenta of the healer alert (r.heal)
+for _, r in ipairs(allRows) do
+  r.edge = r.bar:CreateTexture(nil, "OVERLAY", nil, 2)
+  r.edge:SetPoint("TOPLEFT", r.bar, "TOPLEFT", 0, 0); r.edge:SetPoint("BOTTOMLEFT", r.bar, "BOTTOMLEFT", 0, 0)
+  r.edge:Hide()
+  r.edgeTank, r.aggro, r.aggroBy, r.aggroUnit, r.aggroStamp, r.aggroLogged = {}, false, false, false, -1, false
+  r.ddKey, r.onHealer = false, false
+  for k = 1, TA.slots do
+    local t = r.bar:CreateTexture(nil, "OVERLAY", nil, 3)
+    t:SetPoint("TOPLEFT", r.edge, "TOPLEFT", 0, 0); t:SetPoint("BOTTOMRIGHT", r.edge, "BOTTOMRIGHT", 0, 0)
+    t:SetColorTexture(GREEN[1], GREEN[2], GREEN[3], 1)
+    t:Hide()
+    r.edgeTank[k] = t
+  end
+end
+local function bump(why, unit)
+  if unit then TA.unit[unit] = (TA.unit[unit] or 0) + 1 else TA.stamp = TA.stamp + 1 end
+  if debugLast and why then trace(("aggro bump %s"):format(why)) end
+end
+-- Tanks: members with the readable role TANK. Party: party1-4. Raid: the whole raid (the tanks are
+-- often in another subgroup than you), not you. At most TA.slots (one green layer each).
+local function findTanks()
+  local list = {}
+  local function add(u) if #list < TA.slots and memberRole(u) == "TANK" then list[#list + 1] = {unit = u} end end
+  if IsInRaid() then
+    local me = UnitInRaid and num(UnitInRaid("player"))
+    for i = 1, MAX_RAID_MEMBERS or 40 do
+      if i ~= me and yes(UnitExists("raid" .. i)) then add("raid" .. i) end
+    end
+  elseif IsInGroup() then
+    for i = 1, GetNumSubgroupMembers() do add("party" .. i) end
+  end
+  return list
+end
+-- Readable: "alive", "dead", "offline". A secret value never makes a tank dead or offline.
+local function tankState(u)
+  local connected = UnitIsConnected and UnitIsConnected(u)
+  if open(connected) and connected == false then return "offline" end
+  if UnitIsDeadOrGhost and yes(UnitIsDeadOrGhost(u)) then return "dead" end
+  return "alive"
+end
+-- Threat events: one plain frame, registered only while there is a tank (solo: nothing arrives).
+local watch = CreateFrame("Frame")
+local WATCH = {"UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE", "UNIT_TARGET"}
+watch:SetScript("OnEvent", function(_, ev, unit)
+  -- UNIT_THREAT_LIST_UPDATE / UNIT_TARGET: payload is the enemy; a nameplate token marks that row
+  -- only. UNIT_THREAT_SITUATION_UPDATE names a group member: every row may change.
+  local plate = not secret(unit) and type(unit) == "string" and unit:match("^nameplate%d+$")
+  if ev == "UNIT_TARGET" and not plate then return end -- members' targets: not aggro
+  if plate and ev ~= "UNIT_THREAT_SITUATION_UPDATE" then bump(nil, unit) else bump(nil) end
+end)
+for i = 1, TA.slots do
+  local w = CreateFrame("Frame")
+  w:SetScript("OnEvent", function()
+    local t = TA.tanks[i]
+    if not t then return end
+    local s = tankState(t.unit)
+    if s == t.state then return end -- UNIT_HEALTH fires on every hit: only dying/reviving counts
+    t.state = s
+    bump("tank " .. t.unit .. " " .. s)
+  end)
+  TA.events[i] = w
+end
+local function rebuild(why)
+  local list = findTanks()
+  for i, w in ipairs(TA.events) do
+    w:UnregisterAllEvents()
+    if list[i] then
+      list[i].state = tankState(list[i].unit)
+      w:RegisterUnitEvent("UNIT_HEALTH", list[i].unit); w:RegisterUnitEvent("UNIT_CONNECTION", list[i].unit)
+    end
+  end
+  watch:UnregisterAllEvents()
+  if #list > 0 then for _, ev in ipairs(WATCH) do watch:RegisterEvent(ev) end end
+  TA.tanks = list
+  if debugLast then
+    local parts = {}
+    for _, t in ipairs(list) do parts[#parts + 1] = t.unit .. ":" .. t.state end
+    trace(("aggro tanks %s n=%d %s"):format(tostring(why), #list, table.concat(parts, " ")))
+  end
+  bump(nil)
+end
+-- One tank against one enemy: "yes"|"no" (readable), or "secret" plus the secret isTanking.
+-- desc: what was read, for /tl debug (values only when readable).
+local function ask(t, u)
+  if t.state ~= "alive" then return "no", nil, t.state end
+  local st = UnitThreatSituation(t.unit, u)
+  if not secret(st) then
+    st = num(st)
+    return (st == 2 or st == 3) and "yes" or "no", nil, "status=" .. tostring(st)
+  end
+  local tanking = UnitDetailedThreatSituation(t.unit, u)
+  if secret(tanking) then return "secret", tanking, "status=secret detail=secret" end
+  return tanking == true and "yes" or "no", nil, "status=secret detail=" .. tostring(tanking)
+end
+-- One row, only when its enemy, the stamps or the mode changed (draw runs every 150 ms).
+-- Returns nothing; r.aggro = "tank"|"loose"|"secret"|"unknown"|false (no edge), r.aggroBy = tank unit
+-- (readable) or false. Plain fields are never nil (false), so a missing value cannot hide behind a lookup.
+local function paint(r, e, mode)
+  local active = mode == "dd" and #TA.tanks > 0 and e and not e.idle
+  local u = active and e.u or false
+  local unitStamp = u and TA.unit[u] or 0
+  if r.aggroUnit == u and r.aggroStamp == TA.stamp and r.aggroUnitStamp == unitStamp then return end
+  r.aggroStamp, r.aggroUnitStamp = TA.stamp, unitStamp
+  for _, t in ipairs(r.edgeTank) do t:Hide() end
+  r.aggroUnit = u
+  if not u then r.edge:Hide(); r.aggro, r.aggroBy = false, false; return end
+  local result, by, parts, failed = "loose", nil, {}, false
+  for k, t in ipairs(TA.tanks) do
+    local answer, value, desc = ask(t, u)
+    parts[#parts + 1] = t.unit .. ":" .. desc
+    if answer == "yes" then result, by = "tank", t.unit; break end
+    if answer == "secret" then
+      local layer = r.edgeTank[k]
+      if pcall(layer.SetAlphaFromBoolean, layer, value, 1, 0) then layer:Show(); result = "secret"
+      else failed = true; parts[#parts + 1] = "failed" end
+    end
+  end
+  if result == "tank" then for _, t in ipairs(r.edgeTank) do t:Hide() end end
+  -- The client refused a secret answer and nothing else is known: no edge (no false orange).
+  if result == "loose" and failed then result = "unknown" end
+  local c = result == "tank" and GREEN or ORANGE
+  r.edge:SetColorTexture(c[1], c[2], c[3], 1)
+  if result == "unknown" then r.edge:Hide() else r.edge:Show() end
+  r.aggro, r.aggroBy = result, by
+  if debugLast then
+    local line = ("%s %s -> %s"):format(u, table.concat(parts, " "), result)
+    if r.aggroLogged ~= line then r.aggroLogged = line; trace(("aggro row%d %s"):format(r.index, line)) end
+  end
+end
+-- Header phrase from the painted rows (no API calls). Readable facts only: "on you" and "on a
+-- healer" come from the row's own colour key; totals only when no row is secret.
+local function summary(mode)
+  if mode ~= "dd" or #TA.tanks == 0 then return nil, "off" end
+  local alive, offline = 0, 0
+  for _, t in ipairs(TA.tanks) do
+    if t.state == "alive" then alive = alive + 1 elseif t.state == "offline" then offline = offline + 1 end
+  end
+  local n, held, loose, hidden, me, healer = 0, 0, 0, 0, 0, 0
+  for _, r in ipairs(allRows) do
+    if r.enemy and r.aggro then
+      n = n + 1
+      if r.aggro == "tank" then held = held + 1 elseif r.aggro == "loose" then loose = loose + 1 else hidden = hidden + 1 end
+      if r.ddKey == "danger" then me = me + 1 elseif r.aggro ~= "tank" and r.onHealer then healer = healer + 1 end
+    end
+  end
+  local counts = ("rows=%d tank=%d loose=%d secret=%d me=%d healer=%d"):format(n, held, loose, hidden, me, healer)
+  if alive == 0 then
+    local word = offline == #TA.tanks and L.AGGRO_TANK_OFFLINE or L.AGGRO_TANK_DEAD
+    return word, "notank " .. counts, TEXT.danger
+  end
+  if n == 0 then return nil, "empty" end
+  if me > 0 then return L.AGGRO_ON_ME:format(me), "me " .. counts, TEXT.danger end
+  if healer > 0 then return L.AGGRO_ON_HEALER:format(healer), "healer " .. counts, TEXT.healer end
+  if hidden > 0 then return nil, "secret " .. counts end
+  if loose > 0 then return L.AGGRO_LOOSE:format(loose), "loose " .. counts, TEXT.loose end
+  return L.AGGRO_ALL, "all " .. counts, TEXT.all
+end
+local function logSummary(state)
+  if not debugLast or TA.logged == state then return end
+  TA.logged = state
+  trace("aggro summary " .. state)
+end
+-- Edge width follows the font (layout); 3 at the default size.
+local function place()
+  local w = math.max(2, math.floor((layoutInfo.font or 10) * 0.3))
+  for _, r in ipairs(allRows) do r.edge:SetWidth(w) end
+end
+-- /tl debug snapshot: the tanks and what the client says about threat secrecy.
+local function secrecy()
+  local first
+  for _, r in ipairs(allRows) do if r.enemy and r.aggro and r.aggroUnit then first = r.aggroUnit; break end end
+  for _, t in ipairs(TA.tanks) do
+    local function q(fn) if not (first and C_Secrets and C_Secrets[fn]) then return "-" end
+      local ok, v = pcall(C_Secrets[fn], t.unit, first); return ok and show(v) or "error" end
+    trace(("aggro secrecy %s %s state=%s values=%s"):format(t.unit, tostring(first), q("ShouldUnitThreatStateBeSecret"),
+      q("ShouldUnitThreatValuesBeSecret")))
+  end
+end
+TA.bump, TA.rebuild, TA.paint, TA.summary, TA.log, TA.place, TA.secrecy = bump, rebuild, paint, summary, logSummary, place, secrecy
+TA.TEXT = TEXT
+TA.watch = watch
+end
+
 -- Distance via spell ranges (WoW does not expose enemy positions to addons).
 -- Bands: 1 melee, 2 Charge range (8-25 yd), 3 up to 30 yd, 4 farther, nil unknown.
 local RANGE_SPELLS = {
@@ -1599,8 +1814,11 @@ end
 local function paint(r, e, mode)
   paintCast(r, e and e.u)
   TG.paint(r, e and e.u) -- 1.9: group targets, only on change
+  TA.paint(r, e, mode) -- 1.10: tank aggro edge (DD/healer mode), only on change
+  r.ddKey, r.onHealer = false, false
   if not e then r:SetAlpha(0); r.hl:Hide(); r.heal:Hide(); return end
   local key = classify(e, mode)
+  r.ddKey = key
   local c = C[key]
   r.bar:SetMinMaxValues(0, UnitHealthMax(e.u)); r.bar:SetValue(UnitHealth(e.u))
   -- Mode dd, I have aggro: pulse the health bar.
@@ -1611,7 +1829,8 @@ local function paint(r, e, mode)
   r.stage:SetText(r.showStage and (mode == "dd" and state == "lost" and L.LEAD_PULLED or LEAD_LABEL[state]) or "")
   -- Is it attacking a healer in the group? Then blink the border.
   local victim = e.holder
-  if victim and memberRole(victim) == "HEALER" then
+  r.onHealer = victim and memberRole(victim) == "HEALER" or false
+  if r.onHealer then
     r.heal:Show(); r.heal:SetAlpha(0.45 + 0.55 * math.abs(math.sin(GetTime() * 4)))
   else r.heal:Hide() end
   -- Who is it attacking? Group member from threat data, else its current target (not you).
@@ -1743,7 +1962,14 @@ local function draw()
   showHealers(mode) -- 1.8: healer mana strip in tank mode
   TG.log() -- 1.9: /tl debug, member -> row on change
   updatePanel()
-  title:SetText(#found > 0 and L.TITLE_N:format(#found) or L.TITLE)
+  -- 1.10: DD/healer mode with a tank: the title says whether the tank holds the enemies.
+  local phrase, why, colour = TA.summary(mode)
+  TA.log(why)
+  if phrase then
+    title:SetText(phrase); title:SetTextColor(colour[1], colour[2], colour[3])
+  else
+    title:SetText(#found > 0 and L.TITLE_N:format(#found) or L.TITLE); title:SetTextColor(1, 0.82, 0) -- GameFontNormalSmall
+  end
   return used
 end
 
@@ -1802,6 +2028,7 @@ local function showLegend(owner)
   GameTooltip:AddLine(L.KEYS_LEGEND, 1, 1, 1, true)
   if currentMode() == "tank" then GameTooltip:AddLine(L.MANA_LEGEND, 1, 1, 1, true) end
   if #TG.members > 0 then GameTooltip:AddLine(L.TARGETS_LEGEND, 1, 1, 1, true) end
+  if currentMode() == "dd" and #TA.tanks > 0 then GameTooltip:AddLine(L.AGGRO_LEGEND, 1, 1, 1, true) end
   for _, it in ipairs(LEGEND[currentMode()]) do
     local c = C[it[1]]; GameTooltip:AddLine(L[it[2]], c[1], c[2], c[3], true)
   end
@@ -1847,6 +2074,7 @@ if TankList_TEST then TankList_TEST.info, TankList_TEST.colorFor, TankList_TEST.
   TankList_TEST.targets = function() return TG.members, TG.stamp, TG.pre end
   TankList_TEST.targetEvents, TankList_TEST.rowTip = TG.events, rowTip
   TankList_TEST.showLegend = showLegend
+  TankList_TEST.aggro = TA
   TankList_TEST.setdb = function(t) db = t end end
 f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("SPELLS_CHANGED")
 f:RegisterEvent("PLAYER_REGEN_DISABLED"); f:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -1867,6 +2095,7 @@ f:SetScript("OnEvent", function(_, ev, name)
       casts[unit] = nil
     end
     TG.bump(ev, true) -- 1.9: a member's target may have got (or lost) its nameplate (logged below)
+    if unit then TA.bump(nil, unit) else TA.bump(nil) end -- 1.10: the token may now name another enemy
     if debugLast then
       local c = unit and casts[unit]
       trace(("%s %s state=%s"):format(ev, show(name), c and c.kind or "none"))
@@ -1874,13 +2103,14 @@ f:SetScript("OnEvent", function(_, ev, name)
     return
   end
   if ev == "GROUP_ROSTER_UPDATE" or ev == "PLAYER_ROLES_ASSIGNED" then
-    rebuildHealers(ev, currentMode()); TG.rebuild(ev); return
+    rebuildHealers(ev, currentMode()); TG.rebuild(ev); TA.rebuild(ev); return
   end
-  if ev == "PLAYER_ENTERING_WORLD" then seedAll(ev); rebuildHealers(ev, currentMode()); TG.rebuild(ev); return end
+  if ev == "PLAYER_ENTERING_WORLD" then seedAll(ev); rebuildHealers(ev, currentMode()); TG.rebuild(ev); TA.rebuild(ev); return end
   if ev == "SPELLS_CHANGED" then known = nil; return end
   if ev == "UPDATE_BINDINGS" then readKeys(); return end
   if ev == "PLAYER_REGEN_DISABLED" or ev == "PLAYER_REGEN_ENABLED" then
     TG.bump(ev) -- 1.9: restrictions may change with combat
+    TA.bump(ev) -- 1.10: likewise for threat
     if db then
       if ev == "PLAYER_REGEN_DISABLED" then
         -- Still before the lockdown: protected sizing/moving calls are allowed here.
@@ -1905,6 +2135,7 @@ f:SetScript("OnEvent", function(_, ev, name)
   readKeys()
   rebuildHealers(ev, currentMode())
   TG.rebuild(ev)
+  TA.rebuild(ev)
 end)
 
 SLASH_TANKLIST1 = "/tl"
@@ -1945,8 +2176,15 @@ SlashCmdList.TANKLIST = function(msg)
     -- 1.9: group targets; the assignment line follows on the next draw (logged afresh now).
     state = state .. (" targets=%d"):format(#TG.members)
     TG.logged, TG.dirty = nil, true
+    -- 1.10: tank aggro; row decisions and the header line follow on their next change (logged afresh).
+    local tankList = {}
+    for _, t in ipairs(TA.tanks) do tankList[#tankList + 1] = t.unit .. ":" .. t.state end
+    state = state .. (" tanks=%d%s"):format(#TA.tanks, #tankList > 0 and "(" .. table.concat(tankList, ",") .. ")" or "")
+    TA.logged = nil
+    for _, r in ipairs(allRows) do r.aggroLogged, r.aggroStamp = false, -1 end
     trace("snapshot " .. state)
     TG.secrecy()
+    TA.secrecy()
     print(L.DEBUG_ON)
     print(state)
   elseif cmd == "debug" then

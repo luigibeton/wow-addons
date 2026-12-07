@@ -21,6 +21,7 @@ fighting you or your group, its health, your threat and who has aggro.
 - Click a row to target the enemy. Clickable rows carry a number (1–10) on their left. In combat WoW freezes the clickable rows: each number keeps its enemy until the fight ends, and enemies joining mid-combat appear below with a dash instead of a number (visible, not clickable; a grey footer line and the row tooltip say so).
 - Tank mode: a strip below the list shows the mana of your group's healers (raid: your subgroup), name in class colour, bar and percent; red below 30 % (time to drink), a cup while the healer drinks, greyed out when dead or offline. Healers are members with the healer role; without any roles in the group, healing classes with mana. Secret mana is drawn by the game itself.
 - Group targets: small dots in class colour before an enemy's name show which members of your group have it targeted (raid: your subgroup; not you, your own target has the bright frame). One fixed place per member in a 2×2 block; hover the row for the names. All modes. In dungeons and raids WoW keeps this secret: the game draws the dots itself, TankList cannot read them. Only "targeted" is shown: no WoW function says whom a member is hitting.
+- Does your tank hold them? In not-a-tank mode with a tank in your group (assigned role), each row has a thin edge on its left: green = your tank has it, orange = not on the tank. The title then says it in one phrase: "Tank holds all", "2 not on tank", "1 on you!" (red), "1 on healer!" (magenta), "Tank dead". Raids: tanks from the whole raid. If WoW keeps the tank's threat secret, the game colours the edge itself and the title gives no count. No tank role in the group, solo or tank mode: nothing changes.
 - Own keys through the list (Options > Keybindings > AddOns): "TankList: next entry", "previous entry" and one key per row. They follow the list order, also in combat, over the numbered rows. With a "next" key bound, the number it targets next is yellow. WoW's own Tab order cannot be read or changed by addons.
 - Texts in the game language (German or English).
 
@@ -33,7 +34,7 @@ If something does not work: type `/tl debug`, play normally with enemy nameplate
 Send `_forever_/WTF/Account/<account>/SavedVariables/TankList.lua` to the owner.
 The log keeps the last 400 entries in `TankListDB.debugLog`: what the WoW API returned
 (secret values only as the word "secret"), cast events, the resize state, how many enemies
-are listed and why the others are not, which healers were found and their mana (readable or "secret"), which member targets which row (or "secret", "notlisted"), and the last error. A Lua error shows once in the chat. Recording
+are listed and why the others are not, which healers were found and their mana (readable or "secret"), which member targets which row (or "secret", "notlisted"), whether the tank holds each row (readable or "secret") and the last error. A Lua error shows once in the chat. Recording
 stops with `/tl debug off` or the reload. `/tl debug threat` prints the old threat dump to chat.
 
 ---
@@ -60,6 +61,7 @@ der mit dir oder deiner Gruppe kämpft, mit Leben, deiner Bedrohung und wer die 
 - Klick auf eine Zeile wählt den Gegner als Ziel. Anklickbare Zeilen tragen links eine Nummer (1–10). Im Kampf friert WoW die anklickbaren Zeilen ein: Jede Nummer behält ihren Gegner bis zum Kampfende, und Gegner, die mitten im Kampf dazukommen, erscheinen darunter mit Strich statt Nummer (sichtbar, nicht anklickbar; eine graue Fußzeile und der Tooltip der Zeile sagen das).
 - Modus Tank: Unter der Liste zeigt eine Leiste das Mana der Heiler deiner Gruppe (im Schlachtzug deiner Untergruppe), Name in Klassenfarbe, Balken und Prozent. Unter 30 % rot (Zeit zum Trinken), ein Becher, solange der Heiler trinkt, blass bei tot oder offline. Heiler sind Mitglieder mit der Rolle Heiler; hat niemand in der Gruppe eine Rolle, heilfähige Klassen mit Mana. Geheimes Mana zeichnet das Spiel selbst.
 - Gruppenziele: Kleine Punkte in Klassenfarbe vor dem Gegnernamen zeigen, welche Mitglieder deiner Gruppe ihn im Ziel haben (im Schlachtzug deiner Untergruppe; du selbst nicht, dein Ziel hat schon den hellen Rahmen). Jedes Mitglied hat einen festen Platz in einem 2×2-Block; die Namen stehen im Tooltip der Zeile. In allen Modi. Im Dungeon und Schlachtzug hält WoW das geheim: Das Spiel zeichnet die Punkte selbst, TankList kann sie nicht lesen. Gezeigt wird nur „im Ziel“: Keine WoW-Funktion sagt, wen ein Mitglied gerade schlägt.
+- Hält dein Tank sie? Im Modus DD/Heiler mit Tank in der Gruppe (zugewiesene Rolle) hat jede Zeile links eine schmale Kante: grün = dein Tank hat ihn, orange = nicht beim Tank. Der Titel sagt es dann in einem Satz: „Tank hält alle“, „2 nicht am Tank“, „1 auf dir!“ (rot), „1 auf Heiler!“ (magenta), „Tank tot“. Im Schlachtzug zählen die Tanks des ganzen Schlachtzugs. Hält WoW die Bedrohung des Tanks geheim, färbt das Spiel die Kante selbst, und der Titel nennt keine Zahl. Ohne Tank-Rolle in der Gruppe, solo oder im Modus Tank ändert sich nichts.
 - Eigene Tasten durch die Liste (Optionen > Tastaturbelegung > AddOns): „TankList: nächster Eintrag“, „vorheriger Eintrag“ und eine Taste je Zeile. Sie folgen der Listenreihenfolge, auch im Kampf, über die nummerierten Zeilen. Ist „nächster Eintrag“ belegt, ist die Nummer gelb, die als Nächstes drankommt. WoWs eigene Tab-Reihenfolge können Addons weder lesen noch ändern.
 - Texte in der Sprache des Spiels (Deutsch oder Englisch).
 
@@ -74,7 +76,7 @@ der Ecke ziehen), dann `/reload`. Die Datei
 Das Protokoll hält die letzten 400 Einträge in `TankListDB.debugLog`: was die
 WoW-API geliefert hat (geheime Werte nur als Wort „secret“), Zauber-Ereignisse,
 den Zustand beim Größerziehen, wie viele Gegner gelistet sind und warum die anderen nicht,
-welche Heiler erkannt wurden und ihr Mana (lesbar oder „secret“), welches Mitglied welche Zeile im Ziel hat (oder „secret“, „notlisted“) und den letzten Fehler. Ein Lua-Fehler erscheint einmal im Chat. `/tl debug off` oder das Neuladen beendet die
+welche Heiler erkannt wurden und ihr Mana (lesbar oder „secret“), welches Mitglied welche Zeile im Ziel hat (oder „secret“, „notlisted“), ob der Tank die Gegner der Zeilen hält (lesbar oder „secret“) und den letzten Fehler. Ein Lua-Fehler erscheint einmal im Chat. `/tl debug off` oder das Neuladen beendet die
 Aufzeichnung. `/tl debug threat` gibt die alte Bedrohungsübersicht im Chat aus.
 
 Lizenz: MIT

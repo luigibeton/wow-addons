@@ -3,7 +3,7 @@
 ## Notes: Enemy list like FFXIV's enmity list: every enemy fighting your group, its health, your threat and who has it.
 ## Notes-deDE: Feindliste wie die Feindschaftsliste aus FFXIV: jeder Gegner im Kampf mit deiner Gruppe, sein Leben, deine Bedrohung und wer die Aggro hat.
 ## Author: Bibi
-## Version: 1.9.0
+## Version: 1.10.0
 ## SavedVariables: TankListDB
 Locales.lua
 TankList.lua

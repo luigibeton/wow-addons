@@ -154,11 +154,19 @@ function UnitPlayerControlled(u) return UnitIsPlayer(u) end
 function UnitAffectingCombat() return true end
 function UnitReaction() return 2 end
 function UnitGroupRolesAssigned(u) return W.units[u] and W.units[u].role or "NONE" end
+-- 1.10: W.tankSecret makes the tank's threat secret (worst case): only the client knows it.
+local function tankPair(g) return W.tankSecret and W.units[g] and W.units[g].role == "TANK" end
 function UnitDetailedThreatSituation(g, u)
-  local r = W.threat[g .. ">" .. u]; if not r then return nil end
+  local r = W.threat[g .. ">" .. u]
+  if tankPair(g) then return secretOf(r and r[1] or false), secretOf(r and r[2] or 0), secretOf(r and r[3] or 0) end
+  if not r then return nil end
   return r[1], r[2], r[3]
 end
-function UnitThreatSituation(g, u) local r = W.threat[g .. ">" .. u]; return r and r[2] end
+function UnitThreatSituation(g, u)
+  local r = W.threat[g .. ">" .. u]
+  if tankPair(g) then return secretOf(r and r[2]) end
+  return r and r[2]
+end
 function UnitHealthMax() return 100 end
 function UnitHealth(u) return W.units[u] and W.units[u].hp or 100 end
 function IsInRaid() return false end
@@ -566,3 +574,41 @@ end
 targets("gruppenziele", 340)
 targets("gruppenziele-geheim", 340, true)
 targets("gruppenziele-schmal", 160)
+-- 1.10: tank aggro in DD/healer mode. Anna (warrior) tanks, Bert heals, Kurt (rogue) and I deal damage.
+-- "tank-aggro": Anna holds two, one is on Kurt, one on me (header "1 on you!"). "-alle": Anna holds all.
+-- "-geheim": WoW keeps Anna's threat secret; the client colours the edges green where she has it,
+-- one enemy is on Bert (readable). "-schmal": the mixed scene at the minimum width.
+local function tankAggro(name, width, holders, secretTank)
+  healerScene = {
+    party2 = {name = "Anna", player = true, role = "TANK", class = "WARRIOR"},
+    party3 = {name = "Kurt", player = true, role = "DAMAGER", class = "ROGUE"},
+  }
+  RAID_CLASS_COLORS.WARRIOR = {r = 0.78, g = 0.61, b = 0.43}
+  GetNumSubgroupMembers = function() return 3 end
+  TankListDB.mode, TankListDB.width = "dd", width
+  W.tankSecret = secretTank
+  window.scripts.OnEvent(window, "ADDON_LOADED", "TankList")
+  scene({"melee", "interruptible", "melee", "melee"})
+  for i, holder in ipairs(holders) do
+    local u = "nameplate" .. i
+    W.units[u].band = 1
+    W.tgt[u] = holder
+    for _, g in ipairs{"player", "party1", "party2", "party3"} do
+      W.threat[g .. ">" .. u] = {g == holder, g == holder and 3 or 0, g == holder and 100 or ({player = 35, party1 = 20, party2 = 70, party3 = 55})[g]}
+    end
+  end
+  local watch = T.aggro.watch
+  watch.scripts.OnEvent(watch, "UNIT_THREAT_SITUATION_UPDATE", "party2")
+  T.draw()
+  window.scripts.OnUpdate(window, 0.01)
+  render(name)
+  healerScene, W.tankSecret = nil, nil
+  W.units.party2, W.units.party3 = nil, nil
+  for i = 1, 4 do W.threat["party2>nameplate" .. i], W.threat["party3>nameplate" .. i] = nil, nil end
+  TankListDB.mode = "tank"
+  GetNumSubgroupMembers = function() return 2 end
+end
+tankAggro("tank-aggro", 340, {"party2", "party3", "party2", "player"})
+tankAggro("tank-aggro-alle", 340, {"party2", "party2", "party2", "party2"})
+tankAggro("tank-aggro-geheim", 340, {"party2", "party1", "party2", "party2"}, true)
+tankAggro("tank-aggro-schmal", 160, {"party2", "party3", "party2", "player"})

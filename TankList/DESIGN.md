@@ -331,6 +331,137 @@ DD-Modus, Legende, solo, Schlachtzug nur Untergruppe, Kampf ohne geschützte Auf
 gebildet, Breite 160, Diagnosezeilen. Bilder: `render_mock.sh` erzeugt `gruppenziele`,
 `gruppenziele-geheim` und `gruppenziele-schmal`, je dunkel und hell.
 
+## Tank-Aggro (1.10.0)
+
+Owner-Wunsch: „In DPS healer Modus mach ne Anzeige: hat mein tank aggro? Visuelle Gestaltung zu
+entscheiden“. Belege aus den Forever-Quellen (Basis wie unter „Quellenstand“). Im Client ungeprüft.
+
+**Was TankList bisher nutzt.** `threat(g, u)` fragt für jedes Gruppenmitglied
+`UnitDetailedThreatSituation(g, nameplateN)` und, wenn der Status fehlt, `UnitThreatSituation`. Lesbare
+Werte ergeben den Aggro-Halter `holder` (Status 2/3 oder `isTanking`), sonst das lesbare Ziel des Gegners
+(„Gruppenbezug“). Daraus färbt der Modus DD/Heiler die Zeile: grün beim Tank, rot bei dir, orange bei
+einem anderen. Geheime Werte geben keinen Halter, die Zeile bleibt hellgrau. Im Schlachtzug fragt TankList
+nur die eigene Untergruppe; ein Tank in einer anderen Untergruppe kam darin bisher gar nicht vor.
+
+**Was die Quellen hergeben.**
+
+- `UnitThreatSituation(unit, mobGUID)` gibt eine Zahl 0–3 oder nichts zurück und trägt
+  `SecretWhenUnitThreatStateRestricted` ([UnitDocumentation.lua, Zeile 3278–3294](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua#L3278-L3294)).
+  Laut [SecretPredicatesDocumentation.lua, Zeile 160–163](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SecretPredicatesDocumentation.lua#L160-L163)
+  sind Abfragen, bei denen „one unit token is the player, their pet, or an ally while the other is a
+  nameplate, boss, target, etc.“, „generally not secret“. `UnitThreatSituation(party2, nameplate3)` ist
+  also in der Regel lesbar, auch im Dungeon und Schlachtzug. „Generally“ heißt nicht immer.
+- `UnitDetailedThreatSituation(unit, mobGUID)` gibt `isTanking, status, scaledPercentage, rawPercentage,
+  rawThreat` zurück, darf nichts zurückgeben (`MayReturnNothing`) und trägt
+  `SecretWhenUnitThreatValuesRestricted` ([UnitDocumentation.lua, Zeile 1085–1106](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua#L1085-L1106)).
+  Gleicher Wortlaut, aber nur gegen „a non-boss or nameplate target“
+  ([SecretPredicatesDocumentation.lua, Zeile 165–168](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SecretPredicatesDocumentation.lua#L165-L168)).
+  Bei Bossen kann das also geheim sein, `isTanking` ist ein Boolean.
+- `UnitIsUnit(nameplateNtarget, Tank)` hilft nicht weiter. Der Vergleich mit einem zusammengesetzten Token
+  ist auf Dungeon- und Schlachtzugskarten immer geheim (Abschnitt „Gruppenziele“,
+  SecretPredicatesDocumentation.lua, Zeile 120–123), in der offenen Welt lesbar. Zudem sagt er nur
+  „Ziel“, nicht „Aggro“: Gegner wenden sich für Zauber kurz anderen zu. TankList nutzt ihn dafür nicht.
+- Den Tank kennt `UnitGroupRolesAssigned(unit)` (`SecretWhenUnitIdentityRestricted`,
+  [UnitDocumentation.lua, Zeile 1317–1332](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua#L1317-L1332)). Geheim ist das nur für
+  Einheiten außerhalb von Gruppe und Schlachtzug, für Mitglieder ist der Wert lesbar.
+  `UnitIsConnected` und `UnitIsDeadOrGhost` haben kein Geheim-Flag (Zeile 1855 und 1931).
+- Änderungen melden `UNIT_THREAT_LIST_UPDATE` (Nutzlast: der Gegner) und `UNIT_THREAT_SITUATION_UPDATE`
+  (Nutzlast: die Einheit, deren Lage sich ändert)
+  ([UnitDocumentation.lua, Zeile 4888–4908](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua#L4888-L4908)) sowie
+  `UNIT_TARGET` (Zeile 4869–4876).
+- Für den Mitschnitt gibt es `C_Secrets.ShouldUnitThreatStateBeSecret(unit, mobUnit)` und
+  `ShouldUnitThreatValuesBeSecret` ([SecretPredicateAPIDocumentation.lua, Zeile 398–430](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SecretPredicateAPIDocumentation.lua#L398-L430)).
+- Ein geheimer Boolean geht unverändert an `Texture:SetAlphaFromBoolean(value, alphaIfTrue, alphaIfFalse)`
+  (`AllowedWhenTainted`, [SimpleRegionAPIDocumentation.lua, Zeile 134–145](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleRegionAPIDocumentation.lua#L134-L145)),
+  derselbe Weg wie beim Unterbrechungs-Schild (1.5.2) und den Gruppenziel-Punkten (1.9.0).
+
+- Blizzards eigene Rahmen zeigen dasselbe: Gruppen- und Schlachtzugsrahmen leuchten bei Aggro eines Mitglieds
+  (`UnitThreatSituation(Mitglied)`, [CompactUnitFrame.lua, Zeile 599–627 und 920–928](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_UnitFrame/Shared/CompactUnitFrame.lua#L599-L627)), Namensplaketten zeigen die Bedrohung ([Blizzard_NamePlateUnitFrame.lua, Zeile 646–649](https://github.com/Gethe/wow-ui-source/blob/e52e9b10ac9a55e7e3a7956f407da0872bf8a922/Interface/AddOns/Blizzard_NamePlates/Blizzard_NamePlateUnitFrame.lua#L646-L649)). Kein Vorteil über
+  die Standard-UI hinaus (COMPLIANCE.md, Punkt 5).
+
+Ergebnis: Es geht auf Forever. Meist ist der Status lesbar, dann entscheidet TankList selbst. Ist er geheim,
+zeichnet der Client die Antwort aus `isTanking`. Eine Zahl („2 nicht am Tank“) gibt es nur aus lesbaren Werten.
+
+**Entscheidung je Zeile** (nur Modus DD/Heiler, nur mit Tank, nicht für graue Zeilen). Je Tank, bis einer
+die Aggro hat:
+
+1. Tank lesbar tot oder offline: hat ihn nicht (`dead`/`offline`), keine Abfrage.
+2. `UnitThreatSituation(Tank, nameplateN)` lesbar: Status 2 oder 3 heißt Tank hat ihn (2 = tankt, aber
+   jemand holt auf, wie in TankLists `holder`). 0, 1 oder nichts (nicht auf der Bedrohungsliste) heißt hat ihn nicht.
+3. Status geheim: `isTanking` aus `UnitDetailedThreatSituation`. Lesbar wird entschieden, nichts heißt nein.
+   Geheim: Der Boolean geht unverändert an `SetAlphaFromBoolean(wert, 1, 0)` einer grünen Ebene über der
+   orangen Kante (`secret`). Scheitert der Setter, bleibt die Kante weg (`unknown`), statt falsch orange.
+
+Ergebnis `tank` (grüne Kante), `loose` (orange), `secret` (orange, der Client legt Grün darüber, wo der Tank
+ihn hat) oder `unknown`. TankList vergleicht, zählt, speichert, verzweigt oder protokolliert den geheimen
+Wert nie; gespeichert wird nur das Wort `secret`.
+
+**Tank bestimmen.** Nur über die lesbare Gruppenrolle `TANK`, ohne Raten. Gruppe: `party1`–`party4`. Schlachtzug:
+der ganze Schlachtzug, denn Tanks stehen oft in einer anderen Untergruppe. Die Liste selbst bleibt bei der
+eigenen Untergruppe. Höchstens vier Tanks, je Tank eine grüne Ebene.
+- *Kein Tank* (keine Rollen, Rolle geheim, nur DD): Die Frage „hat mein Tank Aggro“ hat keine Antwort. Keine
+  Kante, kein Satz, keine Bedrohungs-Events. Klasse oder Haltung zu raten wäre oft falsch (Bärendruide als
+  DD, Krieger in Verteidigung beim Questen).
+- *Mehrere Tanks:* Hat irgendein Tank ihn, ist die Kante grün (Haupt- und Nebentank). Bei geheimen Werten
+  liegen die grünen Ebenen übereinander. Der Client zeichnet Grün, sobald eine sichtbar ist, also ein
+  ODER ohne Addon-Logik.
+- *Tank tot oder offline:* Er hält nichts. Die Kanten werden orange, die Kopfzeile sagt „Tank tot“ bzw.
+  „Tank offline“ in Rot, solange kein Tank lebt.
+- *Solo:* keine Gruppe, kein Tank, nichts. *Du selbst* zählst nie als Tank. Hast du die Rolle Tank, ist der Modus
+  ohnehin Tank. Im Modus Tank ändert sich nichts.
+
+**Gestaltung.** Zwei Stellen, beide ohne neue Spalte und ohne Textwand:
+- *Kante je Zeile:* ein senkrechter Streifen am linken Rand der Zeile (3 breit bei Standardschrift,
+  `max(2, ⌊Schrift·0,3⌋)`), grün = beim Tank, orange = nicht beim Tank. Die Farben sind die der
+  Lebensfarben im Modus DD/Heiler (`tankok`, `warn`). Bei lesbaren Werten bestätigt die Kante die Zeilenfarbe.
+  Bei geheimen Werten bleibt die Zeile hellgrau, und die Kante ist die einzige Antwort. Sie liegt
+  links von Marke und Punkten, ändert kein Layout und braucht im Kampf keinen geschützten Aufruf.
+- *Kopfzeile:* Im Modus DD/Heiler mit Tank ersetzt ein kurzer Satz den Titel „Gegner (n)“, in derselben
+  Farbe wie die Kanten, aufgehellt für kleine Schrift: „Tank hält alle“ (grün), „2 nicht am Tank“
+  (orange), „1 auf dir!“ (rot), „1 auf Heiler!“ (Magenta wie der Heiler-Rahmen), „Tank tot/offline“ (rot).
+  Vorrang: Tank tot > auf dir > auf Heiler > Anzahl nicht am Tank > alle. Die Gefahr für dich und den
+  Heiler steht also vor der Anzahl. Zeilen auf dir pulsieren weiter rot, Zeilen auf dem Heiler blinken weiter
+  magenta. Ohne Satz steht der Titel wie bisher.
+- *Warum keine Zahl bei geheimen Werten:* Der Satz zählt nur Zeilen mit lesbarer Entscheidung. Ist eine
+  sichtbare Zeile `secret`, nennt er nur, was lesbar ist („auf dir“ aus der eigenen Bedrohung oder dem Ziel,
+  „auf Heiler“ aus dem lesbaren Halter). Sonst bleibt der Titel. Eine Summe aus geheimen Werten müsste der
+  Addon-Code auswerten, und das ist verboten.
+- Tooltip der Zeile: „Aggro: Tank Anna“, „Aggro: nicht beim Tank“ oder „WoW hält das hier geheim; das Spiel
+  färbt die Kante“. Die Kopfzeilen-Legende erklärt Kante und Satz, wenn sie gelten.
+- Der Satz zählt die gezeichneten Zeilen (höchstens 16), nicht Gegner außerhalb der Liste.
+
+**Aktualisierung nur über Events.** Ein Rahmen registriert `UNIT_THREAT_LIST_UPDATE`,
+`UNIT_THREAT_SITUATION_UPDATE` und `UNIT_TARGET`, nur solange es einen Tank gibt. Ein Gegner-Token
+(`nameplateN`) in der Nutzlast erhöht nur dessen Zähler. `UNIT_THREAT_SITUATION_UPDATE` und andere Tokens
+erhöhen den gemeinsamen Zähler. `UNIT_TARGET` eines Mitglieds zählt nicht. Je Tank meldet `RegisterUnitEvent`
+`UNIT_HEALTH` (nur der Wechsel tot ↔ lebendig) und `UNIT_CONNECTION`. Dazu kommen `NAME_PLATE_UNIT_ADDED/REMOVED`
+(Token-Zähler), `GROUP_ROSTER_UPDATE`, `PLAYER_ROLES_ASSIGNED`, `PLAYER_ENTERING_WORLD` (neue Tankliste) und
+`PLAYER_REGEN_DISABLED/ENABLED`. Der 150-ms-Takt vergleicht je Zeile Token, beide Zähler und Modus und fragt
+nur bei einer Änderung neu, höchstens 16 Zeilen × 4 Tanks × 2 Aufrufe. Ohne Änderung fragt er nichts (Test:
+null Tank-Abfragen bei zwei weiteren Zeichnungen). Der Kopfzeilen-Satz zählt nur Felder der Zeilen.
+Einschränkung: Außerhalb des Kampfes sortiert die Liste um. Wandert ein Gegner in eine andere Zeile, fragt
+diese Zeile neu, denn ein geheimer Wert darf nicht zwischengespeichert werden.
+
+**Diagnose.** `/tl debug` schreibt bei Gruppenwechsel `aggro tanks <Anlass> n=1 party2:alive` und bei jeder
+Änderung einer Zeile `aggro row2 nameplate2 party2:status=0 -> loose`, `party2:status=3 -> tank`,
+`party2:status=secret detail=false -> loose` oder `party2:status=secret detail=secret -> secret`
+(`dead`/`offline` statt der Werte, `failed` bei gescheitertem Setter). Bei jeder Änderung des Satzes steht
+`aggro summary <me|healer|loose|all|secret|notank|empty|off> rows=… tank=… loose=… secret=… me=… healer=…`
+im Mitschnitt, bei Tod oder Wiederbelebung eines Tanks `aggro bump tank party2 dead`. Der Snapshot nennt
+`tanks=n(party2:alive)` und je Tank
+`aggro secrecy party2 nameplateN state=<ShouldUnitThreatStateBeSecret> values=<ShouldUnitThreatValuesBeSecret>`.
+
+**Tests** (`tests/test_logic.lua`, Mock nach den genannten Quellen): Tank aus der Rolle, Events registriert,
+alle beim Tank, Kante und Breite, kein Neufragen ohne Event, nur eine Zeile bei `UNIT_THREAT_LIST_UPDATE`,
+`UNIT_TARGET` eines Mitglieds ohne Wirkung, alle Zeilen bei `UNIT_THREAT_SITUATION_UPDATE`, Gegner auf dem
+Heiler, auf mir (Vorrang), auf anderem DD (Zahl), Tooltip, geheim (Wert nur an `SetAlphaFromBoolean`, der
+Client zeigt Grün nur beim Tank, keine Summe), nur Status geheim, zwei Tanks geheim und lesbar, Tank tot,
+wiederbelebt, offline, kein Tank, Rolle geheim, solo, Schlachtzug mit Tanks in anderen Untergruppen, graue
+Zeile, Modus Tank unverändert (keine Kante, Titel, keine Abfrage), Legende, Kampf ohne geschützte Aufrufe und
+Diagnosezeilen. Der 1.6.2-Test „Dungeon (dd)“ erwartet jetzt „1 on you!“ statt „Enemies (4)“, denn
+dort hat der Spieler Gegner 1. Bilder: `render_mock.sh` erzeugt `tank-aggro`, `tank-aggro-alle`,
+`tank-aggro-geheim` und `tank-aggro-schmal`, je dunkel und hell.
+
 ## Zeile
 
 Zeilenabstand 20 (vorher 18), Zeilenhöhe 18. Oben die Textzeile: Bedrohungsmarke, Gegnername,
@@ -569,4 +700,4 @@ Ziel geheim waren. Die Entfernung ist kein Grund, sie blendet nichts aus. Der Sn
 `why` ist der Grund fürs Ausblenden oder, wenn gelistet, Bezug und Farbe (etwa `threat:mine`,
 `target:other`, `instance:none`, `idle`). `cast[true]` ohne weitere Werte heißt: Der Aufruf gelang, kein Zauber
 läuft. Ein geheimer Wert stünde dort als `secret`. Geheime Werte stehen nur als `secret` darin; bei geheimer Unterbrechbarkeit steht
-nur `colour=boolean shield=boolean`. Gruppenziele (1.9): Abschnitt „Gruppenziele“.
+nur `colour=boolean shield=boolean`. Gruppenziele (1.9): Abschnitt „Gruppenziele“. Tank-Aggro (1.10): Abschnitt „Tank-Aggro“.

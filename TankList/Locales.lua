@@ -65,6 +65,16 @@ L.enUS = {
   TARGETS_LEGEND = "Dots before an enemy's name: members of your group who have it targeted, one dot in class colour per member, always in the same place. Names: hover the row.",
   TIP_TARGETED = "Targeted by: %s",
   TIP_TARGET_DOTS = "Dots from the left: %s. WoW keeps this secret here; the game draws the dots, TankList cannot read them.",
+  -- 1.10: does your tank hold the enemies (DD/healer mode)
+  AGGRO_ALL = "Tank holds all",
+  AGGRO_LOOSE = "%d not on tank",
+  AGGRO_ON_ME = "%d on you!",
+  AGGRO_ON_HEALER = "%d on healer!",
+  AGGRO_TANK_DEAD = "Tank dead", AGGRO_TANK_OFFLINE = "Tank offline",
+  AGGRO_LEGEND = "Edge on the left of a row (DD/healer mode, with a tank in your group): green = your tank has it, orange = not on the tank. Header: tank holds all, or how many are not on the tank, on you or on a healer.",
+  TIP_AGGRO_TANK = "Aggro: tank %s",
+  TIP_AGGRO_LOOSE = "Aggro: not on the tank",
+  TIP_AGGRO_SECRET = "Aggro: WoW keeps this secret here; the game colours the edge, TankList cannot read it.",
 }
 L.deDE = {
   TITLE = "Gegner",
@@ -125,6 +135,15 @@ L.deDE = {
   TARGETS_LEGEND = "Punkte vor dem Gegnernamen: Diese Mitglieder deiner Gruppe haben ihn im Ziel, je Mitglied ein Punkt in Klassenfarbe, immer an derselben Stelle. Namen: Maus über die Zeile.",
   TIP_TARGETED = "Im Ziel von: %s",
   TIP_TARGET_DOTS = "Punkte von links: %s. WoW hält das hier geheim; das Spiel zeichnet die Punkte, TankList kann sie nicht lesen.",
+  AGGRO_ALL = "Tank hält alle",
+  AGGRO_LOOSE = "%d nicht am Tank",
+  AGGRO_ON_ME = "%d auf dir!",
+  AGGRO_ON_HEALER = "%d auf Heiler!",
+  AGGRO_TANK_DEAD = "Tank tot", AGGRO_TANK_OFFLINE = "Tank offline",
+  AGGRO_LEGEND = "Kante links an der Zeile (Modus DD/Heiler, mit Tank in der Gruppe): grün = dein Tank hat ihn, orange = nicht beim Tank. Kopfzeile: Tank hält alle, oder wie viele nicht am Tank, auf dir oder auf einem Heiler sind.",
+  TIP_AGGRO_TANK = "Aggro: Tank %s",
+  TIP_AGGRO_LOOSE = "Aggro: nicht beim Tank",
+  TIP_AGGRO_SECRET = "Aggro: WoW hält das hier geheim; das Spiel färbt die Kante, TankList kann sie nicht lesen.",
 }
 
 local locale = GetLocale and GetLocale() or "enUS"

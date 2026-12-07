@@ -1034,8 +1034,10 @@ if T.hint then
   for _, modeName in ipairs{"tank", "dd"} do
     printed = {}
     local visible = dungeon(modeName)
+    -- 1.10: in mode dd with a tank (party2) the title carries the tank-aggro phrase: Mob 1 is on me.
+    local wantTitle = modeName == "dd" and ns.L.AGGRO_ON_ME:format(1) or ns.L.TITLE_N:format(4)
     check(("Dungeon (%s): geheime Namen und GUIDs, 4 Gegner in Gruppe, alle Zeilen sichtbar"):format(modeName),
-      visible == 4 and T.title.text == ns.L.TITLE_N:format(4) and #printed == 0 and not T.hint.visible
+      visible == 4 and T.title.text == wantTitle and #printed == 0 and not T.hint.visible
       or realPrint(visible, T.title.text, printed[1]))
   end
 
@@ -1694,6 +1696,283 @@ if T.targets then
 
   UnitIsUnit, C_Secrets = oldUnitIsUnit, oldSecrets
   UnitClass, UnitInRaid, GetRaidRosterInfo, MAX_RAID_MEMBERS = nil, nil, nil, nil
+  raidMode, subgroupMembers, combat = false, nil, false
+  print = realPrint
+end
+-- 1.10 (owner: "in DPS/healer mode show: does my tank have aggro?"): edge per row and header phrase.
+-- API mocks bound to Blizzard's Forever 1.60.1 sources (wow-ui-source e52e9b1,
+-- Blizzard_APIDocumentationGenerated/...):
+-- * UnitThreatSituation(unit, mobGUID) -> result number Nilable: SecretWhenUnitThreatStateRestricted
+--   (UnitDocumentation.lua 3278-3293; SecretPredicatesDocumentation.lua 160-163: ally vs nameplate
+--   "generally not secret"). W.tankSecret: the client makes it secret anyway (worst case).
+-- * UnitDetailedThreatSituation(unit, mobGUID) -> isTanking, status, scaledPercentage, rawPercentage,
+--   rawThreat; MayReturnNothing, SecretWhenUnitThreatValuesRestricted (UnitDocumentation.lua 1085-1106,
+--   SecretPredicatesDocumentation.lua 164-168). W.tankSecret makes all returns secret; W.statusOnlySecret
+--   keeps this call readable while UnitThreatSituation is secret.
+-- * UnitGroupRolesAssigned(unit) -> cstring: SecretWhenUnitIdentityRestricted (1318-1332), readable for
+--   party and raid members. UnitIsConnected, UnitIsDeadOrGhost: no secret flag (1855, 1931).
+-- * Events UNIT_THREAT_LIST_UPDATE, UNIT_THREAT_SITUATION_UPDATE (4888-4909), UNIT_TARGET (4869-4876):
+--   payload unitTarget. C_Secrets.ShouldUnitThreatStateBeSecret / ShouldUnitThreatValuesBeSecret
+--   (SecretPredicateAPIDocumentation.lua 398-430).
+-- * Texture:SetAlphaFromBoolean(value, alphaIfTrue, alphaIfFalse), AllowedWhenTainted
+--   (SimpleRegionAPIDocumentation.lua 134-145).
+if T.aggro then
+  local function check(name, ok)
+    if not ok then fails = fails + 1 end
+    io.write(string.format("%-4s %s\n", ok and "ok" or "FAIL", name))
+  end
+  local La = ns.L
+  local realPrint = print
+  local errors = {}
+  print = function(s) s = tostring(s); if s:find(La.ERROR, 1, true) then errors[#errors + 1] = s end end
+  local oldUTS, oldUDTS, oldSecrets = UnitThreatSituation, UnitDetailedThreatSituation, C_Secrets
+  local tankCalls = 0
+  local function isTankPair(g) return W.units[g] and W.units[g].role == "TANK" end
+  UnitThreatSituation = function(g, t)
+    if isTankPair(g) then tankCalls = tankCalls + 1 end
+    local r = th(g, t)
+    if isTankPair(g) and (W.tankSecret or W.statusOnlySecret) then return secretOf(r and r[2]) end
+    return oldUTS(g, t)
+  end
+  UnitDetailedThreatSituation = function(g, t)
+    local r = th(g, t)
+    if isTankPair(g) and W.tankSecret then
+      return secretOf(r and r[1] or false), secretOf(r and r[2] or 0), secretOf(r and r[3] or 0)
+    end
+    return oldUDTS(g, t)
+  end
+  C_Secrets = setmetatable({
+    ShouldUnitThreatStateBeSecret = function() return W.tankSecret == true end,
+    ShouldUnitThreatValuesBeSecret = function() return W.tankSecret == true end,
+  }, {__index = oldSecrets})
+  function frameMethods:SetColorTexture(r, g, b, a) self.colorTexture = {r, g, b, a} end
+  UnitInRaid = function(u) local m = W.units[u]; return m and m.raidIndex end
+  GetRaidRosterInfo = function(i) for _, m in pairs(W.units) do if m.raidIndex == i then return m.name, 0, m.subgroup end end end
+  local window = T.window
+  local rows = T.allRows
+  local function event(ev, a) window:GetScript("OnEvent")(window, ev, a) end
+  local d
+  -- Party: Bert (healer), Anna (tank), me (DD). Three enemies, Anna holds all; my threat 30 %.
+  local function hold(mob, holder)
+    W.tgt[mob] = holder
+    for _, g in ipairs{"player", "party1", "party2", "party3"} do
+      if W.units[g] then W.threat[g .. ">" .. mob] = {g == holder, g == holder and 3 or 0, g == holder and 100 or 30} end
+    end
+  end
+  local function world(setup)
+    W = base()
+    for i = 2, 3 do W.units["nameplate" .. i] = {guid = "Creature-0-" .. i, name = "Defias " .. i, enemy = true, combat = true} end
+    for i = 1, 3 do hold("nameplate" .. i, "party2") end
+    raidMode, subgroupMembers, combat = false, nil, false
+    if setup then setup(W) end
+    d = {mode = "dd", all = W.all == true}
+    T.setdb(d)
+    event("GROUP_ROSTER_UPDATE")
+    T.draw()
+  end
+  -- Row of an enemy (the list sorts by colour out of combat): by the token TankList painted.
+  local function rowOf(i) for _, r in ipairs(rows) do if r.enemy and r.aggroUnit == "nameplate" .. i then return r end end end
+  local function edge(i) local r = rowOf(i); return r and r.edge.visible == true and r.edge.colorTexture end
+  local function green(i) local c = edge(i); return c and c[1] == T.C.tankok[1] and c[2] == T.C.tankok[2] end
+  local function orange(i) local c = edge(i); return c and c[1] == T.C.warn[1] and c[2] == T.C.warn[2] end
+  local function noEdges() for _, r in ipairs(rows) do if r.edge.visible then return false end end return true end
+  local function threatEvent(ev, unit) fire(ev, unit); T.draw() end
+  local function titleIs(text, colour)
+    local c = T.title.textColor
+    return T.title.text == text and (not colour or (c and c[1] == colour[1] and c[2] == colour[2] and c[3] == colour[3]))
+  end
+
+  world()
+  local A = T.aggro
+  check("Aggro: Tank Anna (party2) per Gruppenrolle erkannt, Bedrohungs-Events registriert",
+    #A.tanks == 1 and A.tanks[1].unit == "party2" and A.tanks[1].state == "alive"
+    and A.watch.events.UNIT_THREAT_LIST_UPDATE and A.watch.events.UNIT_THREAT_SITUATION_UPDATE and A.watch.events.UNIT_TARGET
+    and A.events[1].units.UNIT_HEALTH.party2 and A.events[1].units.UNIT_CONNECTION.party2)
+  check("Aggro: Tank hält alle: drei grüne Kanten, Kopfzeile „Tank hält alle“ in Grün",
+    green(1) and green(2) and green(3) and not rows[4].edge.visible and titleIs(La.AGGRO_ALL, T.aggro.TEXT.all))
+  check("Aggro: Kante am linken Rand der Zeile, 3 breit bei Standardschrift",
+    rows[1].edge.point[2] == rows[1].bar and rows[1].edge.width == 3)
+
+  -- Only events trigger new questions; the 150 ms draw alone asks nothing (in combat: rows frozen).
+  combat = true
+  tankCalls = 0
+  hold("nameplate2", "party1")
+  T.draw(); T.draw()
+  check("Aggro: ohne Event keine neue Abfrage (Zeichnen nicht teurer)", tankCalls == 0 and green(2))
+  threatEvent("UNIT_THREAT_LIST_UPDATE", "nameplate2")
+  check("Aggro: UNIT_THREAT_LIST_UPDATE fragt nur die eine Zeile neu", tankCalls == 1)
+  check("Aggro: Gegner auf dem Heiler: orange Kante, Heiler-Rahmen, Kopfzeile „1 auf Heiler!“",
+    orange(2) and green(1) and green(3) and rowOf(2).heal.visible and titleIs(La.AGGRO_ON_HEALER:format(1), T.aggro.TEXT.healer))
+  tankCalls = 0
+  threatEvent("UNIT_TARGET", "party1")
+  check("Aggro: UNIT_TARGET eines Mitglieds ändert nichts", tankCalls == 0)
+  threatEvent("UNIT_THREAT_SITUATION_UPDATE", "party1")
+  check("Aggro: UNIT_THREAT_SITUATION_UPDATE (Mitglied) fragt alle Zeilen neu", tankCalls == 3)
+  combat = false
+
+  -- On me: red row, red header, beats the healer.
+  hold("nameplate3", "player")
+  threatEvent("UNIT_THREAT_LIST_UPDATE", "nameplate3")
+  check("Aggro: Gegner auf mir: orange Kante, Kopfzeile „1 auf dir!“ in Rot (vor dem Heiler)",
+    orange(3) and titleIs(La.AGGRO_ON_ME:format(1), T.aggro.TEXT.danger))
+  hold("nameplate2", "party2"); hold("nameplate3", "party2")
+  threatEvent("UNIT_THREAT_LIST_UPDATE", "nameplate2"); threatEvent("UNIT_THREAT_LIST_UPDATE", "nameplate3")
+  check("Aggro: Tank holt alle zurück: wieder grün", green(2) and green(3) and titleIs(La.AGGRO_ALL))
+
+  -- Another DD has it: orange, header counts it.
+  world(function(w)
+    subgroupMembers = 3
+    w.units.party3 = {guid = "Player-6941-04", name = "Kurt", surname = "Klinge", player = true, combat = true, role = "DAMAGER"}
+    for i = 1, 3 do hold("nameplate" .. i, "party2") end
+    hold("nameplate1", "party3"); hold("nameplate3", "party3")
+  end)
+  check("Aggro: zwei Gegner auf anderem DD: orange, Kopfzeile „2 nicht am Tank“ in Orange",
+    orange(1) and green(2) and orange(3) and titleIs(La.AGGRO_LOOSE:format(2), T.aggro.TEXT.loose))
+  GameTooltip.lines = {}
+  T.rowTip(rowOf(1)); local tip1 = table.concat(GameTooltip.lines, "\n")
+  GameTooltip.lines = {}
+  T.rowTip(rowOf(2)); local tip2 = table.concat(GameTooltip.lines, "\n")
+  check("Aggro: Tooltip „nicht beim Tank“ bzw. „Tank Anna“", tip1:find(La.TIP_AGGRO_LOOSE, 1, true)
+    and tip2:find(La.TIP_AGGRO_TANK:format("Anna"), 1, true))
+
+  -- Secret (worst case): the client decides the green layer; TankList never reads the value.
+  world(function(w)
+    w.tankSecret = true
+    hold("nameplate2", "party1")
+  end)
+  local function layer(i) return rowOf(i).edgeTank[1] end
+  local function clientGreen(i)
+    local l = layer(i)
+    return l.visible == true and l.alphaFrom and issecretvalue(l.alphaFrom[1]) and clientValue[l.alphaFrom[1]] == true
+  end
+  check("Aggro geheim: orange Kante, grüne Ebene per SetAlphaFromBoolean, der Client zeigt Grün nur beim Tank",
+    orange(1) and orange(2) and orange(3) and clientGreen(1) and not clientGreen(2) and clientGreen(3)
+    and layer(2).visible and rowOf(1).aggro == "secret")
+  check("Aggro geheim: Kopfzeile ohne Zahl, nur Lesbares (Heiler)", titleIs(La.AGGRO_ON_HEALER:format(1)) )
+  hold("nameplate2", "party2")
+  threatEvent("UNIT_THREAT_LIST_UPDATE", "nameplate2")
+  check("Aggro geheim: ohne lesbaren Fakt bleibt der Titel („Gegner (3)“), keine Summe", titleIs(La.TITLE_N:format(3), {1, 0.82, 0}))
+  GameTooltip.lines = {}
+  T.rowTip(rowOf(1))
+  check("Aggro geheim: Tooltip sagt, dass WoW es geheim hält", table.concat(GameTooltip.lines, "\n"):find(La.TIP_AGGRO_SECRET, 1, true))
+  world(function(w) w.statusOnlySecret = true; hold("nameplate2", "party1") end)
+  check("Aggro: Status geheim, isTanking lesbar: lesbare Entscheidung", green(1) and orange(2) and green(3)
+    and not layer(1).visible and titleIs(La.AGGRO_ON_HEALER:format(1)))
+
+  -- Two tanks, both secret: one green layer each, the client ORs them by drawing both.
+  world(function(w)
+    w.tankSecret = true
+    subgroupMembers = 3
+    w.units.party3 = {guid = "Player-6941-04", name = "Tom", surname = "Turm", player = true, combat = true, role = "TANK"}
+    hold("nameplate1", "party2"); hold("nameplate2", "party3"); hold("nameplate3", "party1")
+  end)
+  local function shown(i, k) local l = rowOf(i).edgeTank[k]; return l.visible and clientValue[l.alphaFrom[1]] == true end
+  check("Aggro: zwei Tanks geheim: je Tank eine Ebene, Grün bei Anna oder Tom, Orange beim Heiler",
+    #T.aggro.tanks == 2 and shown(1, 1) and not shown(1, 2) and not shown(2, 1) and shown(2, 2)
+    and not shown(3, 1) and not shown(3, 2) and orange(3))
+  world(function(w)
+    subgroupMembers = 3
+    w.units.party3 = {guid = "Player-6941-04", name = "Tom", surname = "Turm", player = true, combat = true, role = "TANK"}
+    hold("nameplate2", "party3")
+  end)
+  check("Aggro: zwei Tanks lesbar: jeder Tank zählt als Tank", green(1) and green(2) and green(3) and titleIs(La.AGGRO_ALL))
+
+  -- Tank dead or offline.
+  world()
+  W.units.party2.dead = true
+  tankCalls = 0
+  threatEvent("UNIT_HEALTH", "party2")
+  check("Aggro: Tank tot: alle orange, Kopfzeile „Tank tot“ in Rot, Tank nicht befragt",
+    orange(1) and orange(2) and orange(3) and titleIs(La.AGGRO_TANK_DEAD, T.aggro.TEXT.danger) and tankCalls == 0)
+  local stamp = T.aggro.stamp
+  fire("UNIT_HEALTH", "party2")
+  check("Aggro: UNIT_HEALTH ohne Wechsel tot/lebendig löst nichts aus", T.aggro.stamp == stamp)
+  W.units.party2.dead = false
+  threatEvent("UNIT_HEALTH", "party2")
+  check("Aggro: Tank wieder lebendig: grün", green(1) and titleIs(La.AGGRO_ALL))
+  W.units.party2.offline = true
+  threatEvent("UNIT_CONNECTION", "party2")
+  check("Aggro: Tank offline: Kopfzeile „Tank offline“", orange(1) and titleIs(La.AGGRO_TANK_OFFLINE, T.aggro.TEXT.danger))
+
+  -- No tank, solo, raid.
+  world(function(w) w.units.party2.role = "DAMAGER" end)
+  check("Aggro: kein Tank in der Gruppe: keine Kanten, Titel wie bisher, keine Bedrohungs-Events",
+    noEdges() and titleIs(La.TITLE_N:format(3)) and #T.aggro.tanks == 0 and not next(T.aggro.watch.events))
+  world(function(w) w.units.party2.role = "SECRET" end)
+  check("Aggro: Rolle geheim: kein Tank (nie geraten)", noEdges() and #T.aggro.tanks == 0)
+  world(function(w) w.solo = true; for i = 1, 3 do hold("nameplate" .. i, "player") end end)
+  check("Aggro: solo: keine Kanten, Titel wie bisher", noEdges() and #T.aggro.tanks == 0 and titleIs(La.TITLE_N:format(3)))
+  world(function(w)
+    raidMode = true
+    w.units.player.raidIndex, w.units.player.subgroup = 1, 1
+    w.units.raid1 = w.units.player
+    w.units.raid2 = {guid = "Player-6941-05", name = "Uwe", player = true, combat = true, role = "HEALER", raidIndex = 2, subgroup = 1}
+    w.units.raid3 = {guid = "Player-6941-06", name = "Ida", player = true, combat = true, role = "TANK", raidIndex = 3, subgroup = 2}
+    w.units.raid4 = {guid = "Player-6941-07", name = "Max", player = true, combat = true, role = "TANK", raidIndex = 4, subgroup = 3}
+    for i = 1, 3 do
+      local mob = "nameplate" .. i
+      W.tgt[mob] = "raid3"; w.threat["raid3>" .. mob] = {true, 3, 100}; w.threat["raid4>" .. mob] = {false, 0, 60}
+      w.threat["player>" .. mob] = {false, 0, 30}
+    end
+    w.threat["raid3>nameplate3"] = {false, 0, 60}; w.threat["raid4>nameplate3"] = {true, 3, 100}; W.tgt.nameplate3 = "raid4"
+  end)
+  check("Schlachtzug: Tanks aus dem ganzen Schlachtzug (andere Untergruppen), Haupt- und Nebentank grün",
+    #T.aggro.tanks == 2 and T.aggro.tanks[1].unit == "raid3" and T.aggro.tanks[2].unit == "raid4"
+    and green(1) and green(2) and green(3) and titleIs(La.AGGRO_ALL))
+  MAX_RAID_MEMBERS = 8
+
+  -- Idle rows (/tl all) get no edge; tank mode stays as it was.
+  world(function(w) w.all = true; w.units.nameplate4 = {guid = "Creature-0-4", name = "Wolf", enemy = true, combat = false} end)
+  local idleRow
+  for _, r in ipairs(rows) do if r.enemy and r.aggroUnit == false and r.ddKey == "idle" then idleRow = r end end
+  check("Aggro: graue Zeile (/tl all) ohne Kante", idleRow and not idleRow.edge.visible)
+  world(function(w) hold("nameplate2", "party1") end)
+  d.mode = "tank"
+  tankCalls = 0
+  T.draw(); T.draw()
+  check("Tank-Modus unverändert: keine Kanten, Titel „Gegner (3)“, keine Tank-Abfragen", noEdges()
+    and titleIs(La.TITLE_N:format(3), {1, 0.82, 0}) and tankCalls == 0)
+  GameTooltip.lines = {}
+  T.showLegend(T.window)
+  local legTank = table.concat(GameTooltip.lines, "\n")
+  d.mode = "dd"; T.draw()
+  GameTooltip.lines = {}
+  T.showLegend(T.window)
+  local legDD = table.concat(GameTooltip.lines, "\n")
+  check("Aggro: Legende erklärt die Kante nur im Modus DD/Heiler mit Tank",
+    legDD:find(La.AGGRO_LEGEND, 1, true) and not legTank:find(La.AGGRO_LEGEND, 1, true) and orange(2))
+
+  -- Combat: nothing protected, nothing blocked.
+  world()
+  combat = true
+  hold("nameplate1", "player")
+  threatEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+  event("PLAYER_REGEN_DISABLED"); T.draw()
+  combat = false
+  check("Aggro: im Kampf ohne geschützte Aufrufe", orange(1) and #errors == 0 or realPrint(table.concat(errors, " | ")))
+
+  -- /tl debug: decision per row (readable or secret), header line, tanks and secrecy.
+  world()
+  T.slash("debug")
+  T.draw()
+  hold("nameplate2", "party1")
+  threatEvent("UNIT_THREAT_LIST_UPDATE", "nameplate2")
+  local logText = table.concat(d.debugLog.entries, "\n")
+  check("Debug: Tanks im Snapshot, Entscheidung je Zeile lesbar, Kopfzeilen-Grund",
+    logText:find("snapshot .* tanks=1%(party2:alive%)") and logText:find("aggro row1 nameplate1 party2:status=3 -> tank", 1, true)
+    and logText:find("aggro row%d nameplate2 party2:status=0 %-> loose")
+    and logText:find("aggro summary healer rows=3 tank=2 loose=1 secret=0 me=0 healer=1", 1, true)
+    and logText:find("aggro secrecy party2 nameplate1 state=false values=false", 1, true))
+  W.tankSecret = true
+  threatEvent("UNIT_THREAT_SITUATION_UPDATE", "party2")
+  logText = table.concat(d.debugLog.entries, "\n")
+  check("Debug: geheim nur als Wort „secret“, nie der Wert", logText:find("aggro row%d nameplate1 party2:status=secret detail=secret %-> secret")
+    and logText:find("aggro summary healer rows=3 tank=0 loose=0 secret=3", 1, true) and not logText:find("table: ", 1, true))
+  T.slash("debug off")
+  check("Aggro: keine Fehlermeldungen im ganzen Block", #errors == 0 or realPrint(table.concat(errors, " | ")))
+
+  UnitThreatSituation, UnitDetailedThreatSituation, C_Secrets = oldUTS, oldUDTS, oldSecrets
+  UnitInRaid, GetRaidRosterInfo, MAX_RAID_MEMBERS = nil, nil, nil
   raidMode, subgroupMembers, combat = false, nil, false
   print = realPrint
 end
