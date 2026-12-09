@@ -532,7 +532,8 @@ hell/dunkel nach System.
   blockiert er den Release nicht mehr (`release` braucht ihn nicht, `continue-on-error`, 15 min
   Zeitlimit), nachdem ein flackernder Lauf v0.8.11 vier Stunden aufgehalten hat.
 - **CurseForge:** Workflow und `.pkgmeta` entfernt, keine Projekt-IDs in den TOCs. Vorher war schon
-  `tanklist-v1.1.0` hochgeladen (Projekt 1852182); was damit passiert, entscheidet der Owner.
+  `tanklist-v1.1.0` hochgeladen (Projekt 1852182). Aufgegeben seit 09.12.: Secret `CF_API_KEY` in
+  GitHub gelöscht; die Projekte auf CurseForge löscht der Owner von Hand (die API bietet kein Löschen).
 
 ## 11. Alte Reste aufräumen (Launcher 0.7.1)
 Owner 05.12.: „wie werden die Freunde das alte Hearthbound los?“ Der Launcher räumt selbst auf

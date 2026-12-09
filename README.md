@@ -33,7 +33,7 @@ erzeugt der Workflow je Komponente „im Client ungeprüft“ und veröffentlich
 Die lokale Wächter-Probe läuft mit `python3 -I tests/test_release_notes.py`.
 Ein Push auf `main` baut alles nur zur Probe
 (Artefakte im Actions-Lauf). Die App fragt `releases/latest` beim Start und alle 30 Minuten ab.
-Kein CurseForge: die Tags `tanklist-v1.1.0` (einmal hochgeladen) und `companion-v0.4.0` sind Altlasten.
+CurseForge ist aufgegeben (Owner-Entscheidung 09.12.): Es gibt keinen Upload und keine Projekt-IDs mehr, verteilt wird nur über den Launcher. Die Tags `tanklist-v1.1.0` und `companion-v0.4.0` sind Altlasten.
 
 ## Nutzungsbedingungen
 
